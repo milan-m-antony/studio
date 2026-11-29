@@ -488,6 +488,41 @@ export function renderAt(
         palette,
       });
     }
+  } else if (compPose === 'mounted' && horseAnchors) {
+    // Second character carried / seated on the horse's back behind the saddle
+    const passengerAnchors = {
+      ...horseAnchors,
+      saddleWorld: {
+        x: horseAnchors.saddleWorld.x - 14 * scale,
+        y: horseAnchors.saddleWorld.y - 2 * scale,
+      },
+      bridleWorld: {
+        x: horseAnchors.saddleWorld.x + 2 * scale,
+        y: horseAnchors.saddleWorld.y - 16 * scale,
+      },
+    };
+    const compAnchors = drawHelperStickMan(ctx, {
+      t: t * 0.95 - 0.4,
+      helperScreenX: passengerAnchors.saddleWorld.x,
+      groundY,
+      scale: compScale,
+      isRiding: true,
+      isWalking: false,
+      crouchT: 0,
+      braceBack: 0,
+      rescueBlend: 0,
+      celebrateT: 0,
+      horseAnchors: passengerAnchors,
+      fallenGraspHandWorld: passengerAnchors.saddleWorld,
+      hasBackpack: false,
+      hasTwoHandTool: false,
+      aimT: 0,
+      recoilT: 0,
+      skinId: state.skinId,
+      customColor: compColor || '#38bdf8',
+      palette,
+    });
+    fallenAnchors = { graspHandWorld: compAnchors.handWorld };
   } else if (template === 'standoff' || template === 'chase') {
     const liftVal = compPose === 'fallen' ? 0 : compPose === 'kneeling' ? 0.55 : 1;
     fallenAnchors = drawFallenStickMan(

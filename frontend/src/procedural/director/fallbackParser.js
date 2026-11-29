@@ -258,7 +258,12 @@ export function parsePromptLocally(prompt, currentState, assetCatalog = null) {
     }
 
     if (isSecond) {
-      if (/\b(stand|standing|upright|get up|rise)\b/.test(p)) {
+      if (/\b(horse|horseback|horse back|saddle|carry|mount|back)\b/.test(p) && /\b(horse|horseback|horse back|saddle|carry|mount)\b/.test(p)) {
+        patch.companionPose = 'mounted';
+        if (!addAssetIds.includes('horse')) addAssetIds.push('horse');
+        changes.push('companionPose -> mounted on horseback');
+        charChanged = true;
+      } else if (/\b(stand|standing|upright|get up|rise)\b/.test(p)) {
         patch.companionPose = 'standing';
         changes.push('companionPose -> standing');
         charChanged = true;
@@ -271,6 +276,12 @@ export function parsePromptLocally(prompt, currentState, assetCatalog = null) {
         changes.push('companionPose -> fallen');
         charChanged = true;
       }
+    }
+
+    if (/\b(2 friends|two friends|second friend|duo)\b/.test(p)) {
+      patch.twoFriendsMode = true;
+      changes.push('twoFriendsMode -> true');
+      charChanged = true;
     }
 
     // Generic "modify the second character" / "change hero" -> apply visible upgrade

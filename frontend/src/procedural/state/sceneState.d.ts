@@ -25,7 +25,7 @@ export interface ProceduralSceneState {
   companionColor?: string;
   heroScale?: number;
   companionScale?: number;
-  companionPose?: 'auto' | 'standing' | 'kneeling' | 'fallen';
+  companionPose?: 'auto' | 'standing' | 'kneeling' | 'fallen' | 'mounted';
   twoFriendsMode?: boolean;
   speedMultiplier: number;
   cameraZoom: number;

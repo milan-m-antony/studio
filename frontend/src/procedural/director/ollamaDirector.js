@@ -38,7 +38,8 @@ const SCENE_SCHEMA = {
         companionColor: { type: 'string' },
         heroScale: { type: 'number' },
         companionScale: { type: 'number' },
-        companionPose: { type: 'string', enum: ['auto', 'standing', 'kneeling', 'fallen'] },
+        companionPose: { type: 'string', enum: ['auto', 'standing', 'kneeling', 'fallen', 'mounted'] },
+        twoFriendsMode: { type: 'boolean' },
         duration: { type: 'number' },
         speedMultiplier: { type: 'number' },
         cameraZoom: { type: 'number' },
@@ -206,9 +207,13 @@ function sanitizePatch(rawObj, currentState, validIds) {
     candidate.companionPose === 'auto' ||
     candidate.companionPose === 'standing' ||
     candidate.companionPose === 'kneeling' ||
-    candidate.companionPose === 'fallen'
+    candidate.companionPose === 'fallen' ||
+    candidate.companionPose === 'mounted'
   ) {
     patch.companionPose = candidate.companionPose;
+  }
+  if (typeof candidate.twoFriendsMode === 'boolean') {
+    patch.twoFriendsMode = candidate.twoFriendsMode;
   }
   if (candidate.duration !== undefined) {
     patch.duration = Number(clampNumber(candidate.duration, 6, 180, currentState.duration || 12).toFixed(1));

@@ -264,7 +264,8 @@ export function applyScenePatch(currentState, patch) {
     patch.companionPose === 'auto' ||
     patch.companionPose === 'standing' ||
     patch.companionPose === 'kneeling' ||
-    patch.companionPose === 'fallen'
+    patch.companionPose === 'fallen' ||
+    patch.companionPose === 'mounted'
   ) {
     next.companionPose = patch.companionPose;
   }
