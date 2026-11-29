@@ -480,7 +480,7 @@ export const StudioSettingsView: React.FC<Props> = ({
                   }}
                   className="flex-1 rounded-xl border border-zinc-200 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#0D0F16] px-3 py-2 text-xs font-semibold"
                 >
-                  <option value="auto">Auto Rotate (Andrew / Ryan / Guy / Aria)</option>
+                  <option value="auto">Auto (Best Story Match)</option>
                   {voiceOptions.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.label}

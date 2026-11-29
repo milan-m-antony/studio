@@ -67,6 +67,7 @@ export interface DirectorChatEntry {
   storyProposal?: StoryProposal;
   storyScript?: StoryScriptPlan;
   forgedEquipment?: EquipmentBlueprint;
+  generatedStoryAssets?: EquipmentBlueprint[];
 }
 
 interface Props {
@@ -252,6 +253,8 @@ export function AiSceneDirectorSidebar({
   const [jsonErr, setJsonErr] = useState('');
   const [copied, setCopied] = useState(false);
   const [savedForgeIds, setSavedForgeIds] = useState<Record<string, boolean>>({});
+  const [selectedStoryAssetKeys, setSelectedStoryAssetKeys] = useState<Record<string, boolean>>({});
+  const [savedStoryAssetMsgIds, setSavedStoryAssetMsgIds] = useState<Record<string, boolean>>({});
   const [forgeRole, setForgeRole] = useState<ForgeAssetRole>('equipment');
 
   // Editable overrides for latest proposal duration & script automation
@@ -267,7 +270,7 @@ export function AiSceneDirectorSidebar({
     enableCaptions: settings.render_defaults.caption_enabled ?? true,
     captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bottom',
     enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? true,
-    autoExportMp4: false,
+    autoExportMp4: true,
   });
 
   useEffect(() => {
@@ -761,6 +764,7 @@ export function AiSceneDirectorSidebar({
                             aria-label="Voiceover voice"
                             className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] disabled:opacity-45"
                           >
+                            <option value="auto">Auto (Best Story Match)</option>
                             {voiceOptions.map((v) => (
                               <option key={v.id} value={v.id}>
                                 {v.label}
@@ -902,6 +906,66 @@ export function AiSceneDirectorSidebar({
                             </button>
                           </WarmTooltip>
                         </div>
+                      </div>
+                    )}
+
+                    {/* Optional Save New Story Assets Card */}
+                    {msg.generatedStoryAssets && msg.generatedStoryAssets.length > 0 && (
+                      <div className="rounded-xl border border-emerald-400/35 bg-white/85 dark:bg-[#0D1018] p-2.5 space-y-2">
+                        <div className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
+                          Optional: Save New Story Assets to Library
+                        </div>
+                        <div className="space-y-1">
+                          {msg.generatedStoryAssets.map((bp, idx) => {
+                            const key = `${msg.id}-${idx}`;
+                            const checked = selectedStoryAssetKeys[key] ?? true;
+                            return (
+                              <label
+                                key={key}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/80 dark:border-white/10 px-2 py-1 text-[10.5px] cursor-pointer"
+                              >
+                                <span className="flex items-center gap-1.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={(e) =>
+                                      setSelectedStoryAssetKeys((prev) => ({
+                                        ...prev,
+                                        [key]: e.target.checked,
+                                      }))
+                                    }
+                                    className="accent-[#F5CE4E]"
+                                  />
+                                  <span className="font-semibold truncate text-zinc-800 dark:text-zinc-100">
+                                    {bp.name}
+                                  </span>
+                                </span>
+                                <span className="font-mono text-[9.5px] text-cyan-600 dark:text-cyan-300 shrink-0">
+                                  {bp.assetRole}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={Boolean(savedStoryAssetMsgIds[msg.id])}
+                          onClick={() => {
+                            msg.generatedStoryAssets!.forEach((bp, idx) => {
+                              const key = `${msg.id}-${idx}`;
+                              if (selectedStoryAssetKeys[key] ?? true) {
+                                onSaveAndEquipForge(bp);
+                              }
+                            });
+                            setSavedStoryAssetMsgIds((prev) => ({ ...prev, [msg.id]: true }));
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-600 disabled:opacity-60"
+                        >
+                          <Check className="h-3 w-3" />
+                          {savedStoryAssetMsgIds[msg.id]
+                            ? 'Saved to Library ✓'
+                            : 'Save Selected to Library'}
+                        </button>
                       </div>
                     )}
 

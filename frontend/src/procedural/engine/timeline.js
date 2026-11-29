@@ -459,6 +459,35 @@ export function renderAt(
   let fallenAnchors = { graspHandWorld: { x: targetScreenX - 18 * compScale, y: groundY - 22 * compScale } };
   if (template === 'discovery') {
     drawDiscoveryRelic(ctx, targetScreenX, groundY, scale, t, palette);
+    if (state.twoFriendsMode) {
+      // Second friend walks beside the hero, kneels to inspect, and celebrates together
+      const friendWalking = u < 5.9;
+      const friendCrouch = smoothstep(6.0, 7.4, u) * (1 - smoothstep(8.4, 9.8, u));
+      const friendCheer = smoothstep(9.8, 10.9, u);
+      const friendJump = friendCheer > 0.1 ? Math.abs(Math.sin(t * 5.5)) * 8 * scale * friendCheer : 0;
+      const friendScreenX = helperScreenX - 36 * scale;
+      drawHelperStickMan(ctx, {
+        t: t * 0.96 - 0.7,
+        helperScreenX: friendScreenX,
+        groundY: groundY - friendJump,
+        scale: compScale,
+        isRiding: false,
+        isWalking: friendWalking,
+        crouchT: friendCrouch,
+        braceBack: 0,
+        rescueBlend: 0,
+        celebrateT: friendCheer,
+        horseAnchors: null,
+        fallenGraspHandWorld: { x: targetScreenX, y: groundY - 24 * scale },
+        hasBackpack: true,
+        hasTwoHandTool: false,
+        aimT: 0,
+        recoilT: 0,
+        skinId: state.skinId,
+        customColor: compColor || '#38bdf8',
+        palette,
+      });
+    }
   } else if (template === 'standoff' || template === 'chase') {
     const liftVal = compPose === 'fallen' ? 0 : compPose === 'kneeling' ? 0.55 : 1;
     fallenAnchors = drawFallenStickMan(

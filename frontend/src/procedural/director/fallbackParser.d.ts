@@ -75,6 +75,13 @@ export function buildStoryProposalLocally(
 
 export function buildScriptFromProposalLocally(proposal: StoryProposal): StoryScriptPlan;
 
+export function pickBestVoiceForStory(input?: {
+  mood?: string;
+  template?: string;
+  title?: string;
+  narrationScript?: string;
+}): string;
+
 export function buildEquipmentBlueprintLocally(
   prompt: string,
   options?: {

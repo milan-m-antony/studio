@@ -18,11 +18,13 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { type StudioAsset } from '../procedural/assets/assetRegistry.js';
-import type {
-  EquipmentBlueprint,
-  ForgeAssetRole,
-  StoryProposal,
-  StoryScriptPlan,
+import {
+  buildEquipmentBlueprintLocally,
+  pickBestVoiceForStory,
+  type EquipmentBlueprint,
+  type ForgeAssetRole,
+  type StoryProposal,
+  type StoryScriptPlan,
 } from '../procedural/director/fallbackParser.js';
 import {
   buildScriptWithAI,
@@ -809,6 +811,43 @@ export function ProceduralStage({
             }))
           : scriptPlan.captions;
 
+      const resolvedVoice =
+        automation.voiceId === 'auto'
+          ? pickBestVoiceForStory(scriptPlan)
+          : automation.voiceId;
+
+      const fullStoryText = `${scriptPlan.title} ${scriptPlan.narrationScript}`;
+      const isTwoFriends =
+        /\b(two|2)\s+(friends|adventurers|explorers|travelers|companions|partners|rangers)\b|\bduo\b|\btogether\b/i.test(
+          fullStoryText
+        );
+
+      // Synthesize optional story-matched new assets (FX / Companion / Backdrop) user can save to Library
+      const generatedStoryAssets: EquipmentBlueprint[] = [];
+      if (/\b(snow|rain|storm|ember|enchanted|spark|magic|aura)\b/i.test(fullStoryText)) {
+        const fxPrompt = /snow/i.test(fullStoryText)
+          ? 'Drifting Snow FX'
+          : /rain|storm/i.test(fullStoryText)
+          ? 'Storm Rain FX'
+          : 'Floating Embers FX';
+        const fxBp = buildEquipmentBlueprintLocally(fxPrompt, { assetRole: 'overlay' });
+        if (fxBp.drawCode) generatedStoryAssets.push(fxBp);
+      }
+      if (/\b(drone|bot|spirit|owl|companion|friend)\b/i.test(fullStoryText)) {
+        const charPrompt = /drone|bot/i.test(fullStoryText)
+          ? 'Hover Scout Drone'
+          : 'Forest Spirit Companion';
+        const charBp = buildEquipmentBlueprintLocally(charPrompt, { assetRole: 'character' });
+        if (charBp.drawCode) generatedStoryAssets.push(charBp);
+      }
+      if (/\b(cyber|neon|city|peaks|mountains|ruins)\b/i.test(fullStoryText)) {
+        const bgPrompt = /cyber|neon|city/i.test(fullStoryText)
+          ? 'Neon Skyline Backdrop'
+          : 'Midnight Peaks Backdrop';
+        const bgBp = buildEquipmentBlueprintLocally(bgPrompt, { assetRole: 'background' });
+        if (bgBp.drawCode) generatedStoryAssets.push(bgBp);
+      }
+
       const patch: Partial<ProceduralSceneState> = {
         storyTitle: scriptPlan.title,
         storyTemplate: scriptPlan.template,
@@ -816,13 +855,14 @@ export function ProceduralStage({
         orientation: scriptPlan.orientation,
         duration: scriptPlan.duration,
         enabledAssetIds: scriptPlan.assetIds,
+        twoFriendsMode: isTwoFriends,
         captionEnabled: automation.enableCaptions,
         captionStyle: automation.captionStyle,
         titleOverlayEnabled: automation.enableTitleOverlay,
         musicEnabled: automation.enableMusic,
         captions: liveCaptions,
         ttsText: scriptPlan.narrationScript,
-        ttsVoice: automation.voiceId,
+        ttsVoice: resolvedVoice,
       };
       onPatchScene(patch, true);
 
@@ -832,7 +872,7 @@ export function ProceduralStage({
         try {
           const { arrayBuffer, voice, duration } = await api.synthesizeTts(
             scriptPlan.narrationScript,
-            automation.voiceId
+            resolvedVoice
           );
           const AudioCtx =
             window.AudioContext ||
@@ -881,8 +921,9 @@ export function ProceduralStage({
           id: `a-${Date.now()}`,
           role: 'assistant',
           mode: 'story',
-          text: `Generated "${scriptPlan.title}" (${scriptPlan.duration}s · ${scriptPlan.orientation}). ${ttsStatus}.`,
+          text: `Generated "${scriptPlan.title}" (${scriptPlan.duration}s · ${scriptPlan.orientation} · Voice: ${resolvedVoice.replace('en-US-', '').replace('en-GB-', '').replace('Neural', '').replace('Multilingual', '')}). ${ttsStatus}.`,
           source: 'system',
+          generatedStoryAssets: generatedStoryAssets.length > 0 ? generatedStoryAssets : undefined,
         },
       ]);
 

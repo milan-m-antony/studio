@@ -72,6 +72,7 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   heroScale: 1.0,
   companionScale: 1.0,
   companionPose: 'auto',
+  twoFriendsMode: false,
   speedMultiplier: 1.0,
   cameraZoom: 1.0,
   duration: 12.0,
@@ -266,6 +267,9 @@ export function applyScenePatch(currentState, patch) {
     patch.companionPose === 'fallen'
   ) {
     next.companionPose = patch.companionPose;
+  }
+  if (typeof patch.twoFriendsMode === 'boolean') {
+    next.twoFriendsMode = patch.twoFriendsMode;
   }
 
   const speedCandidate =

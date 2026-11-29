@@ -456,6 +456,26 @@ export function buildScriptFromProposalLocally(proposal) {
 }
 
 /**
+ * Smart Voice Picker: chooses the best-matching narrator voice based on mood, template & script text.
+ */
+export function pickBestVoiceForStory({ mood, template, title, narrationScript } = {}) {
+  const text = `${title || ''} ${narrationScript || ''}`.toLowerCase();
+  if (mood === 'horror' || /\b(ghost|terror|nightmare|dark|shadow|blood|haunt|scream|eerie)\b/.test(text)) {
+    return 'en-GB-RyanNeural';
+  }
+  if (template === 'chase' || template === 'standoff' || /\b(run|sprint|chase|shoot|duel|urgent|fast|danger|battle)\b/.test(text)) {
+    return 'en-US-GuyNeural';
+  }
+  if (mood === 'fantasy' || /\b(magic|enchanted|crystal|fairy|spark|glow|arcane|mystic|wonder|princess|girl)\b/.test(text)) {
+    return 'en-US-AriaNeural';
+  }
+  if (/\b(ancient|legend|wise|mentor|king|kingdom|chronicle|history|century|centuries)\b/.test(text)) {
+    return 'en-US-ChristopherNeural';
+  }
+  return 'en-US-AndrewMultilingualNeural';
+}
+
+/**
  * Mode 3 (Forge) procedural <canvas> asset generator supporting Equipment, Character, Background, and Overlay/FX,
  * plus iterative modifications on a previous blueprint.
  */
