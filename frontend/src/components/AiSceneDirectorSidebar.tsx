@@ -1,0 +1,1020 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Bot,
+  Check,
+  Clapperboard,
+  Clock,
+  Code2,
+  Copy,
+  Film,
+  Hammer,
+  Music,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  SlidersHorizontal,
+  Sparkles,
+  Subtitles,
+  Type,
+  Undo2,
+  Upload,
+  User,
+  Volume2,
+  Wrench,
+} from 'lucide-react';
+import { compileCustomDrawCode } from '../procedural/assets/assetRegistry.js';
+import type {
+  EquipmentBlueprint,
+  ForgeAssetRole,
+  StoryProposal,
+  StoryScriptPlan,
+} from '../procedural/director/fallbackParser.js';
+import {
+  parseSceneJson,
+  serializeSceneJson,
+  type CaptionStyleId,
+  type ProceduralSceneState,
+} from '../procedural/state/sceneState.js';
+import type { StudioSettings } from '../types';
+import { LatticeLoader } from './LatticeLoader';
+import { ThoughtLine, type ThoughtStep } from './ThoughtLine';
+import { WarmTooltip } from './WarmTooltip';
+
+export type DirectorMode = 'story' | 'edit' | 'forge';
+
+export interface StoryAutomationOptions {
+  enableVoiceover: boolean;
+  voiceId: string;
+  enableMusic: boolean;
+  enableCaptions: boolean;
+  captionStyle: CaptionStyleId;
+  enableTitleOverlay: boolean;
+  autoExportMp4: boolean;
+}
+
+export interface DirectorChatEntry {
+  id: string;
+  role: 'user' | 'assistant';
+  mode: DirectorMode;
+  text: string;
+  source?: 'ollama' | 'fallback' | 'system';
+  model?: string;
+  thoughtSec?: number;
+  thoughts?: ThoughtStep[];
+  diff?: Partial<ProceduralSceneState>;
+  storyProposal?: StoryProposal;
+  storyScript?: StoryScriptPlan;
+  forgedEquipment?: EquipmentBlueprint;
+}
+
+interface Props {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  mode: DirectorMode;
+  onChangeMode: (mode: DirectorMode) => void;
+  sceneState: ProceduralSceneState;
+  messages: DirectorChatEntry[];
+  busy: boolean;
+  storyGenerating: boolean;
+  canUndo: boolean;
+  selectedModel: string;
+  availableModels: string[];
+  probingOllama: boolean;
+  settings: StudioSettings;
+  ttsInfo: { voice: string; duration: number } | null;
+  onSelectModel: (modelId: string) => void;
+  onProbeOllama: () => Promise<void>;
+  onSendPrompt: (
+    prompt: string,
+    mode: DirectorMode,
+    options?: { forgeRole?: ForgeAssetRole }
+  ) => Promise<void>;
+  onApproveStoryProposal: (proposal: StoryProposal) => Promise<void>;
+  onGenerateCompleteVideo: (
+    scriptPlan: StoryScriptPlan,
+    automation: StoryAutomationOptions
+  ) => Promise<void>;
+  onOpenSandboxWithForge: (blueprint: EquipmentBlueprint) => void;
+  onSaveAndEquipForge: (blueprint: EquipmentBlueprint) => void;
+  onUndo: () => void;
+  onReset: () => void;
+  onLoadSceneState: (next: ProceduralSceneState) => void;
+}
+
+const MODE_META: Array<{
+  id: DirectorMode;
+  label: string;
+  shortLabel: string;
+  icon: typeof Clapperboard;
+  tip: string;
+  placeholder: string;
+  chips: Array<{ label: string; prompt: string }>;
+}> = [
+  {
+    id: 'story',
+    label: 'Story Studio',
+    shortLabel: 'Story',
+    icon: Clapperboard,
+    tip: 'Chat story idea → approve concept → script + voice/captions → auto-generate video',
+    placeholder: 'Pitch a story (e.g. "horror midnight chase in 9:16")...',
+    chips: [
+      { label: 'Forest Rescue', prompt: 'Calm lantern rescue in the misty forest' },
+      { label: 'Horror Chase', prompt: 'Horror midnight forest chase with dog in 9:16' },
+      { label: 'Crystal Relic', prompt: 'Fantasy relic discovery in deep pines' },
+      { label: 'Shotgun Standoff', prompt: 'Tense horror clearing standoff with shotgun' },
+    ],
+  },
+  {
+    id: 'edit',
+    label: 'Edit Video',
+    shortLabel: 'Edit',
+    icon: SlidersHorizontal,
+    tip: 'Quick natural-language edits for active mood, camera zoom, captions & gear',
+    placeholder: 'Edit stage (e.g. "horror mood, zoom in, + dog")...',
+    chips: [
+      { label: '+ Dog', prompt: '+ Dog' },
+      { label: 'Horror', prompt: 'Horror Mood' },
+      { label: 'Zoom In', prompt: 'Zoom In' },
+      { label: 'Bold Captions', prompt: 'Bold Captions' },
+      { label: '9:16', prompt: '9:16 Portrait' },
+      { label: '16:9', prompt: '16:9 Landscape' },
+    ],
+  },
+  {
+    id: 'forge',
+    label: 'Forge Gear',
+    shortLabel: 'Forge',
+    icon: Hammer,
+    tip: 'Design custom weapons, props & costumes with AI before sending to Sandbox/Library',
+    placeholder: 'Design gear (e.g. "glowing cyan plasma sword")...',
+    chips: [
+      { label: 'Plasma Blade', prompt: 'Glowing cyan plasma sword' },
+      { label: 'Crystal Staff', prompt: 'Arcane glowing crystal explorer staff' },
+      { label: 'Golden Crown', prompt: 'Royal golden crown headwear' },
+      { label: 'Thruster Jetpack', prompt: 'Sci-fi flame thruster jetpack' },
+    ],
+  },
+];
+
+function ForgedMiniPreview({ blueprint }: { blueprint: EquipmentBlueprint }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const compiled = compileCustomDrawCode(blueprint.drawCode);
+    const drawFn = compiled.fn;
+    if (!drawFn) return;
+
+    let raf = 0;
+    const t0 = performance.now();
+    const renderLoop = (now: number) => {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#0B0E17';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.strokeRect(0.5, 0.5, canvas.width - 1, canvas.height - 1);
+
+        const sec = (now - t0) / 1000;
+        const isSceneLayer =
+          blueprint.assetRole === 'background' || blueprint.assetRole === 'overlay';
+        ctx.save();
+        if (!isSceneLayer) {
+          ctx.translate(canvas.width * 0.44, canvas.height * 0.56);
+        }
+        try {
+          drawFn(ctx, {
+            scale: isSceneLayer ? 0.55 : 1.05,
+            t: sec,
+            width: canvas.width,
+            height: canvas.height,
+            groundY: canvas.height * 0.78,
+            camX: 0,
+            anchors: {},
+            state: {},
+            recoilPulse: 0,
+          });
+        } catch {
+          // isolate runtime preview error
+        }
+        ctx.restore();
+      }
+      raf = requestAnimationFrame(renderLoop);
+    };
+    raf = requestAnimationFrame(renderLoop);
+    return () => cancelAnimationFrame(raf);
+  }, [blueprint.drawCode]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={120}
+      height={76}
+      className="rounded-xl border border-white/10 bg-[#0B0E17] shrink-0"
+    />
+  );
+}
+
+export function AiSceneDirectorSidebar({
+  collapsed,
+  onToggleCollapse,
+  mode,
+  onChangeMode,
+  sceneState,
+  messages,
+  busy,
+  storyGenerating,
+  canUndo,
+  selectedModel,
+  availableModels,
+  probingOllama,
+  settings,
+  ttsInfo,
+  onSelectModel,
+  onProbeOllama,
+  onSendPrompt,
+  onApproveStoryProposal,
+  onGenerateCompleteVideo,
+  onOpenSandboxWithForge,
+  onSaveAndEquipForge,
+  onUndo,
+  onReset,
+  onLoadSceneState,
+}: Props) {
+  const [input, setInput] = useState('');
+  const [showJsonPanel, setShowJsonPanel] = useState(false);
+  const [jsonDraft, setJsonDraft] = useState('');
+  const [jsonErr, setJsonErr] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [savedForgeIds, setSavedForgeIds] = useState<Record<string, boolean>>({});
+  const [forgeRole, setForgeRole] = useState<ForgeAssetRole>('equipment');
+
+  // Editable overrides for latest proposal duration & script automation
+  const [proposalDurations, setProposalDurations] = useState<Record<string, number>>({});
+  const [scriptDurations, setScriptDurations] = useState<Record<string, number>>({});
+  const [scriptEdits, setScriptEdits] = useState<Record<string, string>>({});
+  const autoAiMode = settings.render_defaults.auto_ai_mode ?? true;
+
+  const [automation, setAutomation] = useState<StoryAutomationOptions>({
+    enableVoiceover: settings.render_defaults.voiceover_enabled ?? true,
+    voiceId: settings.render_defaults.tts_voice || sceneState.ttsVoice || 'auto',
+    enableMusic: settings.render_defaults.music_enabled ?? true,
+    enableCaptions: settings.render_defaults.caption_enabled ?? true,
+    captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bottom',
+    enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? true,
+    autoExportMp4: false,
+  });
+
+  useEffect(() => {
+    setAutomation((prev) => ({
+      ...prev,
+      enableVoiceover: settings.render_defaults.voiceover_enabled ?? true,
+      voiceId: settings.render_defaults.tts_voice || 'auto',
+      enableMusic: settings.render_defaults.music_enabled ?? true,
+      enableCaptions: settings.render_defaults.caption_enabled ?? true,
+      captionStyle: settings.render_defaults.caption_style ?? 'bottom',
+      enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? true,
+    }));
+  }, [
+    settings.render_defaults.voiceover_enabled,
+    settings.render_defaults.tts_voice,
+    settings.render_defaults.music_enabled,
+    settings.render_defaults.caption_enabled,
+    settings.render_defaults.caption_style,
+    settings.render_defaults.title_overlay_enabled,
+  ]);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scrollRef.current && !collapsed) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages, busy, collapsed, mode]);
+
+  useEffect(() => {
+    if (showJsonPanel) {
+      setJsonDraft(serializeSceneJson(sceneState));
+      setJsonErr('');
+    }
+  }, [showJsonPanel, sceneState]);
+
+  const voiceOptions = settings.voice_options || [];
+  const activeModeMeta = MODE_META.find((m) => m.id === mode) || MODE_META[0];
+  const visibleMessages = messages.filter((m) => m.mode === mode || m.source === 'system');
+  const modelChoices = Array.from(new Set(['qwen3', ...availableModels, '__local__']));
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = input.trim();
+    if (!trimmed || busy || storyGenerating) return;
+    setInput('');
+    await onSendPrompt(trimmed, mode, { forgeRole });
+  };
+
+  const handleCopyJson = async () => {
+    try {
+      await navigator.clipboard.writeText(serializeSceneJson(sceneState));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setJsonErr('Clipboard write failed.');
+    }
+  };
+
+  const handleApplyJson = () => {
+    try {
+      const parsed = parseSceneJson(jsonDraft);
+      setJsonErr('');
+      onLoadSceneState(parsed);
+      setShowJsonPanel(false);
+    } catch (err) {
+      setJsonErr(err instanceof Error ? err.message : 'Invalid JSON');
+    }
+  };
+
+  // COLLAPSED 52px RAIL VIEW
+  if (collapsed) {
+    return (
+      <div className="flex flex-col items-center justify-between rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl py-3 px-1.5 shadow-sm min-h-0">
+        <div className="flex flex-col items-center gap-2">
+          <WarmTooltip content="Expand AI Director Panel" side="right">
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label="Expand AI Director"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] shadow-sm hover:scale-105 transition-transform"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          </WarmTooltip>
+
+          <div className="my-1 h-px w-6 bg-zinc-200 dark:bg-white/10" />
+
+          {MODE_META.map((m) => {
+            const Icon = m.icon;
+            const active = mode === m.id;
+            return (
+              <WarmTooltip key={m.id} content={`${m.label}: Click to open`} side="right">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeMode(m.id);
+                    onToggleCollapse();
+                  }}
+                  aria-label={m.label}
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl transition-colors ${
+                    active
+                      ? 'bg-[#F5CE4E]/20 text-amber-600 dark:text-[#F5CE4E] border border-[#F5CE4E]/45'
+                      : 'text-zinc-500 hover:bg-zinc-200/70 dark:hover:bg-white/10 dark:text-zinc-400'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </button>
+              </WarmTooltip>
+            );
+          })}
+        </div>
+
+        <WarmTooltip content="AI Director minimized to maximize stage canvas" side="right">
+          <span
+            style={{ writingMode: 'vertical-rl' }}
+            className="rotate-180 font-mono text-[10px] font-bold tracking-widest uppercase text-zinc-400 dark:text-zinc-500"
+          >
+            AI STUDIO
+          </span>
+        </WarmTooltip>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl overflow-hidden shadow-sm min-h-0">
+      {/* Top Bar: Collapse Toggle + Model + Utility Buttons */}
+      <div className="flex items-center justify-between gap-1.5 border-b border-zinc-200/70 dark:border-white/10 px-3 py-2 bg-white/70 dark:bg-black/20 shrink-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <WarmTooltip content="Minimize AI Sidebar to enlarge canvas" side="bottom">
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label="Minimize AI Sidebar"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E] hover:text-[#F5CE4E]"
+            >
+              <PanelLeftClose className="h-3.5 w-3.5" />
+            </button>
+          </WarmTooltip>
+          <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
+            AI Studio
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] pl-2 pr-1 py-0.5">
+            <WarmTooltip content="Select local Ollama model or built-in deterministic rules" side="bottom">
+              <select
+                value={selectedModel}
+                onChange={(e) => onSelectModel(e.target.value)}
+                aria-label="Ollama model"
+                className="bg-transparent font-mono text-[10px] font-semibold text-zinc-800 dark:text-[#F5CE4E] focus:outline-none max-w-[80px]"
+              >
+                {modelChoices.map((m) => (
+                  <option key={m} value={m} className="bg-[#11131A] text-white">
+                    {m === '__local__' ? 'Local' : m}
+                  </option>
+                ))}
+              </select>
+            </WarmTooltip>
+            <WarmTooltip content="Refresh Ollama models at localhost:11434" side="bottom">
+              <button
+                type="button"
+                onClick={() => void onProbeOllama()}
+                disabled={probingOllama}
+                aria-label="Refresh Ollama models"
+                className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full text-zinc-500 hover:text-[#F5CE4E]"
+              >
+                <RefreshCw className={`h-2.5 w-2.5 ${probingOllama ? 'animate-spin' : ''}`} />
+              </button>
+            </WarmTooltip>
+          </div>
+
+          <WarmTooltip content="Undo last scene change" side="bottom">
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo || busy}
+              aria-label="Undo"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 disabled:opacity-40"
+            >
+              <Undo2 className="h-3 w-3" />
+            </button>
+          </WarmTooltip>
+          <WarmTooltip content="Reset scene" side="bottom">
+            <button
+              type="button"
+              onClick={onReset}
+              disabled={busy}
+              aria-label="Reset"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 disabled:opacity-40"
+            >
+              <RotateCcw className="h-3 w-3" />
+            </button>
+          </WarmTooltip>
+          <WarmTooltip content="Inspect / Load raw sceneState JSON" side="bottom">
+            <button
+              type="button"
+              onClick={() => setShowJsonPanel((v) => !v)}
+              aria-label="Scene JSON"
+              className={`flex h-7 items-center rounded-full border px-2 text-[10px] font-semibold transition-colors ${
+                showJsonPanel
+                  ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                  : 'border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200'
+              }`}
+            >
+              <Code2 className="h-3 w-3" />
+            </button>
+          </WarmTooltip>
+        </div>
+      </div>
+
+      {/* 3-Mode Selector Switcher: Story Studio · Edit Video · Forge Gear */}
+      <div className="border-b border-zinc-200/70 dark:border-white/10 px-3 py-2 bg-[#F8FAFC]/80 dark:bg-[#0D1018]/80 shrink-0">
+        <div className="grid grid-cols-3 gap-1 rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-white dark:bg-[#11131A] p-1">
+          {MODE_META.map((m) => {
+            const Icon = m.icon;
+            const active = mode === m.id;
+            return (
+              <WarmTooltip key={m.id} content={m.tip} side="bottom" className="flex">
+                <button
+                  type="button"
+                  onClick={() => onChangeMode(m.id)}
+                  className={`w-full inline-flex items-center justify-center gap-1 rounded-xl py-1 px-1.5 text-[10.5px] font-bold transition-all ${
+                    active
+                      ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] shadow-sm'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{m.shortLabel}</span>
+                </button>
+              </WarmTooltip>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Collapsible JSON Utility */}
+      {showJsonPanel && (
+        <div className="border-b border-zinc-200/70 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#0E111A] p-3 space-y-2 shrink-0">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-700 dark:text-zinc-200">
+            <span>Scene JSON Preset</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyJson()}
+                className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2.5 py-0.5 text-[10.5px] font-semibold text-zinc-800 dark:text-zinc-200"
+              >
+                {copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyJson}
+                className="inline-flex items-center gap-1 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-2.5 py-0.5 text-[10.5px] font-semibold text-white dark:text-[#0A0B0E]"
+              >
+                <Upload className="h-3 w-3" />
+                Load
+              </button>
+            </div>
+          </div>
+          <textarea
+            rows={4}
+            value={jsonDraft}
+            onChange={(e) => setJsonDraft(e.target.value)}
+            className="w-full rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#07080D] p-2 font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300 focus:border-[#F5CE4E] focus:outline-none"
+          />
+          {jsonErr && <div className="text-[10.5px] font-medium text-red-500">{jsonErr}</div>}
+        </div>
+      )}
+
+      {/* Mode Thread */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
+        {visibleMessages.length === 0 && !busy ? (
+          <div className="flex h-full flex-col items-center justify-center text-center py-6 px-3 space-y-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-[#F5CE4E]/15 text-amber-600 dark:text-[#F5CE4E]">
+              <activeModeMeta.icon className="h-5 w-5" />
+            </div>
+            <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-800 dark:text-zinc-100">
+              <span>{activeModeMeta.label}</span>
+              {mode === 'story' && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
+                    autoAiMode
+                      ? 'bg-[#F5CE4E]/20 text-amber-600 dark:text-[#F5CE4E]'
+                      : 'bg-zinc-200 dark:bg-white/10 text-zinc-600 dark:text-zinc-300'
+                  }`}
+                >
+                  {autoAiMode ? 'Auto AI' : 'Manual Defaults'}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed max-w-[240px]">
+              {activeModeMeta.tip}
+            </p>
+          </div>
+        ) : (
+          visibleMessages.map((msg) => {
+            const isUser = msg.role === 'user';
+            const diffEntries = msg.diff ? Object.entries(msg.diff) : [];
+            const editedNarration =
+              msg.storyScript
+                ? scriptEdits[msg.id] ?? msg.storyScript.narrationScript
+                : '';
+
+            return (
+              <div
+                key={msg.id}
+                className={`flex gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}
+              >
+                {!isUser && (
+                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 dark:bg-white/10 text-amber-600 dark:text-[#F5CE4E]">
+                    <Bot className="h-3.5 w-3.5" />
+                  </div>
+                )}
+
+                <div className={`space-y-1.5 ${isUser ? 'max-w-[85%] items-end' : 'flex-1 min-w-0'}`}>
+                  {!isUser && msg.thoughts && msg.thoughts.length > 0 && (
+                    <ThoughtLine
+                      isThinking={false}
+                      steps={msg.thoughts}
+                      durationSec={msg.thoughtSec ?? 0}
+                      summary={msg.source === 'ollama' ? `Ollama · ${msg.model || 'qwen3'}` : 'Local Engine'}
+                    />
+                  )}
+
+                  <div
+                    className={
+                      isUser
+                        ? 'rounded-2xl bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 py-1.5 text-xs font-medium text-white dark:text-[#0A0B0E]'
+                        : 'rounded-2xl border border-zinc-200 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#181B24] p-2.5 text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2'
+                    }
+                  >
+                    <div>{msg.text}</div>
+
+                    {/* MODE 1A CARD: STORY PROPOSAL + DURATION PICKER -> APPROVE FOR SCRIPT */}
+                    {msg.storyProposal && (
+                      <div className="rounded-xl border border-[#F5CE4E]/35 bg-white/80 dark:bg-[#0D1018] p-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-zinc-900 dark:text-[#F5CE4E] truncate">
+                            {msg.storyProposal.title}
+                          </span>
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                            {msg.storyProposal.template} · {msg.storyProposal.mood}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-600 dark:text-zinc-300">
+                          {msg.storyProposal.synopsis}
+                        </p>
+
+                        {/* Interactive Duration Picker: 12s / 30s / 60s / 120s */}
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                            <Clock className="h-3 w-3 text-[#F5CE4E]" />
+                            <span>Video Duration</span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {[12, 30, 60, 120].map((sec) => {
+                              const chosen =
+                                (proposalDurations[msg.id] ?? msg.storyProposal!.duration) === sec;
+                              return (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() =>
+                                    setProposalDurations((prev) => ({ ...prev, [msg.id]: sec }))
+                                  }
+                                  className={`rounded-lg border py-1 font-mono text-[10.5px] font-bold transition-colors ${
+                                    chosen
+                                      ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                                      : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
+                                  }`}
+                                >
+                                  {sec}s
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1">
+                          {msg.storyProposal.suggestedAssetIds.map((id) => (
+                            <span
+                              key={id}
+                              className="rounded-full bg-zinc-200/70 dark:bg-white/10 px-2 py-0.5 font-mono text-[9.5px] text-zinc-700 dark:text-zinc-300"
+                            >
+                              {id}
+                            </span>
+                          ))}
+                        </div>
+                        <WarmTooltip content="Approve story & selected duration to generate timed script" side="top" className="block w-full">
+                          <button
+                            type="button"
+                            disabled={busy || storyGenerating}
+                            onClick={() =>
+                              void onApproveStoryProposal({
+                                ...msg.storyProposal!,
+                                duration: proposalDurations[msg.id] ?? msg.storyProposal!.duration,
+                              })
+                            }
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 disabled:opacity-45"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Approve Story ({proposalDurations[msg.id] ?? msg.storyProposal.duration}s) &rarr; Write Script
+                          </button>
+                        </WarmTooltip>
+                      </div>
+                    )}
+
+                    {/* MODE 1B CARD: SCRIPT + MUSIC + VOICE + CAPTIONS + TITLE TEXT -> GENERATE VIDEO */}
+                    {msg.storyScript && (
+                      <div className="rounded-xl border border-emerald-400/35 bg-white/85 dark:bg-[#0D1018] p-2.5 space-y-2">
+                        <div className="flex items-center justify-between text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                          <span>Approved Script · {msg.storyScript.captions.length} Caption Cues</span>
+                          <span className="font-mono">{msg.storyScript.duration}s</span>
+                        </div>
+
+                        <textarea
+                          rows={3}
+                          value={editedNarration}
+                          onChange={(e) =>
+                            setScriptEdits((prev) => ({ ...prev, [msg.id]: e.target.value }))
+                          }
+                          className="w-full resize-none rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] p-2 text-[11px] text-zinc-800 dark:text-zinc-200 focus:border-[#F5CE4E] focus:outline-none"
+                        />
+
+                        {/* Production Toggles: Voiceover + Music + Captions + Title Text */}
+                        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={automation.enableVoiceover}
+                              onChange={(e) =>
+                                setAutomation((a) => ({ ...a, enableVoiceover: e.target.checked }))
+                              }
+                              className="accent-[#F5CE4E]"
+                            />
+                            <Volume2 className="h-3 w-3 text-[#F5CE4E]" />
+                            <span className="font-semibold">Voiceover</span>
+                          </label>
+
+                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={automation.enableMusic}
+                              onChange={(e) =>
+                                setAutomation((a) => ({ ...a, enableMusic: e.target.checked }))
+                              }
+                              className="accent-[#F5CE4E]"
+                            />
+                            <Music className="h-3 w-3 text-emerald-400" />
+                            <span className="font-semibold">Music &amp; SFX</span>
+                          </label>
+
+                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={automation.enableCaptions}
+                              onChange={(e) =>
+                                setAutomation((a) => ({ ...a, enableCaptions: e.target.checked }))
+                              }
+                              className="accent-[#F5CE4E]"
+                            />
+                            <Subtitles className="h-3 w-3 text-[#F5CE4E]" />
+                            <span className="font-semibold">Captions</span>
+                          </label>
+
+                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={automation.enableTitleOverlay}
+                              onChange={(e) =>
+                                setAutomation((a) => ({ ...a, enableTitleOverlay: e.target.checked }))
+                              }
+                              className="accent-[#F5CE4E]"
+                            />
+                            <Type className="h-3 w-3 text-sky-400" />
+                            <span className="font-semibold">Title Text</span>
+                          </label>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={automation.voiceId}
+                            disabled={!automation.enableVoiceover}
+                            onChange={(e) =>
+                              setAutomation((a) => ({ ...a, voiceId: e.target.value }))
+                            }
+                            aria-label="Voiceover voice"
+                            className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] disabled:opacity-45"
+                          >
+                            {voiceOptions.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.label}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            value={automation.captionStyle}
+                            disabled={!automation.enableCaptions}
+                            onChange={(e) =>
+                              setAutomation((a) => ({
+                                ...a,
+                                captionStyle: e.target.value as CaptionStyleId,
+                              }))
+                            }
+                            aria-label="Caption style"
+                            className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] disabled:opacity-45"
+                          >
+                            <option value="bottom">Bottom Pill</option>
+                            <option value="bold">Shorts Bold</option>
+                            <option value="center">Center</option>
+                          </select>
+                        </div>
+
+                        <label className="flex items-center gap-1.5 text-[10.5px] text-zinc-600 dark:text-zinc-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={automation.autoExportMp4}
+                            onChange={(e) =>
+                              setAutomation((a) => ({ ...a, autoExportMp4: e.target.checked }))
+                            }
+                            className="accent-[#F5CE4E]"
+                          />
+                          <Film className="h-3 w-3 text-emerald-400" />
+                          <span>Auto-render downloadable .MP4 when finished</span>
+                        </label>
+
+                        {/* Script Duration Override: 12s / 30s / 60s / 120s */}
+                        <div className="grid grid-cols-4 gap-1">
+                          {[12, 30, 60, 120].map((sec) => {
+                            const chosen =
+                              (scriptDurations[msg.id] ?? msg.storyScript!.duration) === sec;
+                            return (
+                              <button
+                                key={sec}
+                                type="button"
+                                onClick={() =>
+                                  setScriptDurations((prev) => ({ ...prev, [msg.id]: sec }))
+                                }
+                                className={`rounded-lg border py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                                  chosen
+                                    ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                                    : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
+                                }`}
+                              >
+                                {sec}s
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <WarmTooltip
+                          content="Apply beats, cast, captions, synthesize voiceover & launch animation"
+                          side="top"
+                          className="block w-full"
+                        >
+                          <button
+                            type="button"
+                            disabled={storyGenerating}
+                            onClick={() =>
+                              void onGenerateCompleteVideo(
+                                {
+                                  ...msg.storyScript!,
+                                  duration: scriptDurations[msg.id] ?? msg.storyScript!.duration,
+                                  narrationScript: editedNarration,
+                                },
+                                automation
+                              )
+                            }
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                            {storyGenerating
+                              ? 'Generating Animation & Audio...'
+                              : 'Approve & Generate Video'}
+                          </button>
+                        </WarmTooltip>
+                      </div>
+                    )}
+
+                    {/* MODE 3 CARD: FORGED EQUIPMENT LIVE PREVIEW -> SANDBOX / SAVE */}
+                    {msg.forgedEquipment && (
+                      <div className="rounded-xl border border-cyan-400/35 bg-white/85 dark:bg-[#0D1018] p-2.5 space-y-2">
+                        <div className="flex items-start gap-2.5">
+                          <ForgedMiniPreview blueprint={msg.forgedEquipment} />
+                          <div className="min-w-0 space-y-1">
+                            <div className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                              {msg.forgedEquipment.name}
+                            </div>
+                            <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-300">
+                              {msg.forgedEquipment.assetRole} &bull; {msg.forgedEquipment.category} &bull; {msg.forgedEquipment.anchor}
+                            </div>
+                            {msg.forgedEquipment.compileError ? (
+                              <div className="text-[10px] font-mono text-rose-400">
+                                Error: {msg.forgedEquipment.compileError}
+                              </div>
+                            ) : (
+                              <p className="text-[10.5px] text-zinc-500 dark:text-zinc-400 leading-snug">
+                                {msg.forgedEquipment.reasoning}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <WarmTooltip content="Open forged item in Stick-Man Action Sandbox" side="top" className="flex">
+                            <button
+                              type="button"
+                              onClick={() => onOpenSandboxWithForge(msg.forgedEquipment!)}
+                              className="w-full inline-flex items-center justify-center gap-1 rounded-full border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] py-1 text-[10.5px] font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[#F5CE4E]"
+                            >
+                              <Wrench className="h-3 w-3" />
+                              Sandbox
+                            </button>
+                          </WarmTooltip>
+                          <WarmTooltip content="Save permanently into Folder Library & equip on Stage" side="top" className="flex">
+                            <button
+                              type="button"
+                              disabled={Boolean(savedForgeIds[msg.id])}
+                              onClick={() => {
+                                onSaveAndEquipForge(msg.forgedEquipment!);
+                                setSavedForgeIds((prev) => ({ ...prev, [msg.id]: true }));
+                              }}
+                              className="w-full inline-flex items-center justify-center gap-1 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] py-1 text-[10.5px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 disabled:opacity-60"
+                            >
+                              <Check className="h-3 w-3" />
+                              {savedForgeIds[msg.id] ? 'Equipped ✓' : 'Save & Equip'}
+                            </button>
+                          </WarmTooltip>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Mode 2 Editor Diffs */}
+                    {!isUser && diffEntries.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {diffEntries.map(([k, v]) => (
+                          <span
+                            key={k}
+                            className="rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] px-2 py-0.5 font-mono text-[9.5px] text-amber-700 dark:text-[#F5CE4E]"
+                          >
+                            {k}: {Array.isArray(v) ? `${v.length} item(s)` : String(v)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {isUser && (
+                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-white/10 text-zinc-700 dark:text-zinc-200">
+                    <User className="h-3.5 w-3.5" />
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+
+        {(busy || storyGenerating) && (
+          <div className="flex items-center gap-2 pt-1">
+            <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 dark:bg-white/10 text-amber-600 dark:text-[#F5CE4E]">
+              <Bot className="h-3.5 w-3.5" />
+            </div>
+            <div className="rounded-full border border-zinc-200 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#181B24] px-3 py-1">
+              <LatticeLoader label={storyGenerating ? 'Producing' : 'Thinking'} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Prompt Bar */}
+      <div className="border-t border-zinc-200/80 dark:border-white/10 p-2.5 space-y-2 bg-white/70 dark:bg-[#181B24]/80 shrink-0">
+        {ttsInfo && (
+          <div className="flex items-center justify-between rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+            <span className="inline-flex items-center gap-1">
+              <Volume2 className="h-3 w-3" />
+              TTS Audio Ready ({ttsInfo.duration.toFixed(1)}s)
+            </span>
+            <span className="font-mono text-[9.5px]">{ttsInfo.voice}</span>
+          </div>
+        )}
+
+        {mode === 'forge' && (
+          <div className="grid grid-cols-4 gap-1 rounded-xl border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5">
+            {(
+              [
+                ['equipment', 'Gear'],
+                ['character', 'Character'],
+                ['background', 'Backdrop'],
+                ['overlay', 'FX'],
+              ] as const
+            ).map(([rId, rLabel]) => (
+              <button
+                key={rId}
+                type="button"
+                onClick={() => setForgeRole(rId)}
+                className={`rounded-lg py-1 text-[10px] font-bold transition-colors ${
+                  forgeRole === rId
+                    ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                {rLabel}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-1">
+          {activeModeMeta.chips.map((chip) => (
+            <WarmTooltip key={chip.label} content={`Run "${chip.prompt}"`} side="top">
+              <button
+                type="button"
+                disabled={busy || storyGenerating}
+                onClick={() => void onSendPrompt(chip.prompt, mode, { forgeRole })}
+                className="rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300 hover:border-[#F5CE4E] hover:text-[#F5CE4E] transition-colors disabled:opacity-50"
+              >
+                {chip.label}
+              </button>
+            </WarmTooltip>
+          ))}
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex gap-1.5">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={activeModeMeta.placeholder}
+            className="flex-1 min-w-0 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-[#F5CE4E] focus:outline-none"
+          />
+          <WarmTooltip content={`Submit to ${activeModeMeta.label}`} shortcut="Enter" side="top">
+            <button
+              type="submit"
+              disabled={busy || storyGenerating || !input.trim()}
+              aria-label="Send prompt"
+              className="inline-flex items-center justify-center rounded-xl bg-[#0A0B0E] dark:bg-[#F5CE4E] px-2.5 py-1.5 text-xs font-semibold text-white dark:text-[#0A0B0E] hover:opacity-90 disabled:opacity-45"
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          </WarmTooltip>
+        </form>
+      </div>
+    </div>
+  );
+}

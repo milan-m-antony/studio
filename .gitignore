@@ -1,0 +1,19 @@
+# Dependencies & build artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Python backend
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+backend/__pycache__/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+.env
+.env.local

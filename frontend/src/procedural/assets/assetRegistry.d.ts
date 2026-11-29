@@ -1,0 +1,82 @@
+import type { MoodId } from '../state/moods.js';
+
+export type GripType =
+  | 'mount'
+  | 'companion'
+  | 'single_hand'
+  | 'two_hand_rifle'
+  | 'back_pack'
+  | 'ground_prop'
+  | 'headwear'
+  | 'outerwear';
+
+export type AnchorPointName =
+  | 'primaryGrip'
+  | 'supportGrip'
+  | 'muzzlePoint'
+  | 'saddleWorld'
+  | 'bridleWorld'
+  | 'handWorld'
+  | 'headWorld'
+  | 'torsoWorld'
+  | 'groundWorld';
+
+export interface AssetTransform {
+  offsetX: number;
+  offsetY: number;
+  scale: number;
+  rotationDeg: number;
+}
+
+export type AssetRole = 'equipment' | 'character' | 'background' | 'overlay';
+
+export interface StudioAsset {
+  id: string;
+  name: string;
+  assetRole?: AssetRole;
+  category: string;
+  subCategory: string;
+  tags: string[];
+  gripType: GripType | string;
+  anchor: AnchorPointName | string;
+  supportedActions: string[];
+  moods: MoodId[];
+  description: string;
+  transform: AssetTransform;
+  isCustom: boolean;
+  builtInKind?: string;
+  drawCode?: string;
+}
+
+export interface SkinPreset {
+  id: string;
+  label: string;
+  primary: string;
+  secondary: string;
+}
+
+export interface FolderStructure {
+  categories: string[];
+  customCategories: string[];
+  subCategoriesByCategory: Record<string, string[]>;
+}
+
+export const ASSET_CATEGORIES: string[];
+export const ASSET_ROLES: AssetRole[];
+export const BUILTIN_ASSETS: StudioAsset[];
+export const CHARACTER_SKINS: SkinPreset[];
+
+export function getSkinPreset(skinId: string): SkinPreset;
+export function compileCustomDrawCode(rawCode: string): {
+  fn: ((ctx: CanvasRenderingContext2D, env: Record<string, unknown>) => unknown) | null;
+  error: string;
+};
+export function getFolderStructure(catalog?: StudioAsset[] | null): FolderStructure;
+export function createCustomFolder(categoryName: string, subCategoryName?: string): FolderStructure;
+export function deleteCustomFolder(categoryName: string, subCategoryName?: string): FolderStructure;
+export function getAssetCatalog(): StudioAsset[];
+export function saveCustomAsset(assetInput: Partial<StudioAsset> & { name: string; drawCode: string }): StudioAsset;
+export function deleteCustomAsset(assetId: string): StudioAsset[];
+export function clearCustomAssets(): StudioAsset[];
+export function exportCustomAssetsJson(): string;
+export function importCustomAssetsJson(rawText: string): StudioAsset[];
