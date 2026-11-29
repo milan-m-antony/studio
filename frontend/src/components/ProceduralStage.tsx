@@ -48,6 +48,7 @@ import {
   getBeatAtTime,
   getBeatsForTemplate,
   toggleAssetPatch,
+  validateSceneContinuity,
   type ProceduralSceneState,
 } from '../procedural/state/sceneState.js';
 import type { StudioSettings } from '../types';
@@ -739,6 +740,7 @@ export function ProceduralStage({
       const prevSnap = sceneState;
       const nextSnap = applyScenePatch(prevSnap, res.patch);
       const diff = diffSceneState(prevSnap, nextSnap);
+      const continuityWarnings = validateSceneContinuity(nextSnap);
       onPatchScene(res.patch, true);
 
       setMessages((prev) => [
@@ -747,7 +749,10 @@ export function ProceduralStage({
           id: `a-${Date.now()}`,
           role: 'assistant',
           mode: 'edit',
-          text: res.reply,
+          text:
+            continuityWarnings.length > 0
+              ? `${res.reply} ⚠️ Continuity check: ${continuityWarnings.join(' ')}`
+              : res.reply,
           source: res.source,
           model: res.model,
           thoughts: res.thoughts,

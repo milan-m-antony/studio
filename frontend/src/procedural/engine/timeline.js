@@ -488,22 +488,24 @@ export function renderAt(
         palette,
       });
     }
-  } else if (compPose === 'mounted' && horseAnchors) {
-    // Second character carried / seated on the horse's back behind the saddle
+  } else if (compPose === 'mounted' && horseAnchors && (template !== 'rescue' || u >= 8.8)) {
+    // In Rescue, wait until after the Pull Up beat (u >= 8.8) to lift & mount onto horseback
+    const mountT = template === 'rescue' ? easeInOutCubic(smoothstep(8.8, 9.8, u)) : 1;
+    const targetSeatX = horseAnchors.saddleWorld.x - 14 * scale;
+    const targetSeatY = horseAnchors.saddleWorld.y - 2 * scale;
+    const passengerX = lerp(targetScreenX, targetSeatX, mountT);
+    const passengerY = lerp(horseAnchors.saddleWorld.y + 12 * scale, targetSeatY, mountT);
     const passengerAnchors = {
       ...horseAnchors,
-      saddleWorld: {
-        x: horseAnchors.saddleWorld.x - 14 * scale,
-        y: horseAnchors.saddleWorld.y - 2 * scale,
-      },
+      saddleWorld: { x: passengerX, y: passengerY },
       bridleWorld: {
-        x: horseAnchors.saddleWorld.x + 2 * scale,
-        y: horseAnchors.saddleWorld.y - 16 * scale,
+        x: passengerX + 16 * scale,
+        y: passengerY - 14 * scale,
       },
     };
     const compAnchors = drawHelperStickMan(ctx, {
       t: t * 0.95 - 0.4,
-      helperScreenX: passengerAnchors.saddleWorld.x,
+      helperScreenX: passengerX,
       groundY,
       scale: compScale,
       isRiding: true,

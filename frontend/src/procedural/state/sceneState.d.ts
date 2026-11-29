@@ -84,5 +84,6 @@ export function diffSceneState(
   prevState: ProceduralSceneState,
   nextState: ProceduralSceneState
 ): Partial<ProceduralSceneState>;
+export function validateSceneContinuity(state: ProceduralSceneState): string[];
 export function serializeSceneJson(state: ProceduralSceneState): string;
 export function parseSceneJson(rawText: string): ProceduralSceneState;

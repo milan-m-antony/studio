@@ -388,6 +388,21 @@ export function serializeSceneJson(state) {
   return JSON.stringify(clean, null, 2);
 }
 
+export function validateSceneContinuity(state) {
+  const warnings = [];
+  if (!state || typeof state !== 'object') return warnings;
+  if (state.companionPose === 'mounted' && !state.hasHorse && !(state.enabledAssetIds || []).includes('horse')) {
+    warnings.push('Mounted horseback pose requires Horse to be enabled in Scene Assets.');
+  }
+  if (state.captionEnabled && state.ttsText && state.ttsText.trim() && (!state.captions || state.captions.length === 0)) {
+    warnings.push('Voiceover script has no timed caption cues yet.');
+  }
+  if (state.duration < 6 || state.duration > 180) {
+    warnings.push(`Duration ${state.duration}s is outside recommended 6s–180s bounds.`);
+  }
+  return warnings;
+}
+
 export function parseSceneJson(rawText) {
   if (typeof rawText !== 'string' || !rawText.trim()) {
     throw new Error('Paste a valid JSON scene configuration first.');
