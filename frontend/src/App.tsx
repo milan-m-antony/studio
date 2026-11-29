@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
-  Cpu,
   Film,
   FolderOpen,
   Moon,
   Plus,
   Settings,
   Sun,
+  Video,
   Wrench,
 } from 'lucide-react';
 import { AssetLibraryView } from './components/AssetLibraryView';
@@ -15,7 +15,15 @@ import { AssetSandboxView } from './components/AssetSandboxView';
 import { LaserFlow } from './components/LaserFlow';
 import { ProceduralStage } from './components/ProceduralStage';
 import { StudioSettingsView } from './components/StudioSettingsView';
+import { VideoGalleryView } from './components/VideoGalleryView';
 import { WarmTooltip, WarmTooltipProvider } from './components/WarmTooltip';
+import {
+  clearExportedGallery,
+  deleteExportedVideo,
+  listExportedVideos,
+  saveExportedVideo,
+  type ExportedVideoRecord,
+} from './utils/exportedGallery';
 import {
   deleteCustomAsset,
   getAssetCatalog,
@@ -33,7 +41,7 @@ import {
 import type { StudioSettings } from './types';
 
 type ThemeMode = 'light' | 'dark';
-type StudioTab = 'stage' | 'library' | 'sandbox' | 'settings';
+type StudioTab = 'stage' | 'library' | 'sandbox' | 'settings' | 'gallery';
 
 const SETTINGS_STORAGE_KEY = 'studio_settings_v1';
 
@@ -116,6 +124,13 @@ export function App() {
   const [settings, setSettings] = useState<StudioSettings>(loadStoredSettings);
   const [assetCatalog, setAssetCatalog] = useState<StudioAsset[]>(() => getAssetCatalog());
   const [sandboxSeedAsset, setSandboxSeedAsset] = useState<StudioAsset | null>(null);
+  const [galleryVideos, setGalleryVideos] = useState<ExportedVideoRecord[]>([]);
+
+  useEffect(() => {
+    void listExportedVideos()
+      .then((items) => setGalleryVideos(items))
+      .catch(() => {});
+  }, []);
 
   const [sceneState, setSceneState] = useState<ProceduralSceneState>(() => {
     const d = loadStoredSettings().render_defaults;
@@ -279,6 +294,7 @@ export function App() {
                 library: 'Library: Folder-Card asset manager with scene toggles',
                 sandbox: 'Sandbox: Pose dummy tester & raw <canvas> paste editor',
                 settings: 'Settings: Ollama URL, render defaults & asset backup',
+                gallery: 'Gallery: View, play, download, or delete exported MP4 videos',
               };
               return (
                 <div key={item.id} className="flex items-center">
@@ -377,6 +393,11 @@ export function App() {
                 settings={settings}
                 canUndo={historyStack.length > 0}
                 onStageSizeModeChange={setStageSizeMode}
+                onVideoExported={(item) => {
+                  void saveExportedVideo(item)
+                    .then((saved) => setGalleryVideos((prev) => [saved, ...prev]))
+                    .catch(() => {});
+                }}
                 onPatchScene={handlePatchScene}
                 onUpdateSettings={handleUpdateSettings}
                 onUndo={handleUndo}
@@ -450,6 +471,21 @@ export function App() {
                 onCatalogUpdated={(nextCat) => setAssetCatalog(nextCat)}
               />
             )}
+
+            {tab === 'gallery' && (
+              <VideoGalleryView
+                videos={galleryVideos}
+                onDeleteVideo={async (id) => {
+                  await deleteExportedVideo(id);
+                  setGalleryVideos((prev) => prev.filter((v) => v.id !== id));
+                }}
+                onClearFolder={async () => {
+                  await clearExportedGallery();
+                  setGalleryVideos([]);
+                }}
+                onBackToStage={() => setTab('stage')}
+              />
+            )}
           </div>
         </main>
 
@@ -476,19 +512,16 @@ export function App() {
             <div className="flex-1 bg-[#0A0B0E] dark:bg-[#10131C] border-t border-black/20 dark:border-white/20" />
           </div>
 
-          {/* Left Cluster: Settings, Library, Sandbox, Stage */}
+          {/* Left Cluster: Ordered Stage -> Library -> Sandbox -> Settings (matches top header) */}
           <div className="relative z-10 flex items-center gap-2.5 pl-5 sm:pl-7">
-            <WarmTooltip content="Engine & Custom Asset Storage Settings" side="top">
+            <WarmTooltip content="Animation Stage & Director" side="top">
               <button
                 type="button"
-                onClick={() => {
-                  setSettingsSection('engine');
-                  setTab('settings');
-                }}
-                aria-label="Settings"
-                className={dockIconClass(tab === 'settings' && settingsSection === 'engine')}
+                onClick={() => setTab('stage')}
+                aria-label="Animation Stage"
+                className={dockIconClass(tab === 'stage')}
               >
-                <Settings className="h-4 w-4" />
+                <Film className="h-4 w-4" />
               </button>
             </WarmTooltip>
             <WarmTooltip content="Folder-Card Asset Library" side="top">
@@ -511,14 +544,17 @@ export function App() {
                 <Wrench className="h-4 w-4" />
               </button>
             </WarmTooltip>
-            <WarmTooltip content="Animation Stage & Director" side="top">
+            <WarmTooltip content="Engine & Custom Asset Storage Settings" side="top">
               <button
                 type="button"
-                onClick={() => setTab('stage')}
-                aria-label="Animation Stage"
-                className={dockIconClass(tab === 'stage')}
+                onClick={() => {
+                  setSettingsSection('engine');
+                  setTab('settings');
+                }}
+                aria-label="Settings"
+                className={dockIconClass(tab === 'settings' && settingsSection === 'engine')}
               >
-                <Film className="h-4 w-4" />
+                <Settings className="h-4 w-4" />
               </button>
             </WarmTooltip>
           </div>
@@ -539,35 +575,45 @@ export function App() {
             </button>
           </WarmTooltip>
 
-          {/* Right Cluster: WebCodecs Status + Cycle Workspace Button */}
+          {/* Right Cluster: Exported Videos Gallery + Cycle Workspace Button */}
           <div className="relative z-10 flex items-center gap-2.5 pr-5 sm:pr-7">
             <div className="inline-flex items-center rounded-full border border-white/10 bg-[#171922] p-1">
               <WarmTooltip
                 content={
                   stageStatus.isExporting
-                    ? `Encoding MP4 (${stageStatus.exportPct}%) via browser WebCodecs`
-                    : 'Local WebCodecs H.264 / MP4 encoder ready'
+                    ? `Encoding MP4 (${stageStatus.exportPct}%) — Open Exported Videos Gallery`
+                    : `Open Exported Videos Gallery (${galleryVideos.length} video${galleryVideos.length === 1 ? '' : 's'})`
                 }
                 side="top"
               >
-                <div className="flex h-9 items-center gap-2 rounded-full bg-white px-3 text-xs font-bold text-[#0A0B0E]">
-                  <Cpu className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">WebCodecs</span>
+                <button
+                  type="button"
+                  onClick={() => setTab('gallery')}
+                  className={`flex h-9 items-center gap-2 rounded-full px-3 text-xs font-bold transition-colors ${
+                    tab === 'gallery'
+                      ? 'bg-[#F5CE4E] text-[#0A0B0E]'
+                      : 'bg-white text-[#0A0B0E] hover:bg-zinc-100'
+                  }`}
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {stageStatus.isExporting ? `Exporting ${stageStatus.exportPct}%` : 'Gallery'}
+                  </span>
+                  <span className="rounded-full bg-[#0A0B0E]/10 px-1.5 py-0.5 font-mono text-[10px]">
+                    {galleryVideos.length}
+                  </span>
                   <span
                     className={`h-2 w-2 rounded-full ${
                       stageStatus.isExporting ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'
                     }`}
                   />
-                </div>
+                </button>
               </WarmTooltip>
-              <WarmTooltip content="Cycle to next Studio workspace" side="top">
+              <WarmTooltip content="Open Exported Videos Gallery" side="top">
                 <button
                   type="button"
-                  onClick={() => {
-                    const idx = STUDIO_TABS.findIndex((t) => t.id === tab);
-                    setTab(STUDIO_TABS[(idx + 1) % STUDIO_TABS.length].id);
-                  }}
-                  aria-label="Next Studio Workspace"
+                  onClick={() => setTab('gallery')}
+                  aria-label="Open Exported Videos Gallery"
                   className="flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/10 transition-colors"
                 >
                   <ArrowUpRight className="h-4 w-4" />

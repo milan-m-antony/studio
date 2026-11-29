@@ -69,6 +69,15 @@ interface Props {
   canUndo: boolean;
   exportTriggerTick?: number;
   onStageSizeModeChange?: (mode: StageSizeMode) => void;
+  onVideoExported?: (item: {
+    title: string;
+    filename: string;
+    orientation: '9:16' | '16:9';
+    mood: string;
+    duration: number;
+    sizeBytes: number;
+    blob: Blob;
+  }) => void;
   onPatchScene: (
     patch: Partial<ProceduralSceneState> | Record<string, unknown>,
     recordUndo?: boolean
@@ -117,6 +126,7 @@ export function ProceduralStage({
   canUndo,
   exportTriggerTick = 0,
   onStageSizeModeChange,
+  onVideoExported,
   onPatchScene,
   onUpdateSettings,
   onUndo,
@@ -480,6 +490,16 @@ export function ProceduralStage({
         height: result.height,
       });
 
+      onVideoExported?.({
+        title: sceneState.storyTitle || result.filename,
+        filename: result.filename,
+        orientation: sceneState.orientation,
+        mood: sceneState.mood,
+        duration: sceneState.duration,
+        sizeBytes: result.blob.size,
+        blob: result.blob,
+      });
+
       if (!sfxMuted) {
         sfxRef.current?.playLiftChime(sceneState.mood);
       }
@@ -506,7 +526,7 @@ export function ProceduralStage({
       exportAbortRef.current = null;
       setIsExporting(false);
     }
-  }, [assetCatalog, isExporting, metrics.height, metrics.width, sceneState, sfxMuted, stopTtsPlayback, ttsAudioBuffer]);
+  }, [assetCatalog, isExporting, metrics.height, metrics.width, onVideoExported, sceneState, sfxMuted, stopTtsPlayback, ttsAudioBuffer]);
 
   useEffect(() => {
     if (exportTriggerTick > 0) void handleExportMp4();

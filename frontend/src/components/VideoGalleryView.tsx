@@ -1,0 +1,181 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Download, Film, FolderX, Trash2 } from 'lucide-react';
+import { type ExportedVideoRecord } from '../utils/exportedGallery';
+import { HoldButton } from './HoldButton';
+import { WarmTooltip } from './WarmTooltip';
+
+interface Props {
+  videos: ExportedVideoRecord[];
+  onDeleteVideo: (id: string) => Promise<void>;
+  onClearFolder: () => Promise<void>;
+  onBackToStage: () => void;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function VideoGalleryView({
+  videos,
+  onDeleteVideo,
+  onClearFolder,
+  onBackToStage,
+}: Props) {
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const videoUrls = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const v of videos) {
+      map.set(v.id, URL.createObjectURL(v.blob));
+    }
+    return map;
+  }, [videos]);
+
+  useEffect(() => {
+    return () => {
+      for (const url of videoUrls.values()) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, [videoUrls]);
+
+  const totalBytes = videos.reduce((acc, v) => acc + (v.sizeBytes || 0), 0);
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-5 overflow-y-auto pr-1 pb-4">
+      {/* Gallery Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-zinc-200/80 dark:border-white/10 bg-white/85 dark:bg-[#161923]/90 px-5 py-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#F5CE4E]/15 text-amber-600 dark:text-[#F5CE4E]">
+            <Film className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              Exported Videos Gallery ({videos.length})
+            </h2>
+            <p className="text-[11px] text-zinc-500">
+              Local `.MP4` exports folder &bull; {formatBytes(totalBytes)} total
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onBackToStage}
+            className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#0D0F16] px-3.5 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to Stage</span>
+          </button>
+
+          {videos.length > 0 && (
+            <WarmTooltip content="Press and hold to delete the entire exported videos folder" side="bottom">
+              <HoldButton
+                onConfirm={onClearFolder}
+                holdMs={850}
+                label="Hold to Delete Folder"
+                className="rounded-full"
+              />
+            </WarmTooltip>
+          )}
+        </div>
+      </div>
+
+      {/* Video Grid or Empty State */}
+      {videos.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-zinc-300 dark:border-white/15 bg-white/60 dark:bg-[#141722]/60 py-16 px-6 text-center space-y-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-zinc-200/70 dark:bg-white/10 text-zinc-500">
+            <FolderX className="h-6 w-6" />
+          </div>
+          <div className="text-sm font-bold text-zinc-800 dark:text-zinc-100">
+            No exported videos in Gallery
+          </div>
+          <p className="max-w-sm text-xs text-zinc-500">
+            Slide to export an `.MP4` from the Stage (or auto-export from Story Studio) and your rendered videos will appear here.
+          </p>
+          <button
+            type="button"
+            onClick={onBackToStage}
+            className="rounded-full bg-[#F5CE4E] px-4 py-2 text-xs font-bold text-[#11131A] hover:brightness-95"
+          >
+            Go to Stage
+          </button>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {videos.map((v) => {
+            const url = videoUrls.get(v.id) || '';
+            const isBusy = deletingId === v.id;
+            return (
+              <div
+                key={v.id}
+                className="flex flex-col rounded-3xl border border-zinc-200/80 dark:border-white/10 bg-white/85 dark:bg-[#161923]/90 overflow-hidden shadow-sm"
+              >
+                <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
+                  <video
+                    src={url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+
+                <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold text-zinc-900 dark:text-white truncate">
+                        {v.title || v.filename}
+                      </h3>
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-[#F5CE4E] shrink-0">
+                        {v.orientation}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] font-mono text-zinc-500">
+                      {v.mood} &bull; {v.duration.toFixed(1)}s &bull; {formatBytes(v.sizeBytes)}
+                    </div>
+                    <div className="text-[10px] text-zinc-400">
+                      {new Date(v.createdAt).toLocaleString()}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <a
+                      href={url}
+                      download={v.filename}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-[#11131A] hover:brightness-95"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Download .MP4</span>
+                    </a>
+                    <WarmTooltip content="Delete this video from Gallery" side="top">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={async () => {
+                          setDeletingId(v.id);
+                          try {
+                            await onDeleteVideo(v.id);
+                          } finally {
+                            setDeletingId(null);
+                          }
+                        }}
+                        aria-label={`Delete ${v.title}`}
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-rose-500/30 bg-rose-500/10 text-rose-500 hover:bg-rose-500/20 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </WarmTooltip>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
