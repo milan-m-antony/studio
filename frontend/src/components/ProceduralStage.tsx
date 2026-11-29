@@ -606,12 +606,14 @@ export function ProceduralStage({
             id: `a-${Date.now()}`,
             role: 'assistant',
             mode: 'forge',
-            text: `Designed "${forged.name}" (${forged.assetRole}) for ${forged.anchor}. Test alignment in Sandbox or Save & Equip directly.`,
+            text: forged.compileError
+              ? `Forge error: ${forged.compileError}`
+              : `Designed "${forged.name}" (${forged.assetRole}) for ${forged.anchor}. Test alignment in Sandbox or Save & Equip directly.`,
             source: forged.source,
             model: activeModelName,
             thoughts: forged.thoughts,
             thoughtSec: forged.thoughtSec,
-            forgedEquipment: forged,
+            forgedEquipment: forged.drawCode ? forged : undefined,
           },
         ]);
         return;

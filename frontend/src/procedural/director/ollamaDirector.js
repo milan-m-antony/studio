@@ -331,7 +331,7 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
 
   const baseUrl = String(options.baseUrl || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
   const model = String(options.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const timeoutMs = clampNumber(options.timeoutMs, 1500, 30000, 8000);
+  const timeoutMs = clampNumber(options.timeoutMs, 1500, 45000, 20000);
   const validIds = new Set(catalog.map((a) => a.id));
 
   const assetSummary = catalog.map((a) => ({
@@ -449,7 +449,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
 
   const baseUrl = String(options.baseUrl || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
   const model = String(options.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const timeoutMs = clampNumber(options.timeoutMs, 2000, 30000, 9000);
+  const timeoutMs = clampNumber(options.timeoutMs, 2000, 45000, 25000);
   const tLlm0 = performance.now();
 
   try {
@@ -552,7 +552,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
 
   const baseUrl = String(options.baseUrl || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
   const model = String(options.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const timeoutMs = clampNumber(options.timeoutMs, 2000, 30000, 9000);
+  const timeoutMs = clampNumber(options.timeoutMs, 2000, 45000, 25000);
   const tLlm0 = performance.now();
 
   try {
@@ -647,7 +647,7 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
 
   const baseUrl = String(options.baseUrl || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
   const model = String(options.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-  const timeoutMs = clampNumber(options.timeoutMs, 2000, 30000, 10000);
+  const timeoutMs = clampNumber(options.timeoutMs, 2000, 60000, 35000);
   const tLlm0 = performance.now();
 
   const verifyForgeCode = (candidateCode) => {

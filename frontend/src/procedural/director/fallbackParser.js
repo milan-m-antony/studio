@@ -807,10 +807,65 @@ ctx.lineTo(-5 * scale, 14 * scale);
 ctx.closePath();
 ctx.fill();`,
     };
-  } else {
+  } else if (/(bike|bicycle|motorbike|motorcycle|scooter|cycle)/.test(p)) {
+    const isMoto = /(moto|motorcycle|scooter)/.test(p);
+    blueprint = {
+      name: raw.length <= 28 ? raw : isMoto ? 'Street Motorcycle' : 'Trail Bicycle',
+      assetRole: 'equipment',
+      category: 'Companions & Mounts',
+      subCategory: 'Vehicles',
+      anchor: 'groundWorld',
+      gripType: 'ground_prop',
+      tags: ['bike', 'vehicle', isMoto ? 'motorcycle' : 'bicycle'],
+      description: `Procedural ${isMoto ? 'motorcycle' : 'bicycle'} with rotating spoked wheels anchored at groundWorld.`,
+      drawCode: `// Forged ${isMoto ? 'Motorcycle' : 'Bicycle'}
+ctx.save();
+const spin = t * 5.2;
+const drawWheel = (wx, wy, r) => {
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 3.2 * scale;
+  ctx.beginPath();
+  ctx.arc(wx, wy, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1.2 * scale;
+  for (let i = 0; i < 4; i++) {
+    const a = spin + i * (Math.PI / 4);
+    ctx.beginPath();
+    ctx.moveTo(wx + Math.cos(a) * r, wy + Math.sin(a) * r);
+    ctx.lineTo(wx - Math.cos(a) * r, wy - Math.sin(a) * r);
+    ctx.stroke();
+  }
+};
+drawWheel(-18 * scale, -11 * scale, 10 * scale);
+drawWheel(18 * scale, -11 * scale, 10 * scale);
+ctx.strokeStyle = '${isMoto ? '#ef4444' : '#38bdf8'}';
+ctx.lineWidth = ${isMoto ? '3.4' : '2.2'} * scale;
+ctx.beginPath();
+ctx.moveTo(-18 * scale, -11 * scale);
+ctx.lineTo(-2 * scale, -22 * scale);
+ctx.lineTo(13 * scale, -22 * scale);
+ctx.lineTo(18 * scale, -11 * scale);
+ctx.moveTo(-2 * scale, -22 * scale);
+ctx.lineTo(0, -11 * scale);
+ctx.lineTo(-18 * scale, -11 * scale);
+ctx.stroke();
+// Seat & Handlebars
+ctx.strokeStyle = '#f5ce4e';
+ctx.lineWidth = 2.4 * scale;
+ctx.beginPath();
+ctx.moveTo(-7 * scale, -25 * scale);
+ctx.lineTo(1 * scale, -25 * scale);
+ctx.moveTo(11 * scale, -27 * scale);
+ctx.lineTo(17 * scale, -27 * scale);
+ctx.stroke();
+ctx.restore();`,
+    };
+  } else if (/(staff|wand|crystal|relic|torch|lantern|magic|orb)/.test(p)) {
     // Arcane / Crystal Staff or Glow Torch
     blueprint = {
       name: raw.length <= 28 ? raw : 'Crystal Relic Staff',
+      assetRole: 'equipment',
       category: 'Lighting & Props',
       subCategory: 'Arcane Gear',
       anchor: 'handWorld',
@@ -842,6 +897,22 @@ ctx.lineTo(14 * scale, -16 * scale);
 ctx.lineTo(9 * scale, -22 * scale);
 ctx.closePath();
 ctx.fill();`,
+    };
+  } else {
+    // Do NOT fake an unrelated crystal wand — return an honest error when Ollama is offline/timed out
+    return {
+      name: raw.length <= 28 ? raw : 'Custom Asset',
+      assetRole: role,
+      category: role === 'character' ? 'Companions & Mounts' : role === 'background' ? 'Environment' : role === 'overlay' ? 'Effects & FX' : 'Weapons & Tools',
+      subCategory: 'Custom',
+      anchor: 'groundWorld',
+      gripType: 'ground_prop',
+      tags: ['custom'],
+      description: `Could not generate custom canvas code for "${raw}" locally.`,
+      drawCode: '',
+      reasoning: `No local template matches "${raw}".`,
+      compileError: `Ollama timed out or offline — could not synthesize custom <canvas> code for "${raw}". Ensure Ollama is running or try a faster model.`,
+      source: 'fallback',
     };
   }
 
