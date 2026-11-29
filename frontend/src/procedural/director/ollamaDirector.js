@@ -214,9 +214,12 @@ function sanitizePatch(rawObj, currentState, validIds) {
     patch.duration = Number(clampNumber(candidate.duration, 6, 180, currentState.duration || 12).toFixed(1));
   }
   if (Array.isArray(candidate.enabledAssetIds)) {
-    patch.enabledAssetIds = candidate.enabledAssetIds
+    const filteredIds = candidate.enabledAssetIds
       .map((id) => String(id).trim())
       .filter((id) => validIds.has(id));
+    if (filteredIds.length > 0) {
+      patch.enabledAssetIds = filteredIds;
+    }
   }
   for (const k of ['hasHorse', 'hasDog', 'hasLantern', 'hasBackpack', 'hasDroppedGear']) {
     if (typeof candidate[k] === 'boolean') patch[k] = candidate[k];
@@ -375,14 +378,22 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
       timeoutMs
     );
     const rawPatch = sanitizePatch(parsed, currentState, validIds);
-    // If Ollama returned an empty patch (common with small 3B models on character/asset edits),
-    // merge/fall back to deterministic local rules so the edit always takes visible effect.
-    const patch = Object.keys(rawPatch).length > 0 ? rawPatch : quickLocal.patch;
+    // Merge deterministic local rules with Ollama's patch so explicit commands like "+ Dog",
+    // "Bold Captions", or character edits are never dropped by small LLM outputs.
+    const patch = {
+      ...rawPatch,
+      ...(quickLocal.patch || {}),
+    };
+    if (rawPatch.enabledAssetIds && quickLocal.patch?.addAssetIds) {
+      patch.enabledAssetIds = Array.from(
+        new Set([...rawPatch.enabledAssetIds, ...quickLocal.patch.addAssetIds])
+      );
+    }
     const reply =
-      Object.keys(rawPatch).length > 0 && typeof parsed?.reply === 'string' && parsed.reply.trim()
-        ? parsed.reply.trim()
-        : Object.keys(quickLocal.patch).length > 0
+      Object.keys(quickLocal.patch || {}).length > 0
         ? quickLocal.reply
+        : Object.keys(rawPatch).length > 0 && typeof parsed?.reply === 'string' && parsed.reply.trim()
+        ? parsed.reply.trim()
         : `Updated scene with ${model}.`;
 
     thoughts.push({

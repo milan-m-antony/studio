@@ -68,6 +68,8 @@ interface Props {
   settings: StudioSettings;
   canUndo: boolean;
   exportTriggerTick?: number;
+  editModeTriggerTick?: number;
+  editingVideoTitle?: string | null;
   onStageSizeModeChange?: (mode: StageSizeMode) => void;
   onVideoExported?: (item: {
     title: string;
@@ -77,6 +79,7 @@ interface Props {
     duration: number;
     sizeBytes: number;
     blob: Blob;
+    sceneState: ProceduralSceneState;
   }) => void;
   onPatchScene: (
     patch: Partial<ProceduralSceneState> | Record<string, unknown>,
@@ -125,6 +128,8 @@ export function ProceduralStage({
   settings,
   canUndo,
   exportTriggerTick = 0,
+  editModeTriggerTick = 0,
+  editingVideoTitle = null,
   onStageSizeModeChange,
   onVideoExported,
   onPatchScene,
@@ -153,6 +158,13 @@ export function ProceduralStage({
   useEffect(() => {
     onStageSizeModeChange?.(stageSizeMode);
   }, [stageSizeMode, onStageSizeModeChange]);
+
+  useEffect(() => {
+    if (editModeTriggerTick > 0) {
+      setAiMode('edit');
+      setLeftCollapsed(false);
+    }
+  }, [editModeTriggerTick]);
 
   // Playback & View states
   const [currentTime, setCurrentTime] = useState(0);
@@ -498,6 +510,7 @@ export function ProceduralStage({
         duration: sceneState.duration,
         sizeBytes: result.blob.size,
         blob: result.blob,
+        sceneState,
       });
 
       if (!sfxMuted) {
@@ -982,6 +995,9 @@ export function ProceduralStage({
                 {sceneState.storyTitle}
               </span>
             )}
+            <span className="hidden xl:inline rounded-full bg-zinc-200/70 dark:bg-white/10 px-2 py-0.5 text-[9.5px] font-semibold text-zinc-600 dark:text-zinc-300">
+              {editingVideoTitle ? `Editing Gallery` : 'Live Template'}
+            </span>
           </div>
 
           {/* True Geometric Center Orientation Switcher on Top of Previewer */}

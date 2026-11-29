@@ -125,6 +125,8 @@ export function App() {
   const [assetCatalog, setAssetCatalog] = useState<StudioAsset[]>(() => getAssetCatalog());
   const [sandboxSeedAsset, setSandboxSeedAsset] = useState<StudioAsset | null>(null);
   const [galleryVideos, setGalleryVideos] = useState<ExportedVideoRecord[]>([]);
+  const [editModeTriggerTick, setEditModeTriggerTick] = useState(0);
+  const [editingVideoTitle, setEditingVideoTitle] = useState<string | null>(null);
 
   useEffect(() => {
     void listExportedVideos()
@@ -392,6 +394,8 @@ export function App() {
                 assetCatalog={assetCatalog}
                 settings={settings}
                 canUndo={historyStack.length > 0}
+                editModeTriggerTick={editModeTriggerTick}
+                editingVideoTitle={editingVideoTitle}
                 onStageSizeModeChange={setStageSizeMode}
                 onVideoExported={(item) => {
                   void saveExportedVideo(item)
@@ -475,6 +479,24 @@ export function App() {
             {tab === 'gallery' && (
               <VideoGalleryView
                 videos={galleryVideos}
+                onEditVideo={(video) => {
+                  if (video.sceneState) {
+                    handlePatchScene(video.sceneState, true);
+                  } else {
+                    handlePatchScene(
+                      {
+                        storyTitle: video.title,
+                        orientation: video.orientation,
+                        mood: video.mood,
+                        duration: video.duration,
+                      },
+                      true
+                    );
+                  }
+                  setEditingVideoTitle(video.title);
+                  setEditModeTriggerTick((t) => t + 1);
+                  setTab('stage');
+                }}
                 onDeleteVideo={async (id) => {
                   await deleteExportedVideo(id);
                   setGalleryVideos((prev) => prev.filter((v) => v.id !== id));

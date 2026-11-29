@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Download, Film, FolderX, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Film, FolderX, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { type ExportedVideoRecord } from '../utils/exportedGallery';
 import { HoldButton } from './HoldButton';
 import { WarmTooltip } from './WarmTooltip';
 
 interface Props {
   videos: ExportedVideoRecord[];
+  onEditVideo: (video: ExportedVideoRecord) => void;
   onDeleteVideo: (id: string) => Promise<void>;
   onClearFolder: () => Promise<void>;
   onBackToStage: () => void;
@@ -19,6 +20,7 @@ function formatBytes(bytes: number): string {
 
 export function VideoGalleryView({
   videos,
+  onEditVideo,
   onDeleteVideo,
   onClearFolder,
   onBackToStage,
@@ -142,14 +144,24 @@ export function VideoGalleryView({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <WarmTooltip content="Load this video's scene into Stage Edit mode to modify and re-export" side="top">
+                      <button
+                        type="button"
+                        onClick={() => onEditVideo(v)}
+                        className="inline-flex items-center justify-center gap-1 rounded-full border border-zinc-200 dark:border-white/15 bg-[#F8FAFC] dark:bg-[#0D0F16] px-3 py-1.5 text-[11px] font-bold text-zinc-800 dark:text-zinc-100 hover:border-[#F5CE4E]"
+                      >
+                        <SlidersHorizontal className="h-3 w-3 text-[#F5CE4E]" />
+                        <span>Edit</span>
+                      </button>
+                    </WarmTooltip>
                     <a
                       href={url}
                       download={v.filename}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-[#11131A] hover:brightness-95"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      <span>Download .MP4</span>
+                      <span>Download</span>
                     </a>
                     <WarmTooltip content="Delete this video from Gallery" side="top">
                       <button

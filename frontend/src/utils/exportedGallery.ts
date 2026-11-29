@@ -1,3 +1,5 @@
+import type { ProceduralSceneState } from '../procedural/state/sceneState.js';
+
 export interface ExportedVideoRecord {
   id: string;
   title: string;
@@ -8,6 +10,7 @@ export interface ExportedVideoRecord {
   sizeBytes: number;
   createdAt: number;
   blob: Blob;
+  sceneState?: ProceduralSceneState;
 }
 
 const DB_NAME = 'studio_exported_gallery_v1';
