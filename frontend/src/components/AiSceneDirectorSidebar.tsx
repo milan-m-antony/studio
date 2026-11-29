@@ -8,6 +8,7 @@ import {
   Copy,
   Film,
   Hammer,
+  MessageSquarePlus,
   Music,
   PanelLeftClose,
   PanelLeftOpen,
@@ -101,6 +102,7 @@ interface Props {
   onSaveAndEquipForge: (blueprint: EquipmentBlueprint) => void;
   onUndo: () => void;
   onReset: () => void;
+  onNewChat: () => void;
   onLoadSceneState: (next: ProceduralSceneState) => void;
 }
 
@@ -245,6 +247,7 @@ export function AiSceneDirectorSidebar({
   onSaveAndEquipForge,
   onUndo,
   onReset,
+  onNewChat,
   onLoadSceneState,
 }: Props) {
   const [input, setInput] = useState('');
@@ -445,6 +448,17 @@ export function AiSceneDirectorSidebar({
             </WarmTooltip>
           </div>
 
+          <WarmTooltip content="Start a fresh New Chat (clears chat history, keeps Gallery & Library)" side="bottom">
+            <button
+              type="button"
+              onClick={onNewChat}
+              disabled={busy || storyGenerating}
+              aria-label="New Chat"
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E] hover:text-[#F5CE4E] disabled:opacity-40"
+            >
+              <MessageSquarePlus className="h-3 w-3" />
+            </button>
+          </WarmTooltip>
           <WarmTooltip content="Undo last scene change" side="bottom">
             <button
               type="button"

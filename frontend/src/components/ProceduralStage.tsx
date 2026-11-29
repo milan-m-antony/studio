@@ -1030,6 +1030,14 @@ export function ProceduralStage({
           onReset();
           seekTo(0, false);
         }}
+        onNewChat={() => {
+          setMessages([]);
+          try {
+            window.localStorage.removeItem('studio_ai_chat_history_v1');
+          } catch {
+            // ignore
+          }
+        }}
         onLoadSceneState={(loaded) => {
           onPatchScene(loaded, true);
           setMessages((prev) => [
