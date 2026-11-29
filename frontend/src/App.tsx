@@ -13,7 +13,13 @@ import {
 import { AssetLibraryView } from './components/AssetLibraryView';
 import { AssetSandboxView } from './components/AssetSandboxView';
 import { LaserFlow } from './components/LaserFlow';
-import { ProceduralStage } from './components/ProceduralStage';
+import {
+  ProceduralStage,
+} from './components/ProceduralStage';
+import type {
+  DirectorChatEntry,
+  DirectorMode,
+} from './components/AiSceneDirectorSidebar';
 import { StudioSettingsView } from './components/StudioSettingsView';
 import { VideoGalleryView } from './components/VideoGalleryView';
 import { WarmTooltip, WarmTooltipProvider } from './components/WarmTooltip';
@@ -125,8 +131,25 @@ export function App() {
   const [assetCatalog, setAssetCatalog] = useState<StudioAsset[]>(() => getAssetCatalog());
   const [sandboxSeedAsset, setSandboxSeedAsset] = useState<StudioAsset | null>(null);
   const [galleryVideos, setGalleryVideos] = useState<ExportedVideoRecord[]>([]);
+  const [aiMode, setAiMode] = useState<DirectorMode>('story');
+  const [aiMessages, setAiMessages] = useState<DirectorChatEntry[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('studio_ai_chat_history_v1');
+      return raw ? (JSON.parse(raw) as DirectorChatEntry[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [editModeTriggerTick, setEditModeTriggerTick] = useState(0);
   const [editingVideoTitle, setEditingVideoTitle] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('studio_ai_chat_history_v1', JSON.stringify(aiMessages.slice(-40)));
+    } catch {
+      // ignore storage quota
+    }
+  }, [aiMessages]);
 
   useEffect(() => {
     void listExportedVideos()
@@ -394,6 +417,10 @@ export function App() {
                 assetCatalog={assetCatalog}
                 settings={settings}
                 canUndo={historyStack.length > 0}
+                aiMode={aiMode}
+                onAiModeChange={setAiMode}
+                messages={aiMessages}
+                onMessagesChange={setAiMessages}
                 editModeTriggerTick={editModeTriggerTick}
                 editingVideoTitle={editingVideoTitle}
                 onStageSizeModeChange={setStageSizeMode}

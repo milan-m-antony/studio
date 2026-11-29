@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Film,
@@ -67,6 +67,10 @@ interface Props {
   assetCatalog: StudioAsset[];
   settings: StudioSettings;
   canUndo: boolean;
+  aiMode?: DirectorMode;
+  onAiModeChange?: (mode: DirectorMode) => void;
+  messages?: DirectorChatEntry[];
+  onMessagesChange?: Dispatch<SetStateAction<DirectorChatEntry[]>>;
   exportTriggerTick?: number;
   editModeTriggerTick?: number;
   editingVideoTitle?: string | null;
@@ -127,6 +131,10 @@ export function ProceduralStage({
   assetCatalog,
   settings,
   canUndo,
+  aiMode: controlledAiMode,
+  onAiModeChange,
+  messages: controlledMessages,
+  onMessagesChange,
   exportTriggerTick = 0,
   editModeTriggerTick = 0,
   editingVideoTitle = null,
@@ -141,8 +149,18 @@ export function ProceduralStage({
   onSaveCustomAsset,
   onStatusUpdate,
 }: Props) {
-  const [aiMode, setAiMode] = useState<DirectorMode>('story');
-  const [messages, setMessages] = useState<DirectorChatEntry[]>([]);
+  const [localAiMode, setLocalAiMode] = useState<DirectorMode>('story');
+  const [localMessages, setLocalMessages] = useState<DirectorChatEntry[]>([]);
+  const aiMode = controlledAiMode ?? localAiMode;
+  const setAiMode = useCallback(
+    (next: DirectorMode) => {
+      if (onAiModeChange) onAiModeChange(next);
+      else setLocalAiMode(next);
+    },
+    [onAiModeChange]
+  );
+  const messages = controlledMessages ?? localMessages;
+  const setMessages: Dispatch<SetStateAction<DirectorChatEntry[]>> = onMessagesChange ?? setLocalMessages;
   const [directorBusy, setDirectorBusy] = useState(false);
   const [storyGenerating, setStoryGenerating] = useState(false);
   const [probingOllama, setProbingOllama] = useState(false);

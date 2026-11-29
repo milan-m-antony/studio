@@ -184,7 +184,8 @@ function ForgedMiniPreview({ blueprint }: { blueprint: EquipmentBlueprint }) {
           blueprint.assetRole === 'background' || blueprint.assetRole === 'overlay';
         ctx.save();
         if (!isSceneLayer) {
-          ctx.translate(canvas.width * 0.44, canvas.height * 0.56);
+          const isGround = blueprint.anchor === 'groundWorld';
+          ctx.translate(canvas.width * 0.5, canvas.height * (isGround ? 0.84 : 0.56));
         }
         try {
           drawFn(ctx, {

@@ -762,9 +762,15 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
       verifyForgeCode(candidateCode);
     }
 
+    const isGroundVehicle = /\b(bike|bicycle|motorbike|motorcycle|scooter|car|vehicle|wagon|cart)\b/i.test(
+      `${userMsg} ${parsed.name || ''}`
+    );
+    const resolvedAnchor = isGroundVehicle ? 'groundWorld' : parsed.anchor || localEq.anchor;
+    const resolvedGrip = isGroundVehicle ? 'ground_prop' : parsed.gripType || localEq.gripType;
+
     thoughts.push({
       title: `Forged "${parsed.name || localEq.name}" via ${model}`,
-      detail: `Verified 0 errors · ${parsed.assetRole || roleHint} (${parsed.anchor || localEq.anchor})`,
+      detail: `Verified 0 errors · ${parsed.assetRole || roleHint} (${resolvedAnchor})`,
       ms: Number((performance.now() - tLlm0).toFixed(1)),
     });
 
@@ -778,8 +784,8 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
           : roleHint,
       category: ASSET_CATEGORIES.includes(parsed.category) ? parsed.category : localEq.category,
       subCategory: String(parsed.subCategory || 'AI Forged').trim(),
-      anchor: parsed.anchor || localEq.anchor,
-      gripType: parsed.gripType || localEq.gripType,
+      anchor: resolvedAnchor,
+      gripType: resolvedGrip,
       tags: Array.isArray(parsed.tags) ? parsed.tags.map((x) => String(x).toLowerCase()) : localEq.tags,
       description: String(parsed.description || localEq.description),
       reasoning: String(parsed.reasoning || `Fitted cleanly to ${parsed.anchor || localEq.anchor}.`),

@@ -818,47 +818,129 @@ ctx.fill();`,
       gripType: 'ground_prop',
       tags: ['bike', 'vehicle', isMoto ? 'motorcycle' : 'bicycle'],
       description: `Procedural ${isMoto ? 'motorcycle' : 'bicycle'} with rotating spoked wheels anchored at groundWorld.`,
-      drawCode: `// Forged ${isMoto ? 'Motorcycle' : 'Bicycle'}
+      drawCode: `// Forged Detailed ${isMoto ? 'Motorcycle' : 'Bicycle'} (origin 0,0 = groundWorld)
 ctx.save();
-const spin = t * 5.2;
+const spin = t * ${isMoto ? '7.5' : '5.2'};
+const wheelR = ${isMoto ? '12.5' : '11.5'} * scale;
+const rearX = -22 * scale;
+const frontX = 22 * scale;
+const wheelY = -wheelR;
+
+// Ground shadow
+ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 34 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+
 const drawWheel = (wx, wy, r) => {
-  ctx.strokeStyle = '#1e293b';
-  ctx.lineWidth = 3.2 * scale;
+  // Rubber tire
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = ${isMoto ? '4.6' : '3.4'} * scale;
   ctx.beginPath();
   ctx.arc(wx, wy, r, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = '#94a3b8';
-  ctx.lineWidth = 1.2 * scale;
-  for (let i = 0; i < 4; i++) {
-    const a = spin + i * (Math.PI / 4);
+  // Metallic rim
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.4 * scale;
+  ctx.beginPath();
+  ctx.arc(wx, wy, r - 1.6 * scale, 0, Math.PI * 2);
+  ctx.stroke();
+  // Rotating spokes
+  ctx.strokeStyle = 'rgba(203, 213, 225, 0.72)';
+  ctx.lineWidth = 1.0 * scale;
+  for (let i = 0; i < 6; i++) {
+    const a = spin + i * (Math.PI / 6);
     ctx.beginPath();
-    ctx.moveTo(wx + Math.cos(a) * r, wy + Math.sin(a) * r);
-    ctx.lineTo(wx - Math.cos(a) * r, wy - Math.sin(a) * r);
+    ctx.moveTo(wx + Math.cos(a) * (r - 2 * scale), wy + Math.sin(a) * (r - 2 * scale));
+    ctx.lineTo(wx - Math.cos(a) * (r - 2 * scale), wy - Math.sin(a) * (r - 2 * scale));
     ctx.stroke();
   }
+  // Hub
+  ctx.fillStyle = '#f5ce4e';
+  ctx.beginPath();
+  ctx.arc(wx, wy, 2.3 * scale, 0, Math.PI * 2);
+  ctx.fill();
 };
-drawWheel(-18 * scale, -11 * scale, 10 * scale);
-drawWheel(18 * scale, -11 * scale, 10 * scale);
+drawWheel(rearX, wheelY, wheelR);
+drawWheel(frontX, wheelY, wheelR);
+
+// Rear fender & tail light
+ctx.strokeStyle = '#334155';
+ctx.lineWidth = 2.6 * scale;
+ctx.beginPath();
+ctx.arc(rearX, wheelY, wheelR + 3.2 * scale, Math.PI * 1.05, Math.PI * 1.75);
+ctx.stroke();
+ctx.fillStyle = '#ef4444';
+ctx.beginPath();
+ctx.arc(rearX - 11 * scale, wheelY - 8 * scale, 2.2 * scale, 0, Math.PI * 2);
+ctx.fill();
+
+// Frame & front suspension fork
 ctx.strokeStyle = '${isMoto ? '#ef4444' : '#38bdf8'}';
-ctx.lineWidth = ${isMoto ? '3.4' : '2.2'} * scale;
+ctx.lineWidth = ${isMoto ? '3.8' : '2.6'} * scale;
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
 ctx.beginPath();
-ctx.moveTo(-18 * scale, -11 * scale);
-ctx.lineTo(-2 * scale, -22 * scale);
-ctx.lineTo(13 * scale, -22 * scale);
-ctx.lineTo(18 * scale, -11 * scale);
-ctx.moveTo(-2 * scale, -22 * scale);
-ctx.lineTo(0, -11 * scale);
-ctx.lineTo(-18 * scale, -11 * scale);
+ctx.moveTo(rearX, wheelY);
+ctx.lineTo(-2 * scale, wheelY);
+ctx.lineTo(-6 * scale, -26 * scale);
+ctx.lineTo(rearX, wheelY);
+ctx.moveTo(-6 * scale, -26 * scale);
+ctx.lineTo(13 * scale, -27 * scale);
+ctx.lineTo(-2 * scale, wheelY);
 ctx.stroke();
-// Seat & Handlebars
+
+// Front fork & stem
+ctx.strokeStyle = '#94a3b8';
+ctx.lineWidth = 2.5 * scale;
+ctx.beginPath();
+ctx.moveTo(frontX, wheelY);
+ctx.lineTo(12 * scale, -32 * scale);
+ctx.stroke();
+
+// Crankset & pedal
+ctx.fillStyle = '#475569';
+ctx.beginPath();
+ctx.arc(-2 * scale, wheelY, 3.8 * scale, 0, Math.PI * 2);
+ctx.fill();
+const pedX = -2 * scale + Math.cos(spin) * 6 * scale;
+const pedY = wheelY + Math.sin(spin) * 6 * scale;
+ctx.strokeStyle = '#e2e8f0';
+ctx.lineWidth = 1.6 * scale;
+ctx.beginPath();
+ctx.moveTo(-2 * scale, wheelY);
+ctx.lineTo(pedX, pedY);
+ctx.stroke();
+
+// Contoured Saddle & Handlebars
 ctx.strokeStyle = '#f5ce4e';
-ctx.lineWidth = 2.4 * scale;
+ctx.lineWidth = 3.2 * scale;
 ctx.beginPath();
-ctx.moveTo(-7 * scale, -25 * scale);
-ctx.lineTo(1 * scale, -25 * scale);
-ctx.moveTo(11 * scale, -27 * scale);
-ctx.lineTo(17 * scale, -27 * scale);
+ctx.moveTo(-11 * scale, -28 * scale);
+ctx.lineTo(-2 * scale, -28 * scale);
+ctx.moveTo(9 * scale, -33 * scale);
+ctx.lineTo(17 * scale, -34 * scale);
 ctx.stroke();
+
+// Headlight cone & lamp
+const headX = 16 * scale;
+const headY = -27 * scale;
+const beam = ctx.createRadialGradient(headX + 16 * scale, headY + 2 * scale, 2 * scale, headX + 16 * scale, headY + 2 * scale, 26 * scale);
+beam.addColorStop(0, 'rgba(254, 240, 138, 0.55)');
+beam.addColorStop(1, 'rgba(254, 240, 138, 0)');
+ctx.fillStyle = beam;
+ctx.beginPath();
+ctx.moveTo(headX, headY - 2 * scale);
+ctx.lineTo(headX + 38 * scale, headY - 9 * scale);
+ctx.lineTo(headX + 38 * scale, headY + 13 * scale);
+ctx.lineTo(headX, headY + 2 * scale);
+ctx.closePath();
+ctx.fill();
+
+ctx.fillStyle = '#fef08a';
+ctx.beginPath();
+ctx.arc(headX, headY, 2.6 * scale, 0, Math.PI * 2);
+ctx.fill();
 ctx.restore();`,
     };
   } else if (/(staff|wand|crystal|relic|torch|lantern|magic|orb)/.test(p)) {
