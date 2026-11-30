@@ -13,7 +13,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  RotateCcw,
   Send,
   SlidersHorizontal,
   Sparkles,
@@ -101,7 +100,6 @@ interface Props {
   onOpenSandboxWithForge: (blueprint: EquipmentBlueprint) => void;
   onSaveAndEquipForge: (blueprint: EquipmentBlueprint) => void;
   onUndo: () => void;
-  onReset: () => void;
   onNewChat: () => void;
   onLoadSceneState: (next: ProceduralSceneState) => void;
 }
@@ -246,7 +244,6 @@ export function AiSceneDirectorSidebar({
   onOpenSandboxWithForge,
   onSaveAndEquipForge,
   onUndo,
-  onReset,
   onNewChat,
   onLoadSceneState,
 }: Props) {
@@ -314,6 +311,106 @@ export function AiSceneDirectorSidebar({
   const activeModeMeta = MODE_META.find((m) => m.id === mode) || MODE_META[0];
   const visibleMessages = messages.filter((m) => m.mode === mode || m.source === 'system');
   const modelChoices = Array.from(new Set(['qwen3', ...availableModels, '__local__']));
+
+  // Context-aware dynamic quick chips for Story, Edit, and Forge
+  const dynamicChips = (() => {
+    if (mode === 'story') {
+      const otherMoods = (['forest_calm', 'horror', 'fantasy'] as const).filter(
+        (m) => m !== sceneState.mood
+      );
+      const nextOri = sceneState.orientation === '9:16' ? '16:9' : '9:16';
+      const chips = [
+        { label: '2 Friends Quest (60s)', prompt: `Adventure story about 2 friends in 60 seconds in ${sceneState.orientation}` },
+        {
+          label: `${otherMoods[0] === 'horror' ? 'Horror' : otherMoods[0] === 'fantasy' ? 'Fantasy' : 'Forest'} Tale`,
+          prompt: `${otherMoods[0]} atmospheric story in ${nextOri} for 30 seconds`,
+        },
+        {
+          label: sceneState.storyTemplate === 'chase' ? 'Standoff Duel' : 'Midnight Chase',
+          prompt:
+            sceneState.storyTemplate === 'chase'
+              ? `Tense ${otherMoods[1] || 'horror'} standoff in ${sceneState.orientation}`
+              : `Fast ${otherMoods[0] || 'horror'} chase with dog companion in ${sceneState.orientation}`,
+        },
+      ];
+      if (visibleMessages.length > 0) {
+        chips.unshift({
+          label: 'Sequel (60s)',
+          prompt: `Create a 60 second sequel to "${sceneState.storyTitle}" in ${sceneState.orientation}`,
+        });
+      }
+      return chips.slice(0, 4);
+    }
+
+    if (mode === 'edit') {
+      const chips: Array<{ label: string; prompt: string }> = [];
+      chips.push(
+        sceneState.hasDog
+          ? { label: '- Dog', prompt: 'Remove Dog' }
+          : { label: '+ Dog', prompt: '+ Dog' }
+      );
+      if (sceneState.hasHorse && sceneState.companionPose !== 'mounted') {
+        chips.push({ label: 'Mount 2nd Char', prompt: 'Carry second character on horseback' });
+      } else if (!sceneState.twoFriendsMode) {
+        chips.push({ label: '2 Friends', prompt: 'Enable 2 friends mode' });
+      }
+      chips.push(
+        sceneState.mood === 'horror'
+          ? { label: 'Fantasy Mood', prompt: 'Fantasy Mood' }
+          : { label: 'Horror Mood', prompt: 'Horror Mood' }
+      );
+      chips.push(
+        sceneState.cameraZoom > 1.08
+          ? { label: 'Reset Zoom', prompt: 'Reset zoom' }
+          : { label: 'Zoom In', prompt: 'Zoom In' }
+      );
+      chips.push(
+        sceneState.orientation === '9:16'
+          ? { label: '16:9 Wide', prompt: '16:9 Landscape' }
+          : { label: '9:16 Shorts', prompt: '9:16 Portrait' }
+      );
+      chips.push(
+        sceneState.duration < 50
+          ? { label: 'Make 60s', prompt: 'Make it 60 seconds' }
+          : { label: 'Bold Captions', prompt: 'Bold Captions' }
+      );
+      return chips.slice(0, 6);
+    }
+
+    // Forge mode: role-specific + modification chips when a forged asset exists
+    const hasRecentForge = visibleMessages.some((m) => Boolean(m.forgedEquipment));
+    const roleChips: Record<ForgeAssetRole, Array<{ label: string; prompt: string }>> = {
+      equipment: [
+        { label: 'Trail Bike', prompt: 'Trail bicycle' },
+        { label: 'Tactical Rifle', prompt: 'Tactical carbine gun' },
+        { label: 'Plasma Blade', prompt: 'Glowing cyan plasma sword' },
+        { label: 'Golden Crown', prompt: 'Royal golden crown headwear' },
+      ],
+      character: [
+        { label: 'Hover Drone', prompt: 'Hover scout robot drone' },
+        { label: 'Spirit Companion', prompt: 'Forest spirit companion' },
+      ],
+      background: [
+        { label: 'Neon Skyline', prompt: 'Neon cyberpunk city skyline' },
+        { label: 'Midnight Peaks', prompt: 'Midnight mountain peaks backdrop' },
+      ],
+      overlay: [
+        { label: 'Storm Rain', prompt: 'Storm rain FX overlay' },
+        { label: 'Drifting Snow', prompt: 'Drifting winter snow FX' },
+        { label: 'Floating Embers', prompt: 'Floating fire embers FX' },
+      ],
+    };
+    const base = roleChips[forgeRole] || roleChips.equipment;
+    if (hasRecentForge) {
+      return [
+        { label: 'Make Red', prompt: 'Make it red' },
+        { label: 'Scale 1.25x', prompt: 'Make it bigger' },
+        { label: 'Add Glow', prompt: 'Add neon glow' },
+        base[0],
+      ];
+    }
+    return base;
+  })();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -468,17 +565,6 @@ export function AiSceneDirectorSidebar({
               className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 disabled:opacity-40"
             >
               <Undo2 className="h-3 w-3" />
-            </button>
-          </WarmTooltip>
-          <WarmTooltip content="Reset scene" side="bottom">
-            <button
-              type="button"
-              onClick={onReset}
-              disabled={busy}
-              aria-label="Reset"
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-zinc-400 disabled:opacity-40"
-            >
-              <RotateCcw className="h-3 w-3" />
             </button>
           </WarmTooltip>
           <WarmTooltip content="Inspect / Load raw sceneState JSON" side="bottom">
@@ -1060,7 +1146,7 @@ export function AiSceneDirectorSidebar({
         )}
 
         <div className="flex flex-wrap gap-1">
-          {activeModeMeta.chips.map((chip) => (
+          {dynamicChips.map((chip) => (
             <WarmTooltip key={chip.label} content={`Run "${chip.prompt}"`} side="top">
               <button
                 type="button"

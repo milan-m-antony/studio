@@ -1026,11 +1026,9 @@ export function ProceduralStage({
         onOpenSandboxWithForge={handleOpenSandboxWithForge}
         onSaveAndEquipForge={handleSaveAndEquipForge}
         onUndo={onUndo}
-        onReset={() => {
+        onNewChat={() => {
           onReset();
           seekTo(0, false);
-        }}
-        onNewChat={() => {
           setMessages([]);
           try {
             window.localStorage.removeItem('studio_ai_chat_history_v1');
@@ -1374,6 +1372,24 @@ export function ProceduralStage({
               Scene Inspector
             </div>
             <div className="flex items-center gap-1.5">
+              <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 font-mono text-[9.5px] font-bold">
+                {([24, 30, 60] as const).map((fpsOpt) => (
+                  <WarmTooltip key={fpsOpt} content={`Set export framerate to ${fpsOpt} FPS`} side="bottom">
+                    <button
+                      type="button"
+                      disabled={isExporting}
+                      onClick={() => onPatchScene({ fps: fpsOpt }, false)}
+                      className={`rounded-full px-1.5 py-0.5 transition-colors ${
+                        sceneState.fps === fpsOpt
+                          ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {fpsOpt}
+                    </button>
+                  </WarmTooltip>
+                ))}
+              </div>
               <WarmTooltip content="Export resolution at active aspect ratio" side="left">
                 <span className="font-mono text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
                   {metrics.width}&times;{metrics.height}

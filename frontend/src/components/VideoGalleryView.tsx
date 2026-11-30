@@ -30,7 +30,9 @@ export function VideoGalleryView({
   const videoUrls = useMemo(() => {
     const map = new Map<string, string>();
     for (const v of videos) {
-      map.set(v.id, URL.createObjectURL(v.blob));
+      const typedBlob =
+        v.blob.type === 'video/mp4' ? v.blob : new Blob([v.blob], { type: 'video/mp4' });
+      map.set(v.id, URL.createObjectURL(typedBlob));
     }
     return map;
   }, [videos]);
@@ -118,10 +120,11 @@ export function VideoGalleryView({
               >
                 <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
                   <video
+                    key={v.id}
                     src={url}
                     controls
                     playsInline
-                    preload="metadata"
+                    preload="auto"
                     className="h-full w-full object-contain"
                   />
                 </div>

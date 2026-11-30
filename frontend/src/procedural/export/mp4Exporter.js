@@ -154,6 +154,7 @@ export async function exportProceduralMp4({
 
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
+    fastStart: 'in-memory',
     video: {
       codec: 'avc',
       width,
