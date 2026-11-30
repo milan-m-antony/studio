@@ -1,4 +1,4 @@
-# sudio
+# Studio
 
 A procedural 2D HTML5 Canvas animation studio with a 3-mode AI Director (**Story Studio**, **Edit**, and **Forge**), interactive **Stick-Man Action Sandbox**, **Folder/Subcategory Asset Library**, browser **WebCodecs `.MP4`** export, and **Edge-TTS / Web Speech** narration.
 
