@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Download, Film, FolderX, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowLeft, Download, Film, FolderX, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { type ExportedVideoRecord } from '../utils/exportedGallery';
 import { HoldButton } from './HoldButton';
 import { WarmTooltip } from './WarmTooltip';
@@ -7,6 +7,10 @@ import { WarmTooltip } from './WarmTooltip';
 interface Props {
   videos: ExportedVideoRecord[];
   onEditVideo: (video: ExportedVideoRecord) => void;
+  onRenderOrientation?: (
+    video: ExportedVideoRecord,
+    orientation: '9:16' | '16:9'
+  ) => Promise<void>;
   onDeleteVideo: (id: string) => Promise<void>;
   onClearFolder: () => Promise<void>;
   onBackToStage: () => void;
@@ -21,11 +25,14 @@ function formatBytes(bytes: number): string {
 export function VideoGalleryView({
   videos,
   onEditVideo,
+  onRenderOrientation,
   onDeleteVideo,
   onClearFolder,
   onBackToStage,
 }: Props) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [renderingId, setRenderingId] = useState<string | null>(null);
+  const [downloadOri, setDownloadOri] = useState<Record<string, '9:16' | '16:9'>>({});
 
   const videoUrls = useMemo(() => {
     const map = new Map<string, string>();
@@ -147,6 +154,32 @@ export function VideoGalleryView({
                     </div>
                   </div>
 
+                  {/* Download Format Selector: 9:16 Portrait or 16:9 Landscape */}
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/70 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#0D0F16] px-2.5 py-1">
+                    <span className="text-[10px] font-bold text-zinc-500">Format</span>
+                    <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#161923] p-0.5 text-[10px] font-bold">
+                      {(['9:16', '16:9'] as const).map((ori) => {
+                        const selOri = downloadOri[v.id] ?? v.orientation;
+                        return (
+                          <button
+                            key={ori}
+                            type="button"
+                            onClick={() =>
+                              setDownloadOri((prev) => ({ ...prev, [v.id]: ori }))
+                            }
+                            className={`rounded-full px-2 py-0.5 transition-colors ${
+                              selOri === ori
+                                ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                                : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {ori === '9:16' ? 'Portrait 9:16' : 'Landscape 16:9'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-1.5 pt-1">
                     <WarmTooltip content="Load this video's scene into Stage Edit mode to modify and re-export" side="top">
                       <button
@@ -158,14 +191,43 @@ export function VideoGalleryView({
                         <span>Edit</span>
                       </button>
                     </WarmTooltip>
-                    <a
-                      href={url}
-                      download={v.filename}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-[#11131A] hover:brightness-95"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Download</span>
-                    </a>
+                    {(downloadOri[v.id] ?? v.orientation) !== v.orientation && onRenderOrientation ? (
+                      <button
+                        type="button"
+                        disabled={renderingId === v.id}
+                        onClick={async () => {
+                          const targetOri = downloadOri[v.id] ?? v.orientation;
+                          setRenderingId(v.id);
+                          try {
+                            await onRenderOrientation(v, targetOri);
+                          } finally {
+                            setRenderingId(null);
+                          }
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-[#11131A] hover:brightness-95 disabled:opacity-60"
+                      >
+                        {renderingId === v.id ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            <span>Rendering...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Download className="h-3.5 w-3.5" />
+                            <span>Render {downloadOri[v.id]}</span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <a
+                        href={url}
+                        download={v.filename}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-[#11131A] hover:brightness-95"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>Download</span>
+                      </a>
+                    )}
                     <WarmTooltip content="Delete this video from Gallery" side="top">
                       <button
                         type="button"

@@ -73,6 +73,7 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   companionScale: 1.0,
   companionPose: 'auto',
   twoFriendsMode: false,
+  sceneTheme: 'forest',
   speedMultiplier: 1.0,
   cameraZoom: 1.0,
   duration: 12.0,
@@ -271,6 +272,14 @@ export function applyScenePatch(currentState, patch) {
   }
   if (typeof patch.twoFriendsMode === 'boolean') {
     next.twoFriendsMode = patch.twoFriendsMode;
+  }
+  if (
+    patch.sceneTheme === 'forest' ||
+    patch.sceneTheme === 'arena' ||
+    patch.sceneTheme === 'cyber' ||
+    patch.sceneTheme === 'cosmic'
+  ) {
+    next.sceneTheme = patch.sceneTheme;
   }
 
   const speedCandidate =

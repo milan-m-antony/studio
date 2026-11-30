@@ -30,6 +30,7 @@ import {
   saveExportedVideo,
   type ExportedVideoRecord,
 } from './utils/exportedGallery';
+import { exportProceduralMp4 } from './procedural/export/mp4Exporter.js';
 import {
   deleteCustomAsset,
   getAssetCatalog,
@@ -523,6 +524,37 @@ export function App() {
                   setEditingVideoTitle(video.title);
                   setEditModeTriggerTick((t) => t + 1);
                   setTab('stage');
+                }}
+                onRenderOrientation={async (video, targetOri) => {
+                  const baseState = video.sceneState
+                    ? applyScenePatch(video.sceneState, { orientation: targetOri })
+                    : createInitialSceneState({
+                        storyTitle: video.title,
+                        orientation: targetOri,
+                        mood: video.mood as ProceduralSceneState['mood'],
+                        duration: video.duration,
+                      });
+                  const result = await exportProceduralMp4({
+                    state: baseState,
+                    assetCatalog,
+                  });
+                  const saved = await saveExportedVideo({
+                    title: baseState.storyTitle || result.filename,
+                    filename: result.filename,
+                    orientation: targetOri,
+                    mood: baseState.mood,
+                    duration: baseState.duration,
+                    sizeBytes: result.blob.size,
+                    blob: result.blob,
+                    sceneState: baseState,
+                  });
+                  setGalleryVideos((prev) => [saved, ...prev]);
+                  const dlUrl = URL.createObjectURL(result.blob);
+                  const a = document.createElement('a');
+                  a.href = dlUrl;
+                  a.download = result.filename;
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(dlUrl), 3000);
                 }}
                 onDeleteVideo={async (id) => {
                   await deleteExportedVideo(id);

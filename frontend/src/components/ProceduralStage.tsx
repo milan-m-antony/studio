@@ -482,85 +482,103 @@ export function ProceduralStage({
     }
   };
 
-  const handleExportMp4 = useCallback(async () => {
-    if (isExporting) return;
-    setIsPlaying(false);
-    stopTtsPlayback();
-    setExportError('');
-    setLastExportResult((prev) => {
-      if (prev) URL.revokeObjectURL(prev.url);
-      return null;
-    });
-    setIsExporting(true);
-    setExportProgress({
-      frame: 0,
-      totalFrames: sceneState.duration * sceneState.fps,
-      pct: 0,
-      width: metrics.width,
-      height: metrics.height,
-      stage: 'Initializing WebCodecs VideoEncoder...',
-    });
+  const handleExportMp4 = useCallback(
+    async (overrideOrientation?: '9:16' | '16:9', autoDownload = false) => {
+      if (isExporting) return;
+      const exportOrientation = overrideOrientation || sceneState.orientation;
+      const exportState =
+        exportOrientation !== sceneState.orientation
+          ? { ...sceneState, orientation: exportOrientation }
+          : sceneState;
+      const exportMetrics = getStageMetrics(exportOrientation);
 
-    const abortController = new AbortController();
-    exportAbortRef.current = abortController;
-
-    try {
-      const result = await exportProceduralMp4({
-        state: sceneState,
-        ttsAudioBuffer,
-        assetCatalog,
-        onProgress: (prog) => setExportProgress(prog),
-        signal: abortController.signal,
+      setIsPlaying(false);
+      stopTtsPlayback();
+      setExportError('');
+      setLastExportResult((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return null;
+      });
+      setIsExporting(true);
+      setExportProgress({
+        frame: 0,
+        totalFrames: exportState.duration * exportState.fps,
+        pct: 0,
+        width: exportMetrics.width,
+        height: exportMetrics.height,
+        stage: `Initializing WebCodecs (${exportOrientation})...`,
       });
 
-      const url = URL.createObjectURL(result.blob);
-      setLastExportResult({
-        url,
-        filename: result.filename,
-        hasAudio: result.hasAudio,
-        sizeBytes: result.blob.size,
-        width: result.width,
-        height: result.height,
-      });
+      const abortController = new AbortController();
+      exportAbortRef.current = abortController;
 
-      onVideoExported?.({
-        title: sceneState.storyTitle || result.filename,
-        filename: result.filename,
-        orientation: sceneState.orientation,
-        mood: sceneState.mood,
-        duration: sceneState.duration,
-        sizeBytes: result.blob.size,
-        blob: result.blob,
-        sceneState,
-      });
+      try {
+        const result = await exportProceduralMp4({
+          state: exportState,
+          ttsAudioBuffer,
+          assetCatalog,
+          onProgress: (prog) => setExportProgress(prog),
+          signal: abortController.signal,
+        });
 
-      if (!sfxMuted) {
-        sfxRef.current?.playLiftChime(sceneState.mood);
+        const url = URL.createObjectURL(result.blob);
+        setLastExportResult({
+          url,
+          filename: result.filename,
+          hasAudio: result.hasAudio,
+          sizeBytes: result.blob.size,
+          width: result.width,
+          height: result.height,
+          orientation: exportOrientation,
+        });
+
+        onVideoExported?.({
+          title: exportState.storyTitle || result.filename,
+          filename: result.filename,
+          orientation: exportOrientation,
+          mood: exportState.mood,
+          duration: exportState.duration,
+          sizeBytes: result.blob.size,
+          blob: result.blob,
+          sceneState: exportState,
+        });
+
+        if (autoDownload) {
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = result.filename;
+          link.click();
+        }
+
+        if (!sfxMuted) {
+          sfxRef.current?.playLiftChime(exportState.mood);
+        }
+
+        setExportProgress((prev) =>
+          prev
+            ? {
+                ...prev,
+                pct: 100,
+                stage: result.hasAudio
+                  ? 'Exported MP4 with Edge-TTS audio!'
+                  : 'Exported MP4 complete!',
+              }
+            : null
+        );
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setExportError('Export cancelled.');
+        } else {
+          setExportError(err instanceof Error ? err.message : 'MP4 export failed.');
+        }
+        setExportProgress(null);
+      } finally {
+        exportAbortRef.current = null;
+        setIsExporting(false);
       }
-
-      setExportProgress((prev) =>
-        prev
-          ? {
-              ...prev,
-              pct: 100,
-              stage: result.hasAudio
-                ? 'Exported MP4 with Edge-TTS audio!'
-                : 'Exported MP4 complete!',
-            }
-          : null
-      );
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        setExportError('Export cancelled.');
-      } else {
-        setExportError(err instanceof Error ? err.message : 'MP4 export failed.');
-      }
-      setExportProgress(null);
-    } finally {
-      exportAbortRef.current = null;
-      setIsExporting(false);
-    }
-  }, [assetCatalog, isExporting, metrics.height, metrics.width, onVideoExported, sceneState, sfxMuted, stopTtsPlayback, ttsAudioBuffer]);
+    },
+    [assetCatalog, isExporting, onVideoExported, sceneState, sfxMuted, stopTtsPlayback, ttsAudioBuffer]
+  );
 
   useEffect(() => {
     if (exportTriggerTick > 0) void handleExportMp4();
@@ -853,9 +871,16 @@ export function ProceduralStage({
         if (bgBp.drawCode) generatedStoryAssets.push(bgBp);
       }
 
+      const resolvedFps =
+        automation.fpsMode && automation.fpsMode !== 'auto'
+          ? automation.fpsMode
+          : scriptPlan.fps || settings.render_defaults.fps || 30;
+
       const patch: Partial<ProceduralSceneState> = {
         storyTitle: scriptPlan.title,
         storyTemplate: scriptPlan.template,
+        sceneTheme: scriptPlan.sceneTheme || 'forest',
+        fps: resolvedFps,
         mood: scriptPlan.mood,
         orientation: scriptPlan.orientation,
         duration: scriptPlan.duration,
@@ -1372,24 +1397,6 @@ export function ProceduralStage({
               Scene Inspector
             </div>
             <div className="flex items-center gap-1.5">
-              <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 font-mono text-[9.5px] font-bold">
-                {([24, 30, 60] as const).map((fpsOpt) => (
-                  <WarmTooltip key={fpsOpt} content={`Set export framerate to ${fpsOpt} FPS`} side="bottom">
-                    <button
-                      type="button"
-                      disabled={isExporting}
-                      onClick={() => onPatchScene({ fps: fpsOpt }, false)}
-                      className={`rounded-full px-1.5 py-0.5 transition-colors ${
-                        sceneState.fps === fpsOpt
-                          ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
-                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {fpsOpt}
-                    </button>
-                  </WarmTooltip>
-                ))}
-              </div>
               <WarmTooltip content="Export resolution at active aspect ratio" side="left">
                 <span className="font-mono text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
                   {metrics.width}&times;{metrics.height}
@@ -1502,6 +1509,7 @@ export function ProceduralStage({
               errorMessage={exportError}
               sfxEngine={sfxRef.current}
               onCommitExport={() => void handleExportMp4()}
+              onExportOrientation={(ori) => void handleExportMp4(ori, true)}
               onCancelExport={() => exportAbortRef.current?.abort()}
               onResetDone={() => {
                 setLastExportResult((prev) => {

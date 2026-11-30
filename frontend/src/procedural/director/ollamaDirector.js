@@ -60,6 +60,8 @@ const STORY_PROPOSAL_SCHEMA = {
     mood: { type: 'string', enum: VALID_MOODS },
     orientation: { type: 'string', enum: ['9:16', '16:9'] },
     duration: { type: 'number' },
+    fps: { type: 'number' },
+    sceneTheme: { type: 'string', enum: ['forest', 'arena', 'cyber', 'cosmic'] },
     suggestedAssetIds: { type: 'array', items: { type: 'string' } },
     reply: { type: 'string' },
   },
@@ -267,7 +269,7 @@ async function callOllamaStructured(baseUrl, model, messages, schemaObj, timeout
         messages,
       }),
     });
-    if (response.status === 400 || response.status === 422) {
+    if (!response.ok) {
       response = await fetch(`${baseUrl}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -471,10 +473,12 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
   try {
     const systemPrompt = [
       'You are Story Architect for Studio, a procedural 2D animation generator.',
-      `Choose the best animation choreography template from: ${STORY_TEMPLATES.join(', ')}.`,
-      `Moods: ${VALID_MOODS.join(', ')}. Orientations: 9:16, 16:9.`,
+      'Reason carefully about the exact user setting/topic (fighting arena, cyber city, space, forest, horror, etc.) instead of forcing forest clichés.',
+      `Choose the best animation choreography template from: ${STORY_TEMPLATES.join(', ')} (use "standoff" or "chase" for fighting arena / duels).`,
+      `Choose the matching sceneTheme from: forest, arena, cyber, cosmic.`,
+      `Choose optimal fps (24 cinema, 30 standard, 60 fast action/combat) and Moods: ${VALID_MOODS.join(', ')}. Orientations: 9:16, 16:9.`,
       `Available Asset IDs: ${catalog.map((a) => `${a.id} (${a.name})`).join(', ')}`,
-      'Return valid JSON matching { title, synopsis, template, mood, orientation, duration, suggestedAssetIds, reply }.',
+      'Return valid JSON matching { title, synopsis, template, sceneTheme, mood, fps, orientation, duration, suggestedAssetIds, reply }.',
     ].join('\n');
 
     const parsed = await callOllamaStructured(
@@ -482,7 +486,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       model,
       [
         { role: 'system', content: systemPrompt },
-        { role: 'user', content: String(prompt || '').trim() || 'Short atmospheric forest story' },
+        { role: 'user', content: String(prompt || '').trim() || 'Short atmospheric story' },
       ],
       STORY_PROPOSAL_SCHEMA,
       timeoutMs
@@ -490,6 +494,14 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
 
     const template = STORY_TEMPLATES.includes(parsed?.template) ? parsed.template : localProposal.template;
     const mood = VALID_MOODS.includes(parsed?.mood) ? parsed.mood : localProposal.mood;
+    const sceneTheme =
+      parsed?.sceneTheme === 'arena' ||
+      parsed?.sceneTheme === 'cyber' ||
+      parsed?.sceneTheme === 'cosmic' ||
+      parsed?.sceneTheme === 'forest'
+        ? parsed.sceneTheme
+        : localProposal.sceneTheme;
+    const fps = parsed?.fps === 24 || parsed?.fps === 60 || parsed?.fps === 30 ? parsed.fps : localProposal.fps;
     const orientation =
       parsed?.orientation === '16:9' || parsed?.orientation === '9:16'
         ? parsed.orientation
@@ -500,7 +512,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
 
     thoughts.push({
       title: `Crafted "${parsed?.title || localProposal.title}" via ${model}`,
-      detail: `Template: ${template} · Mood: ${mood}`,
+      detail: `Theme: ${sceneTheme} · Template: ${template} · ${fps} FPS`,
       ms: Number((performance.now() - tLlm0).toFixed(1)),
     });
 
@@ -517,8 +529,11 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
         typeof parsed?.synopsis === 'string' && parsed.synopsis.trim()
           ? parsed.synopsis.trim()
           : localProposal.synopsis,
+      prompt: String(prompt || '').trim(),
       template,
       mood,
+      sceneTheme,
+      fps,
       orientation,
       duration: resolvedDuration,
       suggestedAssetIds: suggestedIds.length ? suggestedIds : localProposal.suggestedAssetIds,
@@ -584,7 +599,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
         },
         {
           role: 'user',
-          content: `Title: ${proposal.title}\nSynopsis: ${proposal.synopsis}\nMood: ${proposal.mood}\nTemplate: ${proposal.template}`,
+          content: `Title: ${proposal.title}\nSynopsis: ${proposal.synopsis}\nSetting/Theme: ${proposal.sceneTheme || 'forest'}\nMood: ${proposal.mood}\nTemplate: ${proposal.template}\nKeep narration focused strictly on the title/synopsis setting.`,
         },
       ],
       SCRIPT_SCHEMA,

@@ -27,6 +27,7 @@ export interface ProceduralSceneState {
   companionScale?: number;
   companionPose?: 'auto' | 'standing' | 'kneeling' | 'fallen' | 'mounted';
   twoFriendsMode?: boolean;
+  sceneTheme?: 'forest' | 'arena' | 'cyber' | 'cosmic';
   speedMultiplier: number;
   cameraZoom: number;
   duration: number;

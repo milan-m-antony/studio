@@ -47,6 +47,7 @@ export type DirectorMode = 'story' | 'edit' | 'forge';
 export interface StoryAutomationOptions {
   enableVoiceover: boolean;
   voiceId: string;
+  fpsMode: 'auto' | 24 | 30 | 60;
   enableMusic: boolean;
   enableCaptions: boolean;
   captionStyle: CaptionStyleId;
@@ -266,6 +267,7 @@ export function AiSceneDirectorSidebar({
   const [automation, setAutomation] = useState<StoryAutomationOptions>({
     enableVoiceover: settings.render_defaults.voiceover_enabled ?? true,
     voiceId: settings.render_defaults.tts_voice || sceneState.ttsVoice || 'auto',
+    fpsMode: 'auto',
     enableMusic: settings.render_defaults.music_enabled ?? true,
     enableCaptions: settings.render_defaults.caption_enabled ?? true,
     captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bottom',
@@ -708,29 +710,47 @@ export function AiSceneDirectorSidebar({
                   >
                     <div>{msg.text}</div>
 
-                    {/* MODE 1A CARD: STORY PROPOSAL + DURATION PICKER -> APPROVE FOR SCRIPT */}
+                    {/* MODE 1A CARD: STORY RESPONSE FIRST -> CREATIVE DURATION & SCRIPT ACTION */}
                     {msg.storyProposal && (
-                      <div className="rounded-xl border border-[#F5CE4E]/35 bg-white/80 dark:bg-[#0D1018] p-2.5 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-zinc-900 dark:text-[#F5CE4E] truncate">
-                            {msg.storyProposal.title}
-                          </span>
-                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
-                            {msg.storyProposal.template} · {msg.storyProposal.mood}
-                          </span>
+                      <div className="space-y-2.5 pt-1">
+                        {/* 1. Response First */}
+                        <div className="rounded-xl border border-[#F5CE4E]/35 bg-white/90 dark:bg-[#0D1018] p-2.5 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-zinc-900 dark:text-[#F5CE4E] truncate">
+                              {msg.storyProposal.title}
+                            </span>
+                            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                              {msg.storyProposal.sceneTheme || msg.storyProposal.template} · {msg.storyProposal.fps || 30} FPS
+                            </span>
+                          </div>
+                          <p className="text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-200">
+                            {msg.storyProposal.synopsis}
+                          </p>
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {msg.storyProposal.suggestedAssetIds.map((id) => (
+                              <span
+                                key={id}
+                                className="rounded-full bg-zinc-200/70 dark:bg-white/10 px-2 py-0.5 font-mono text-[9.5px] text-zinc-700 dark:text-zinc-300"
+                              >
+                                {id}
+                              </span>
+                            ))}
+                          </div>
                         </div>
-                        <p className="text-[11px] text-zinc-600 dark:text-zinc-300">
-                          {msg.storyProposal.synopsis}
-                        </p>
 
-                        {/* Interactive Duration Picker: 12s / 30s / 60s / 120s */}
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                            <Clock className="h-3 w-3 text-[#F5CE4E]" />
-                            <span>Video Duration</span>
+                        {/* 2. Creative Selection Bar Below Response */}
+                        <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/60 dark:bg-[#11131A] p-2 space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-[#F5CE4E]" />
+                              Duration
+                            </span>
+                            <span className="font-mono text-[#F5CE4E]">
+                              {proposalDurations[msg.id] ?? msg.storyProposal.duration}s selected
+                            </span>
                           </div>
                           <div className="grid grid-cols-4 gap-1">
-                            {[12, 30, 60, 120].map((sec) => {
+                            {[12, 15, 30, 45, 60, 90, 120, 180].map((sec) => {
                               const chosen =
                                 (proposalDurations[msg.id] ?? msg.storyProposal!.duration) === sec;
                               return (
@@ -740,7 +760,7 @@ export function AiSceneDirectorSidebar({
                                   onClick={() =>
                                     setProposalDurations((prev) => ({ ...prev, [msg.id]: sec }))
                                   }
-                                  className={`rounded-lg border py-1 font-mono text-[10.5px] font-bold transition-colors ${
+                                  className={`rounded-lg border py-1 font-mono text-[10px] font-bold transition-colors ${
                                     chosen
                                       ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
                                       : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
@@ -751,208 +771,194 @@ export function AiSceneDirectorSidebar({
                               );
                             })}
                           </div>
-                        </div>
 
-                        <div className="flex flex-wrap gap-1">
-                          {msg.storyProposal.suggestedAssetIds.map((id) => (
-                            <span
-                              key={id}
-                              className="rounded-full bg-zinc-200/70 dark:bg-white/10 px-2 py-0.5 font-mono text-[9.5px] text-zinc-700 dark:text-zinc-300"
+                          <WarmTooltip content="Generate full narration script & timed captions for the selected duration" side="top" className="block w-full">
+                            <button
+                              type="button"
+                              disabled={busy || storyGenerating}
+                              onClick={() =>
+                                void onApproveStoryProposal({
+                                  ...msg.storyProposal!,
+                                  duration: proposalDurations[msg.id] ?? msg.storyProposal!.duration,
+                                })
+                              }
+                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 disabled:opacity-45"
                             >
-                              {id}
-                            </span>
-                          ))}
+                              <Check className="h-3.5 w-3.5" />
+                              Write Script ({proposalDurations[msg.id] ?? msg.storyProposal.duration}s)
+                            </button>
+                          </WarmTooltip>
                         </div>
-                        <WarmTooltip content="Approve story & selected duration to generate timed script" side="top" className="block w-full">
-                          <button
-                            type="button"
-                            disabled={busy || storyGenerating}
-                            onClick={() =>
-                              void onApproveStoryProposal({
-                                ...msg.storyProposal!,
-                                duration: proposalDurations[msg.id] ?? msg.storyProposal!.duration,
-                              })
-                            }
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 py-1.5 text-[11px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 disabled:opacity-45"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            Approve Story ({proposalDurations[msg.id] ?? msg.storyProposal.duration}s) &rarr; Write Script
-                          </button>
-                        </WarmTooltip>
                       </div>
                     )}
 
-                    {/* MODE 1B CARD: SCRIPT + MUSIC + VOICE + CAPTIONS + TITLE TEXT -> GENERATE VIDEO */}
+                    {/* MODE 1B CARD: READABLE SCRIPT FIRST -> SLEEK CREATIVE SELECTION DOCK BELOW */}
                     {msg.storyScript && (
-                      <div className="rounded-xl border border-emerald-400/35 bg-white/85 dark:bg-[#0D1018] p-2.5 space-y-2">
-                        <div className="flex items-center justify-between text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
-                          <span>Approved Script · {msg.storyScript.captions.length} Caption Cues</span>
-                          <span className="font-mono">{msg.storyScript.duration}s</span>
-                        </div>
+                      <div className="space-y-2.5 pt-1">
+                        {/* 1. Full Readable Script Response First */}
+                        <div className="rounded-xl border border-emerald-400/35 bg-white/90 dark:bg-[#0D1018] p-2.5 space-y-2">
+                          <div className="flex items-center justify-between text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                            <span>Story Script &bull; {msg.storyScript.captions.length} Scenes</span>
+                            <span className="font-mono">
+                              {scriptDurations[msg.id] ?? msg.storyScript.duration}s &bull;{' '}
+                              {automation.fpsMode === 'auto'
+                                ? `Auto (${msg.storyScript.fps || 30} FPS)`
+                                : `${automation.fpsMode} FPS`}
+                            </span>
+                          </div>
 
-                        <textarea
-                          rows={3}
-                          value={editedNarration}
-                          onChange={(e) =>
-                            setScriptEdits((prev) => ({ ...prev, [msg.id]: e.target.value }))
-                          }
-                          className="w-full resize-none rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] p-2 text-[11px] text-zinc-800 dark:text-zinc-200 focus:border-[#F5CE4E] focus:outline-none"
-                        />
-
-                        {/* Production Toggles: Voiceover + Music + Captions + Title Text */}
-                        <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={automation.enableVoiceover}
-                              onChange={(e) =>
-                                setAutomation((a) => ({ ...a, enableVoiceover: e.target.checked }))
-                              }
-                              className="accent-[#F5CE4E]"
-                            />
-                            <Volume2 className="h-3 w-3 text-[#F5CE4E]" />
-                            <span className="font-semibold">Voiceover</span>
-                          </label>
-
-                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={automation.enableMusic}
-                              onChange={(e) =>
-                                setAutomation((a) => ({ ...a, enableMusic: e.target.checked }))
-                              }
-                              className="accent-[#F5CE4E]"
-                            />
-                            <Music className="h-3 w-3 text-emerald-400" />
-                            <span className="font-semibold">Music &amp; SFX</span>
-                          </label>
-
-                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={automation.enableCaptions}
-                              onChange={(e) =>
-                                setAutomation((a) => ({ ...a, enableCaptions: e.target.checked }))
-                              }
-                              className="accent-[#F5CE4E]"
-                            />
-                            <Subtitles className="h-3 w-3 text-[#F5CE4E]" />
-                            <span className="font-semibold">Captions</span>
-                          </label>
-
-                          <label className="flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-white/10 px-2 py-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={automation.enableTitleOverlay}
-                              onChange={(e) =>
-                                setAutomation((a) => ({ ...a, enableTitleOverlay: e.target.checked }))
-                              }
-                              className="accent-[#F5CE4E]"
-                            />
-                            <Type className="h-3 w-3 text-sky-400" />
-                            <span className="font-semibold">Title Text</span>
-                          </label>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <select
-                            value={automation.voiceId}
-                            disabled={!automation.enableVoiceover}
+                          <textarea
+                            rows={5}
+                            value={editedNarration}
                             onChange={(e) =>
-                              setAutomation((a) => ({ ...a, voiceId: e.target.value }))
+                              setScriptEdits((prev) => ({ ...prev, [msg.id]: e.target.value }))
                             }
-                            aria-label="Voiceover voice"
-                            className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] disabled:opacity-45"
-                          >
-                            <option value="auto">Auto (Best Story Match)</option>
-                            {voiceOptions.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.label}
-                              </option>
-                            ))}
-                          </select>
-
-                          <select
-                            value={automation.captionStyle}
-                            disabled={!automation.enableCaptions}
-                            onChange={(e) =>
-                              setAutomation((a) => ({
-                                ...a,
-                                captionStyle: e.target.value as CaptionStyleId,
-                              }))
-                            }
-                            aria-label="Caption style"
-                            className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] disabled:opacity-45"
-                          >
-                            <option value="bottom">Bottom Pill</option>
-                            <option value="bold">Shorts Bold</option>
-                            <option value="center">Center</option>
-                          </select>
-                        </div>
-
-                        <label className="flex items-center gap-1.5 text-[10.5px] text-zinc-600 dark:text-zinc-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={automation.autoExportMp4}
-                            onChange={(e) =>
-                              setAutomation((a) => ({ ...a, autoExportMp4: e.target.checked }))
-                            }
-                            className="accent-[#F5CE4E]"
+                            className="w-full resize-y rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] p-2 text-[11px] leading-relaxed text-zinc-800 dark:text-zinc-100 focus:border-[#F5CE4E] focus:outline-none"
                           />
-                          <Film className="h-3 w-3 text-emerald-400" />
-                          <span>Auto-render downloadable .MP4 when finished</span>
-                        </label>
-
-                        {/* Script Duration Override: 12s / 30s / 60s / 120s */}
-                        <div className="grid grid-cols-4 gap-1">
-                          {[12, 30, 60, 120].map((sec) => {
-                            const chosen =
-                              (scriptDurations[msg.id] ?? msg.storyScript!.duration) === sec;
-                            return (
-                              <button
-                                key={sec}
-                                type="button"
-                                onClick={() =>
-                                  setScriptDurations((prev) => ({ ...prev, [msg.id]: sec }))
-                                }
-                                className={`rounded-lg border py-0.5 font-mono text-[10px] font-bold transition-colors ${
-                                  chosen
-                                    ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
-                                    : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
-                                }`}
-                              >
-                                {sec}s
-                              </button>
-                            );
-                          })}
                         </div>
 
-                        <WarmTooltip
-                          content="Apply beats, cast, captions, synthesize voiceover & launch animation"
-                          side="top"
-                          className="block w-full"
-                        >
-                          <button
-                            type="button"
-                            disabled={storyGenerating}
-                            onClick={() =>
-                              void onGenerateCompleteVideo(
-                                {
-                                  ...msg.storyScript!,
-                                  duration: scriptDurations[msg.id] ?? msg.storyScript!.duration,
-                                  narrationScript: editedNarration,
-                                },
-                                automation
-                              )
-                            }
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                        {/* 2. Sleek Creative Production Selection Dock Below Script */}
+                        <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/70 dark:bg-[#11131A] p-2.5 space-y-2">
+                          {/* Pill Feature Toggles */}
+                          <div className="flex flex-wrap gap-1">
+                            {(
+                              [
+                                ['enableVoiceover', 'Voice', Volume2],
+                                ['enableMusic', 'Music', Music],
+                                ['enableCaptions', 'Captions', Subtitles],
+                                ['enableTitleOverlay', 'Title', Type],
+                                ['autoExportMp4', 'Auto .MP4', Film],
+                              ] as const
+                            ).map(([key, label, Icon]) => {
+                              const active = automation[key];
+                              return (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  onClick={() =>
+                                    setAutomation((a) => ({ ...a, [key]: !a[key] }))
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                    active
+                                      ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
+                                      : 'border-zinc-200 dark:border-white/10 text-zinc-500'
+                                  }`}
+                                >
+                                  <Icon className="h-2.5 w-2.5" />
+                                  <span>{label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Voice + Caption Style + AI Frame Rate */}
+                          <div className="grid grid-cols-3 gap-1">
+                            <select
+                              value={automation.voiceId}
+                              disabled={!automation.enableVoiceover}
+                              onChange={(e) =>
+                                setAutomation((a) => ({ ...a, voiceId: e.target.value }))
+                              }
+                              aria-label="Voiceover voice"
+                              className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] disabled:opacity-45"
+                            >
+                              <option value="auto">Voice: Auto Match</option>
+                              {voiceOptions
+                                .filter((v) => v.id !== 'auto')
+                                .map((v) => (
+                                  <option key={v.id} value={v.id}>
+                                    {v.label}
+                                  </option>
+                                ))}
+                            </select>
+
+                            <select
+                              value={automation.captionStyle}
+                              disabled={!automation.enableCaptions}
+                              onChange={(e) =>
+                                setAutomation((a) => ({
+                                  ...a,
+                                  captionStyle: e.target.value as CaptionStyleId,
+                                }))
+                              }
+                              aria-label="Caption style"
+                              className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] disabled:opacity-45"
+                            >
+                              <option value="bottom">Bottom Pill</option>
+                              <option value="bold">Shorts Bold</option>
+                              <option value="center">Center</option>
+                            </select>
+
+                            <select
+                              value={automation.fpsMode}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setAutomation((a) => ({
+                                  ...a,
+                                  fpsMode: val === 'auto' ? 'auto' : (Number(val) as 24 | 30 | 60),
+                                }));
+                              }}
+                              aria-label="Frame Rate"
+                              className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] font-mono"
+                            >
+                              <option value="auto">FPS: Auto ({msg.storyScript.fps || 30})</option>
+                              <option value={24}>24 FPS</option>
+                              <option value={30}>30 FPS</option>
+                              <option value={60}>60 FPS</option>
+                            </select>
+                          </div>
+
+                          {/* Duration Pills: 12s / 15s / 30s / 45s / 60s / 90s / 120s / 180s */}
+                          <div className="grid grid-cols-4 gap-1">
+                            {[12, 15, 30, 45, 60, 90, 120, 180].map((sec) => {
+                              const chosen =
+                                (scriptDurations[msg.id] ?? msg.storyScript!.duration) === sec;
+                              return (
+                                <button
+                                  key={sec}
+                                  type="button"
+                                  onClick={() =>
+                                    setScriptDurations((prev) => ({ ...prev, [msg.id]: sec }))
+                                  }
+                                  className={`rounded-lg border py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                                    chosen
+                                      ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                                      : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
+                                  }`}
+                                >
+                                  {sec}s
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <WarmTooltip
+                            content="Apply scene choreography, voiceover, music, captions & render video"
+                            side="top"
+                            className="block w-full"
                           >
-                            <Sparkles className="h-3.5 w-3.5" />
-                            {storyGenerating
-                              ? 'Generating Animation & Audio...'
-                              : 'Approve & Generate Video'}
-                          </button>
-                        </WarmTooltip>
+                            <button
+                              type="button"
+                              disabled={storyGenerating}
+                              onClick={() =>
+                                void onGenerateCompleteVideo(
+                                  {
+                                    ...msg.storyScript!,
+                                    duration: scriptDurations[msg.id] ?? msg.storyScript!.duration,
+                                    narrationScript: editedNarration,
+                                  },
+                                  automation
+                                )
+                              }
+                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              {storyGenerating
+                                ? 'Generating Animation & Audio...'
+                                : 'Generate & Render Video'}
+                            </button>
+                          </WarmTooltip>
+                        </div>
                       </div>
                     )}
 

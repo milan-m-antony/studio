@@ -66,10 +66,11 @@ export const StudioSettingsView: React.FC<Props> = ({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const sourceNodeRef = useRef<AudioBufferSourceNode | null>(null);
 
-  const voiceOptions =
+  const rawVoiceOptions =
     settings.voice_options && settings.voice_options.length > 0
-      ? settings.voice_options
+      ? settings.voice_options.filter((v) => v.id !== 'auto')
       : DEFAULT_VOICE_OPTIONS;
+  const voiceOptions = rawVoiceOptions.length > 0 ? rawVoiceOptions : DEFAULT_VOICE_OPTIONS;
   const ollamaModels =
     settings.providers.ollama.discovered_models &&
     settings.providers.ollama.discovered_models.length > 0

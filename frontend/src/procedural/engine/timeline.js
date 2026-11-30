@@ -378,7 +378,7 @@ export function renderAt(
       });
     }
   } else {
-    drawEnvironmentBackdrop(ctx, metrics, t, camX, palette, state.mood);
+    drawEnvironmentBackdrop(ctx, metrics, t, camX, palette, state.mood, state.sceneTheme || 'forest');
   }
 
   // Target figure / relic positioning per template
@@ -655,6 +655,23 @@ export function renderAt(
       groundY,
       camX,
     });
+  }
+
+  // Combat clash shockwave in Fighting Arena theme
+  if (state.sceneTheme === 'arena' && u >= 7.8 && u <= 9.6) {
+    const burst = smoothstep(7.8, 8.2, u) * (1 - smoothstep(8.7, 9.6, u));
+    if (burst > 0.03) {
+      const clashX = lerp(helperScreenX, targetScreenX, 0.5);
+      const clashY = groundY - 42 * scale;
+      ctx.save();
+      ctx.globalAlpha = burst * 0.9;
+      ctx.strokeStyle = '#f5ce4e';
+      ctx.lineWidth = 2.6 * scale;
+      ctx.beginPath();
+      ctx.arc(clashX, clashY, (12 + (u - 7.8) * 38) * scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // Beat alert symbol at mid-story climax/spot

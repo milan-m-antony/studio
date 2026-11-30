@@ -21,6 +21,7 @@ export interface CompletedMp4Result {
   sizeBytes: number;
   width: number;
   height: number;
+  orientation?: '9:16' | '16:9';
 }
 
 interface Props {
@@ -31,6 +32,7 @@ interface Props {
   errorMessage?: string;
   sfxEngine?: ProceduralSfxEngine | null;
   onCommitExport: () => void;
+  onExportOrientation?: (orientation: '9:16' | '16:9') => void;
   onCancelExport: () => void;
   onResetDone: () => void;
 }
@@ -59,6 +61,7 @@ export function SlideCommitExport({
   errorMessage = '',
   sfxEngine = null,
   onCommitExport,
+  onExportOrientation,
   onCancelExport,
   onResetDone,
 }: Props) {
@@ -66,6 +69,7 @@ export function SlideCommitExport({
   const [dragging, setDragging] = useState(false);
   const [dragRatio, setDragRatio] = useState(0);
   const [maxTravel, setMaxTravel] = useState(210);
+  const [downloadOri, setDownloadOri] = useState<'9:16' | '16:9'>('9:16');
 
   const startXRef = useRef(0);
   const startOffsetRef = useRef(0);
@@ -83,9 +87,12 @@ export function SlideCommitExport({
     return () => ro.disconnect();
   }, [isExporting, exportedFile]);
 
-  // Reset handle whenever export finishes or clears back to idle
   useEffect(() => {
-    if (!isExporting && !exportedFile) {
+    if (exportedFile) {
+      setDownloadOri(
+        exportedFile.orientation || (exportedFile.width >= exportedFile.height ? '16:9' : '9:16')
+      );
+    } else if (!isExporting) {
       setDragRatio(0);
       setDragging(false);
     }
@@ -198,11 +205,38 @@ export function SlideCommitExport({
     );
   }
 
-  // STATE 2: COMPLETED DONE PILL + EXPLICIT DOWNLOAD OPTION
+  // STATE 2: COMPLETED DONE PILL + PORTRAIT/LANDSCAPE DOWNLOAD CHOICE
   if (exportedFile) {
     const sizeText = formatBytes(exportedFile.sizeBytes);
+    const renderedOri: '9:16' | '16:9' =
+      exportedFile.orientation || (exportedFile.width >= exportedFile.height ? '16:9' : '9:16');
+    const needsReRender = downloadOri !== renderedOri;
+
     return (
-      <div className="space-y-1.5">
+      <div className="space-y-2">
+        {/* Ask Portrait or Landscape for Download */}
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-2.5 py-1">
+          <span className="text-[10px] font-bold text-zinc-500 dark:text-zinc-400">
+            Download As
+          </span>
+          <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0B0D14] p-0.5 text-[10px] font-bold">
+            {(['9:16', '16:9'] as const).map((ori) => (
+              <button
+                key={ori}
+                type="button"
+                onClick={() => setDownloadOri(ori)}
+                className={`rounded-full px-2 py-0.5 transition-colors ${
+                  downloadOri === ori
+                    ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                    : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                {ori === '9:16' ? 'Portrait 9:16' : 'Landscape 16:9'}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <motion.div
           layout
           initial={{ scale: 0.96, opacity: 0.85 }}
@@ -227,16 +261,29 @@ export function SlideCommitExport({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <WarmTooltip content={`Save ${exportedFile.filename} to disk`} side="top">
-              <a
-                href={exportedFile.url}
-                download={exportedFile.filename}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 text-[11px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 shadow-sm"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Download</span>
-              </a>
-            </WarmTooltip>
+            {needsReRender && onExportOrientation ? (
+              <WarmTooltip content={`Render & download .MP4 in ${downloadOri}`} side="top">
+                <button
+                  type="button"
+                  onClick={() => onExportOrientation(downloadOri)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 text-[11px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 shadow-sm"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Render {downloadOri}</span>
+                </button>
+              </WarmTooltip>
+            ) : (
+              <WarmTooltip content={`Save ${exportedFile.filename} to disk`} side="top">
+                <a
+                  href={exportedFile.url}
+                  download={exportedFile.filename}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 text-[11px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 shadow-sm"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download</span>
+                </a>
+              </WarmTooltip>
+            )}
 
             <WarmTooltip content="Slide again for a new export" side="top">
               <button

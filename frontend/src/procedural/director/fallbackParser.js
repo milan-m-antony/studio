@@ -318,7 +318,7 @@ export function parsePromptLocally(prompt, currentState, assetCatalog = null) {
 }
 
 /**
- * Mode 1A (Story Studio) deterministic story concept builder.
+ * Mode 1A (Story Studio) topic-aware story brain (handles Arena/Combat, Cyber, Space, Chase, Horror, Discovery, Rescue).
  */
 export function buildStoryProposalLocally(prompt, currentState, assetCatalog = null) {
   const raw = String(prompt || '').trim();
@@ -326,48 +326,84 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
   const catalog = Array.isArray(assetCatalog) && assetCatalog.length ? assetCatalog : getAssetCatalog();
   const validIds = new Set(catalog.map((a) => a.id));
 
+  const isArena = /(fight|figt|figh|arena|arnea|combat|gladiator|box|boxing|ring|martial|brawl|versus|\bvs\b|warrior|champion)/.test(p);
+  const isCyber = /(cyber|neon|city|hacker|future|drone|synth|street)/.test(p);
+  const isCosmic = /(space|planet|star|galaxy|mars|rocket|cosmic|alien|astronaut)/.test(p);
+  const isTwoFriends = /\b(two|2)\s+(friends|adventurers|explorers|travelers|companions|partners|rangers)\b|\bduo\b|\bfriends\b/.test(p);
+
+  let sceneTheme = 'forest';
+  if (isArena) sceneTheme = 'arena';
+  else if (isCyber) sceneTheme = 'cyber';
+  else if (isCosmic) sceneTheme = 'cosmic';
+
   let template = 'rescue';
   let title = 'Midnight Trail Rescue';
   let synopsis =
     'A lone ranger rides through the mist-shrouded woods, spots an injured traveler ahead, dismounts with a swinging lantern, and pulls them safely to their feet.';
 
-  if (/(chase|pursuit|flee|sprint|runaway|escape)/.test(p)) {
-    template = 'chase';
-    title = 'Midnight Forest Pursuit';
+  if (isArena) {
+    template = 'standoff';
+    title = /boss|champion|final/.test(p) ? 'Arena Champions Clash' : 'Floodlit Fighting Arena';
     synopsis =
-      'At full gallop under the moonlight, the tracker pursues a shadowy runner across the forest trail, closing the gap for a sudden final intercept.';
+      'Under roaring stadium spotlights in the fighting arena, two rival contenders square off, trade fierce feints and shockwave strikes, and clash for the championship.';
+  } else if (/(chase|pursuit|flee|sprint|runaway|escape|race)/.test(p)) {
+    template = 'chase';
+    title = isCyber ? 'Neon Skyline Pursuit' : isCosmic ? 'Zero-G Escape Chase' : 'Midnight Pursuit';
+    synopsis = isCyber
+      ? 'Through neon-lit city rooftops and hologram haze, a hunter closes the gap on an elusive target in a high-speed pursuit.'
+      : 'At full sprint across shifting terrain, the pursuer chases a shadowy runner, closing the gap for a sudden final intercept.';
   } else if (/(standoff|duel|confront|monster|hunter|shotgun|battle)/.test(p)) {
     template = 'standoff';
-    title = 'Clearing Standoff';
+    title = isCyber ? 'Neon Sector Standoff' : 'Clearing Standoff';
     synopsis =
-      'Deep in the quiet glade, the wanderer locks eyes with a lurking figure across the mist, raises their weapon for a decisive flash, and restores calm.';
-  } else if (/(relic|treasure|crystal|discover|mystery|secret|glow|artifact)/.test(p)) {
+      'Rivals lock eyes across the tense battleground, brace under stark dramatic light, unleash a decisive burst, and settle the score.';
+  } else if (/(relic|treasure|crystal|discover|mystery|secret|glow|artifact)/.test(p) || isTwoFriends || isCosmic) {
     template = 'discovery';
-    title = 'Relic of the Pines';
-    synopsis =
-      'Guided by faint arcane glimmers, the explorer navigates the midnight pines, uncovers a floating golden crystal shrine, and lifts its power aloft.';
+    title = isTwoFriends
+      ? 'Two Friends & the Relic'
+      : isCosmic
+      ? 'Signal From the Relic'
+      : 'Relic of the Pines';
+    synopsis = isTwoFriends
+      ? 'Two friends venture side by side into glowing twilight terrain, uncover a levitating golden crystal relic, and celebrate its power together.'
+      : 'Guided by faint arcane glimmers, the explorer uncovers a floating golden crystal shrine and lifts its power aloft.';
   }
 
   let mood = currentState?.mood || 'forest_calm';
+  if (isArena) mood = 'horror';
+  else if (isCyber || isCosmic) mood = 'fantasy';
   if (/(horror|scary|monster|nightmare|dark|ghost)/.test(p)) mood = 'horror';
   else if (/(fantasy|relic|crystal|magic|arcane|wizard)/.test(p)) mood = 'fantasy';
+  else if (/(calm|forest|peaceful)/.test(p)) mood = 'forest_calm';
 
   let orientation = currentState?.orientation || '9:16';
   if (/(16:9|landscape|widescreen|cinema|youtube)/.test(p)) orientation = '16:9';
   else if (/(9:16|shorts|portrait|reel|vertical)/.test(p)) orientation = '9:16';
 
-  let duration = 12;
+  let duration = 30;
   const secMatch = p.match(/\b(\d{1,3})\s*(?:s|sec|secs|second|seconds)\b/);
   const minMatch = p.match(/\b(\d{1,2})\s*(?:m|min|mins|minute|minutes)\b/);
-  if (secMatch) duration = clampNumber(parseInt(secMatch[1], 10), 6, 180, 12);
+  if (secMatch) duration = clampNumber(parseInt(secMatch[1], 10), 6, 180, 30);
   else if (minMatch) duration = clampNumber(parseInt(minMatch[1], 10) * 60, 6, 180, 60);
 
-  const suggested = new Set(['lantern', 'backpack']);
+  // Auto-select optimal FPS from action energy & parameters
+  const fps =
+    template === 'chase' || isArena || isCyber
+      ? 60
+      : mood === 'horror' && template === 'standoff'
+      ? 24
+      : currentState?.fps || 30;
+
+  const suggested = new Set();
+  if (!isArena) {
+    suggested.add('lantern');
+    suggested.add('backpack');
+  }
   if (template === 'rescue') suggested.add('dropped_gear');
-  if (template === 'chase' || /(horse|ride|mount)/.test(p)) suggested.add('horse');
-  if (template === 'standoff' || /(gun|shotgun|hunter)/.test(p)) suggested.add('field_shotgun');
+  if (!isArena && (template === 'chase' || /(horse|ride|mount)/.test(p))) suggested.add('horse');
+  if (/(gun|shotgun|hunter|rifle)/.test(p)) suggested.add('field_shotgun');
   if (/(dog|puppy|hound|companion|pet)/.test(p)) suggested.add('dog_companion');
-  if (/(hat|ranger|cowboy)/.test(p)) suggested.add('ranger_hat');
+  if (!isArena && /(hat|ranger|cowboy)/.test(p)) suggested.add('ranger_hat');
   if (/(scarf|cloak|wind)/.test(p)) suggested.add('explorer_scarf');
 
   for (const asset of catalog) {
@@ -384,25 +420,54 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
   return {
     title,
     synopsis,
+    prompt: raw,
     template,
     mood,
+    sceneTheme,
+    fps,
     orientation,
     duration,
     suggestedAssetIds: cleanAssetIds,
-    reply: `Story concept ready: "${title}". Select your target duration (12s, 30s, 60s, or 120s) below and approve to write the script.`,
+    reply: `Story concept ready: "${title}" (${sceneTheme} · ${fps} FPS). Pick duration below and build script.`,
     source: 'fallback',
   };
 }
 
 /**
- * Mode 1B (Story Studio) deterministic script + synced caption generator.
+ * Mode 1B (Story Studio) topic-matched script + synced caption generator.
  */
 export function buildScriptFromProposalLocally(proposal) {
   const tpl = proposal?.template || 'rescue';
-  const duration = clampNumber(proposal?.duration, 6.0, 180.0, 12.0);
+  const sceneTheme = proposal?.sceneTheme || 'forest';
+  const duration = clampNumber(proposal?.duration, 6.0, 180.0, 30.0);
   const beats = getBeatsForTemplate(tpl, duration);
+  const fps = proposal?.fps === 24 || proposal?.fps === 60 ? proposal.fps : 30;
 
-  const linesByTemplate = {
+  const linesByThemeAndTpl = {
+    arena: [
+      'Overhead stadium floodlights ignite across the stone floor of the fighting arena.',
+      'The challenger steps into the ring as sparks swirl along the barrier ropes.',
+      'Across the center mark, a fierce opponent locks eyes and raises guard.',
+      'Silence drops over the arena—both fighters coil for the opening strike!',
+      'A blinding shockwave burst erupts as steel and fist collide mid-air!',
+      'Smoke clears—one champion raises a victorious fist under the roaring lights.',
+    ],
+    cyber: [
+      'Neon billboards paint the midnight skyline in electric cyan and violet.',
+      'A courier races past holographic barriers along the upper deck.',
+      'Down the rain-slick corridor, rival boots lock onto the target.',
+      'Tension spikes beneath humming streetlamps as every sensor locks.',
+      'Energy discharges in a blinding flash across the neon avenue!',
+      'The smoke drifts away as the victor stands silhouette-sharp against the glow.',
+    ],
+    cosmic: [
+      'Twin moons hang low above the cratered alien horizon.',
+      'Stardust drifts over an ancient beacon humming with golden energy.',
+      'Our explorer bounds across the ridge toward the hovering cosmic relic.',
+      'Orbiting runes spin faster as the beacon answers their approach.',
+      'Reaching out, the traveler lifts the radiant core skyward!',
+      'Cosmic light floods the horizon with newfound energy.',
+    ],
     rescue: [
       'Through the quiet midnight pines, a lone traveler presses forward.',
       'Lantern light flickers across dark roots and shifting mist.',
@@ -413,37 +478,40 @@ export function buildScriptFromProposalLocally(proposal) {
     ],
     chase: [
       'Under silver moonlight, shadows tear through the dark canopy.',
-      'Branches snap as the runner sprints deeper into the woods.',
-      'Hooves and footsteps thunder down the winding forest path.',
-      'No turn escapes the tracker through the midnight mist.',
-      'The pursuer closes the last few yards in a final burst!',
-      'Caught in the clearing—the chase ends before dawn.',
+      'Footsteps thunder down the winding trail as the runner sprints ahead.',
+      'Every turn narrows the gap through the swirling mist.',
+      'No cover escapes the pursuer closing in fast.',
+      'One final burst bridges the last few yards!',
+      'Caught at the edge of the clearing—the pursuit ends before dawn.',
     ],
     standoff: [
-      'Every branch is silent as the ranger stalks into the clearing.',
-      'Cold wind sweeps across the dark ridge beneath the moon.',
-      'Across the fog, a mysterious silhouette blocks the road.',
-      'Neither traveler blinks as tension tightens the air.',
-      'Steel lifts steady—a blinding flash cuts through the dark!',
-      'Silence returns as the tension finally breaks.',
+      'Every shadow holds still as two rivals enter the clearing.',
+      'Cold wind sweeps across the battleground beneath the moon.',
+      'Across the mist, an opponent blocks the center path.',
+      'Neither contender blinks as tension tightens the air.',
+      'Guard breaks—a blinding flash cuts through the dark!',
+      'Silence settles as the dust clears and one figure stands tall.',
     ],
     discovery: [
-      'Beyond the forgotten pines, a faint golden pulse guides the way.',
-      'Ancient stones mark a path untouched for centuries.',
-      'Beneath towering shadows, a floating crystal relic hovers.',
-      'Arcane sparks drift gently into the midnight sky.',
-      'Kneeling by the pedestal, the explorer claims the glowing stone.',
-      'Its light fills the forest sky with newfound power.',
+      'Beyond the twilight ridge, a faint golden pulse guides the way.',
+      'Ancient markers trace a path untouched for centuries.',
+      'Beneath towering silhouettes, a floating crystal relic hovers.',
+      'Arcane sparks spiral gently toward the stars above.',
+      'Stepping up to the pedestal, they lift the glowing relic aloft.',
+      'Its golden beam illuminates the sky in celebration.',
     ],
   };
 
-  const baseLines = linesByTemplate[tpl] || linesByTemplate.rescue;
-  const lines =
-    duration >= 50
-      ? [...baseLines, ...baseLines.slice(1, 5)]
-      : duration >= 25
-      ? baseLines
-      : [baseLines[0], baseLines[2], baseLines[4], baseLines[5]];
+  const baseLines =
+    linesByThemeAndTpl[sceneTheme] ||
+    linesByThemeAndTpl[tpl] ||
+    linesByThemeAndTpl.rescue;
+
+  const targetCount = duration >= 110 ? 10 : duration >= 50 ? 8 : duration >= 25 ? 6 : 4;
+  const lines = [];
+  for (let i = 0; i < targetCount; i++) {
+    lines.push(baseLines[i % baseLines.length]);
+  }
 
   const segDur = duration / lines.length;
   const captions = lines.map((text, idx) => ({
@@ -456,9 +524,11 @@ export function buildScriptFromProposalLocally(proposal) {
     title: proposal?.title || 'Forest Tale',
     template: tpl,
     mood: proposal?.mood || 'forest_calm',
+    sceneTheme,
+    fps,
     orientation: proposal?.orientation || '9:16',
     duration,
-    assetIds: Array.isArray(proposal?.suggestedAssetIds) ? proposal.suggestedAssetIds : ['lantern', 'backpack'],
+    assetIds: Array.isArray(proposal?.suggestedAssetIds) ? proposal.suggestedAssetIds : [],
     narrationScript: lines.join(' '),
     captions,
     beats,

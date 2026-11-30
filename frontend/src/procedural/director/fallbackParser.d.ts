@@ -19,11 +19,16 @@ export interface DirectorResult {
   fallbackReason?: string;
 }
 
+export type SceneThemeId = 'forest' | 'arena' | 'cyber' | 'cosmic';
+
 export interface StoryProposal {
   title: string;
   synopsis: string;
+  prompt?: string;
   template: StoryTemplateId;
   mood: MoodId;
+  sceneTheme: SceneThemeId;
+  fps: 24 | 30 | 60;
   orientation: '9:16' | '16:9';
   duration: number;
   suggestedAssetIds: string[];
@@ -35,6 +40,8 @@ export interface StoryScriptPlan {
   title: string;
   template: StoryTemplateId;
   mood: MoodId;
+  sceneTheme: SceneThemeId;
+  fps: 24 | 30 | 60;
   orientation: '9:16' | '16:9';
   duration: number;
   assetIds: string[];

@@ -44,8 +44,100 @@ export function seededRandom(seed) {
   return x - Math.floor(x);
 }
 
-export function drawEnvironmentBackdrop(ctx, metrics, t, camX, palette, mood) {
+export function drawEnvironmentBackdrop(ctx, metrics, t, camX, palette, mood, sceneTheme = 'forest') {
   const { width: W, height: H, groundY, scale, isPortrait } = metrics;
+
+  if (sceneTheme === 'arena') {
+    // 1. Stadium Arena Dark Sky + Dramatic Spotlights
+    const bg = ctx.createLinearGradient(0, 0, 0, groundY);
+    bg.addColorStop(0, '#090a12');
+    bg.addColorStop(0.65, '#191426');
+    bg.addColorStop(1, '#261822');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Colosseum stadium arch silhouettes
+    ctx.fillStyle = '#12101c';
+    const colStep = 92 * scale;
+    const colOff = -((camX * 0.25) % colStep);
+    for (let i = -1; i < Math.ceil(W / colStep) + 2; i++) {
+      const cx = i * colStep + colOff;
+      ctx.fillRect(cx, groundY - 120 * scale, 18 * scale, 120 * scale);
+      ctx.fillRect(cx - 14 * scale, groundY - 128 * scale, 46 * scale, 10 * scale);
+    }
+
+    // Twin overhead stadium light beams crossing at ring center
+    const beamSweep = Math.sin(t * 0.9) * W * 0.04;
+    for (const bx of [W * 0.22, W * 0.78]) {
+      const beam = ctx.createLinearGradient(bx, 0, W * 0.5 + beamSweep, groundY);
+      beam.addColorStop(0, 'rgba(245, 206, 78, 0.34)');
+      beam.addColorStop(1, 'rgba(245, 206, 78, 0)');
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(bx - 16 * scale, 0);
+      ctx.lineTo(bx + 16 * scale, 0);
+      ctx.lineTo(W * 0.5 + beamSweep + 75 * scale, groundY);
+      ctx.lineTo(W * 0.5 + beamSweep - 75 * scale, groundY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Arena ring floor & barrier ropes
+    const floor = ctx.createLinearGradient(0, groundY, 0, H);
+    floor.addColorStop(0, '#332528');
+    floor.addColorStop(1, '#120d12');
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, groundY, W, H - groundY);
+
+    ctx.strokeStyle = 'rgba(245, 206, 78, 0.55)';
+    ctx.lineWidth = 2.2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(0, groundY);
+    ctx.lineTo(W, groundY);
+    ctx.stroke();
+
+    for (const postX of [W * 0.14 - camX * 0.4, W * 0.86 - camX * 0.4]) {
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(postX - 3 * scale, groundY - 46 * scale, 6 * scale, 46 * scale);
+    }
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.55)';
+    ctx.lineWidth = 1.6 * scale;
+    for (const ry of [groundY - 18 * scale, groundY - 34 * scale]) {
+      ctx.beginPath();
+      ctx.moveTo(0, ry);
+      ctx.lineTo(W, ry);
+      ctx.stroke();
+    }
+    return;
+  }
+
+  if (sceneTheme === 'cyber') {
+    const bg = ctx.createLinearGradient(0, 0, 0, groundY);
+    bg.addColorStop(0, '#050816');
+    bg.addColorStop(1, '#1b1140');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const bStep = 76 * scale;
+    const bOff = -((camX * 0.25) % bStep);
+    for (let i = -1; i < Math.ceil(W / bStep) + 2; i++) {
+      const bx = i * bStep + bOff;
+      const bh = (80 + seededRandom(i + 17) * 110) * scale;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(bx, groundY - bh, 56 * scale, bh);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(34, 211, 238, 0.55)' : 'rgba(244, 114, 182, 0.55)';
+      ctx.fillRect(bx + 10 * scale, groundY - bh + 12 * scale, 14 * scale, 4 * scale);
+    }
+    ctx.fillStyle = '#090d1a';
+    ctx.fillRect(0, groundY, W, H - groundY);
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+    ctx.lineWidth = 2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(0, groundY);
+    ctx.lineTo(W, groundY);
+    ctx.stroke();
+    return;
+  }
 
   // 1. Sky gradient
   const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
