@@ -43,9 +43,11 @@ export interface StudioAsset {
   moods: MoodId[];
   description: string;
   transform: AssetTransform;
+  createdAt?: number;
   isCustom: boolean;
   builtInKind?: string;
   drawCode?: string;
+  drawCode3D?: string;
 }
 
 export interface SkinPreset {
@@ -61,17 +63,38 @@ export interface FolderStructure {
   subCategoriesByCategory: Record<string, string[]>;
 }
 
+export interface AssetFolderSet {
+  folderName: string;
+  baseCategory: string;
+  setIndex: number;
+  items: StudioAsset[];
+}
+
+export const MAX_ASSETS_PER_FOLDER: number;
 export const ASSET_CATEGORIES: string[];
 export const ASSET_ROLES: AssetRole[];
 export const BUILTIN_ASSETS: StudioAsset[];
 export const CHARACTER_SKINS: SkinPreset[];
 
 export function getSkinPreset(skinId: string): SkinPreset;
+export function sanitizeCustomDrawCode(rawCode: string): {
+  code: string;
+  sanitized: boolean;
+  notes: string[];
+};
 export function compileCustomDrawCode(rawCode: string): {
   fn: ((ctx: CanvasRenderingContext2D, env: Record<string, unknown>) => unknown) | null;
   error: string;
+  line?: number | null;
 };
+export function extractActionsFromDrawCode(rawCode: string): string[];
 export function getFolderStructure(catalog?: StudioAsset[] | null): FolderStructure;
+export function parseBaseCategoryName(folderName: string): string;
+export function partitionCategoryIntoSets(
+  category: string,
+  items: StudioAsset[],
+  maxPerFolder?: number
+): AssetFolderSet[];
 export function createCustomFolder(categoryName: string, subCategoryName?: string): FolderStructure;
 export function deleteCustomFolder(categoryName: string, subCategoryName?: string): FolderStructure;
 export function getAssetCatalog(): StudioAsset[];
@@ -80,3 +103,5 @@ export function deleteCustomAsset(assetId: string): StudioAsset[];
 export function clearCustomAssets(): StudioAsset[];
 export function exportCustomAssetsJson(): string;
 export function importCustomAssetsJson(rawText: string): StudioAsset[];
+export function getRagReferenceAssetIds(): string[];
+export function toggleRagReferenceAsset(assetId: string): string[];

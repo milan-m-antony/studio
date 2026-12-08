@@ -1,4 +1,10 @@
-export type MoodId = 'forest_calm' | 'horror' | 'fantasy';
+export type MoodId =
+  | 'forest_calm'
+  | 'horror'
+  | 'fantasy'
+  | 'candlelit_room'
+  | 'rainy_streetlamp'
+  | 'sunset_isolation';
 
 export interface MoodAudioPreset {
   horsePitch: number;

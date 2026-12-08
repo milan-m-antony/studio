@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowUpRight,
+  Cpu,
   Film,
   FolderOpen,
   Moon,
@@ -22,6 +24,11 @@ import type {
 } from './components/AiSceneDirectorSidebar';
 import { StudioSettingsView } from './components/StudioSettingsView';
 import { VideoGalleryView } from './components/VideoGalleryView';
+import {
+  getAiRuntimeStatus,
+  subscribeAiRuntimeStatus,
+  type AiRuntimeStatus,
+} from './procedural/director/ollamaDirector.js';
 import { WarmTooltip, WarmTooltipProvider } from './components/WarmTooltip';
 import {
   clearExportedGallery,
@@ -55,6 +62,8 @@ const SETTINGS_STORAGE_KEY = 'studio_settings_v1';
 const INITIAL_SETTINGS: StudioSettings = {
   channel_name: 'Studio',
   providers: {
+    routing_mode: 'auto_hybrid',
+    preferred_model: '',
     ollama: {
       base_url: 'http://localhost:11434',
       enabled: true,
@@ -92,10 +101,28 @@ function loadStoredSettings(): StudioSettings {
       ...INITIAL_SETTINGS,
       ...parsed,
       providers: {
+        routing_mode: parsed?.providers?.routing_mode || 'auto_hybrid',
+        preferred_model: parsed?.providers?.preferred_model ?? '',
+        ...(parsed?.providers || {}),
         ollama: {
           ...INITIAL_SETTINGS.providers.ollama,
           ...(parsed?.providers?.ollama || {}),
         },
+        ...(parsed?.providers?.cloud_ai
+          ? {
+              cloud_ai: {
+                provider: 'gemini',
+                ...parsed.providers.cloud_ai,
+              },
+            }
+          : {}),
+        ...(parsed?.providers?.openai
+          ? {
+              openai: {
+                ...parsed.providers.openai,
+              },
+            }
+          : {}),
       },
       render_defaults: {
         ...INITIAL_SETTINGS.render_defaults,
@@ -129,6 +156,22 @@ export function App() {
   const hideTopHeader = tab === 'stage' && stageSizeMode === 'xl';
   const hideBottomDock = tab === 'stage' && (stageSizeMode === 'l' || stageSizeMode === 'xl');
   const [settings, setSettings] = useState<StudioSettings>(loadStoredSettings);
+  const [aiRuntime, setAiRuntime] = useState<AiRuntimeStatus>(() => getAiRuntimeStatus());
+  const [aiNowMs, setAiNowMs] = useState(() => Date.now());
+  const [aiHoverRect, setAiHoverRect] = useState<{ top: number; right: number } | null>(null);
+
+  useEffect(() => {
+    return subscribeAiRuntimeStatus((next) => {
+      setAiRuntime(next);
+      setAiNowMs(Date.now());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (aiRuntime.activeCount <= 0) return;
+    const id = window.setInterval(() => setAiNowMs(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [aiRuntime.activeCount]);
   const [assetCatalog, setAssetCatalog] = useState<StudioAsset[]>(() => getAssetCatalog());
   const [sandboxSeedAsset, setSandboxSeedAsset] = useState<StudioAsset | null>(null);
   const [galleryVideos, setGalleryVideos] = useState<ExportedVideoRecord[]>([]);
@@ -290,7 +333,7 @@ export function App() {
 
         {/* Clean 3-Zone Top Header (hidden in XL Theater mode for maximum previewer height) */}
         {!hideTopHeader && (
-        <header className="relative z-10 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-200/60 dark:border-white/10 bg-white/75 dark:bg-[#0D0F17]/65 backdrop-blur-md px-4 sm:px-6">
+        <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-200/60 dark:border-white/10 bg-white/75 dark:bg-[#0D0F17]/65 backdrop-blur-md px-4 sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] shadow-sm">
               <svg viewBox="0 0 24 24" className="h-5 w-5 fill-current">
@@ -370,6 +413,189 @@ export function App() {
                 </div>
               </WarmTooltip>
             )}
+
+            {(() => {
+              const cloud = settings.providers?.cloud_ai;
+              const cloudActive = Boolean(cloud?.enabled && cloud?.api_key?.trim());
+              const configuredProvider = cloudActive
+                ? cloud?.provider === 'gemini'
+                  ? 'Gemini'
+                  : cloud?.provider === 'openai_compat'
+                  ? 'OpenAI'
+                  : cloud?.provider === 'openrouter'
+                  ? 'OpenRouter'
+                  : cloud?.provider === 'groq'
+                  ? 'Groq'
+                  : 'Cloud AI'
+                : settings.providers?.ollama?.enabled
+                ? 'Ollama'
+                : 'Local';
+
+              const isRunning = aiRuntime.activeCount > 0;
+              const activeProvider = isRunning && aiRuntime.providerLabel ? aiRuntime.providerLabel : configuredProvider;
+              const runningMs = isRunning && aiRuntime.startedAt > 0 ? Math.max(0, aiNowMs - aiRuntime.startedAt) : 0;
+              const fmtSec = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+              const hasErr = Boolean(aiRuntime.lastError && !isRunning);
+
+              return (
+                <div
+                  className="relative"
+                  onMouseEnter={(e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setAiHoverRect({ top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) });
+                  }}
+                  onMouseLeave={() => setAiHoverRect(null)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAiHoverRect(null);
+                      setSettingsSection('engine');
+                      setTab('settings');
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                      isRunning
+                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-sm'
+                        : hasErr
+                        ? 'border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                        : 'border-zinc-200/80 dark:border-white/10 bg-[#F1F3F7] dark:bg-[#1B1E28] text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]/50'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        isRunning
+                          ? 'bg-emerald-400 animate-ping'
+                          : hasErr
+                          ? 'bg-amber-400'
+                          : cloudActive || settings.providers?.ollama?.enabled
+                          ? 'bg-emerald-500'
+                          : 'bg-zinc-400'
+                      }`}
+                    />
+                    <Cpu className="h-3 w-3 opacity-80" />
+                    <span>{activeProvider}</span>
+                    {isRunning && (
+                      <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-300">
+                        {fmtSec(runningMs)}
+                      </span>
+                    )}
+                  </button>
+
+                  {aiHoverRect &&
+                    typeof document !== 'undefined' &&
+                    createPortal(
+                      <div
+                        style={{ top: aiHoverRect.top, right: aiHoverRect.right }}
+                        className="pointer-events-none fixed w-72 rounded-2xl border border-zinc-200/90 dark:border-white/15 bg-white/95 dark:bg-[#11141D]/95 backdrop-blur-xl p-3 shadow-2xl z-[9999] text-left space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-200/70 dark:border-white/10">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`h-2 w-2 rounded-full ${
+                                isRunning ? 'bg-emerald-400 animate-pulse' : hasErr ? 'bg-amber-400' : 'bg-emerald-500'
+                              }`}
+                            />
+                            <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                              AI Engines ({activeProvider})
+                            </span>
+                          </div>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isRunning
+                                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                                : hasErr
+                                ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
+                                : 'bg-zinc-200/70 dark:bg-white/10 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {isRunning ? `Running ${fmtSec(runningMs)}` : hasErr ? 'Warning' : 'Online'}
+                          </span>
+                        </div>
+
+                        {[
+                          {
+                            key: 'cloud',
+                            label:
+                              cloud?.provider === 'openai_compat'
+                                ? 'OpenAI'
+                                : cloud?.provider === 'openrouter'
+                                ? 'OpenRouter'
+                                : cloud?.provider === 'groq'
+                                ? 'Groq'
+                                : 'Gemini',
+                            enabled: cloudActive,
+                            model: aiRuntime.byProvider.cloud.model || cloud?.model || 'gemini-2.5-flash',
+                            slot: aiRuntime.byProvider.cloud,
+                          },
+                          {
+                            key: 'ollama',
+                            label: 'Ollama',
+                            enabled: Boolean(settings.providers?.ollama?.enabled),
+                            model:
+                              aiRuntime.byProvider.ollama.model ||
+                              settings.providers?.ollama?.discovered_models?.[0] ||
+                              'local',
+                            slot: aiRuntime.byProvider.ollama,
+                          },
+                        ].map((row) => {
+                          const rowRunning = row.slot.activeCount > 0;
+                          const rowRunMs =
+                            rowRunning && row.slot.startedAt > 0 ? Math.max(0, aiNowMs - row.slot.startedAt) : 0;
+                          const rowTotalMs = row.slot.totalDurationMs + rowRunMs;
+                          const rowErr = Boolean(row.slot.lastError && !rowRunning);
+                          return (
+                            <div
+                              key={row.key}
+                              className={`rounded-xl border p-2 text-[10.5px] space-y-1 ${
+                                rowRunning
+                                  ? 'border-emerald-400/40 bg-emerald-500/10'
+                                  : 'border-zinc-200/70 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.03]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 font-bold text-zinc-900 dark:text-zinc-100">
+                                  <span
+                                    className={`h-1.5 w-1.5 rounded-full ${
+                                      rowRunning
+                                        ? 'bg-emerald-400 animate-ping'
+                                        : rowErr
+                                        ? 'bg-amber-400'
+                                        : row.enabled
+                                        ? 'bg-emerald-500'
+                                        : 'bg-zinc-400'
+                                    }`}
+                                  />
+                                  {row.label}
+                                </span>
+                                <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 truncate max-w-[130px]">
+                                  {row.model}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-zinc-500 dark:text-zinc-400">
+                                <span>Run / Total</span>
+                                <span className="font-mono font-semibold text-amber-600 dark:text-[#F5CE4E]">
+                                  {fmtSec(rowRunMs)} / {fmtSec(rowTotalMs)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-zinc-500 dark:text-zinc-400">
+                                <span>Prev / Calls</span>
+                                <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                                  {fmtSec(row.slot.lastDurationMs)} · {row.slot.requestCount}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        <div className="pt-0.5 text-center text-[10px] text-zinc-400">
+                          Click pill to open Engine Monitor in Settings
+                        </div>
+                      </div>,
+                      document.body
+                    )}
+                </div>
+              );
+            })()}
 
             <div
               className="inline-flex items-center rounded-full bg-[#F1F3F7] dark:bg-[#1B1E28] p-1 border border-zinc-200/80 dark:border-white/10"
@@ -466,6 +692,7 @@ export function App() {
                 initialAsset={sandboxSeedAsset}
                 catalog={assetCatalog}
                 activeSkinId={sceneState.skinId}
+                settings={settings}
                 onChangeSkin={(skinId) => handlePatchScene({ skinId }, true)}
                 onFoldersUpdated={() => setAssetCatalog(getAssetCatalog())}
                 onSaveAsset={(input) => {
@@ -542,6 +769,7 @@ export function App() {
                     title: baseState.storyTitle || result.filename,
                     filename: result.filename,
                     orientation: targetOri,
+                    fps: baseState.fps,
                     mood: baseState.mood,
                     duration: baseState.duration,
                     sizeBytes: result.blob.size,

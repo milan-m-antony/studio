@@ -1,0 +1,75 @@
+export function noise1D(x: number, seed?: number): number;
+
+export function tween(
+  t: number,
+  start: number,
+  end: number,
+  from?: number,
+  to?: number,
+  easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'backOut'
+): number;
+
+export function spring(
+  t: number,
+  opts?: {
+    from?: number;
+    to?: number;
+    stiffness?: number;
+    damping?: number;
+    mass?: number;
+    delay?: number;
+  }
+): number;
+
+export function drawRimLight(
+  ctx: CanvasRenderingContext2D,
+  drawPathFn: (ctx: CanvasRenderingContext2D) => void,
+  color?: string,
+  intensity?: number,
+  offsetX?: number,
+  offsetY?: number
+): void;
+
+export function squashStretch(
+  velY?: number,
+  impactPulse?: number,
+  amount?: number
+): { scaleX: number; scaleY: number };
+
+export function walkStrideWave(phase: number): number;
+
+export function secondaryTrailWave(
+  t: number,
+  speed?: number,
+  amp?: number,
+  lagOffset?: number
+): number;
+
+export function springOvershoot(u: number, strength?: number): number;
+
+export function interpolate(
+  input: number,
+  inputRange: number[],
+  outputRange: number[],
+  opts?: {
+    extrapolateLeft?: 'clamp' | 'extend';
+    extrapolateRight?: 'clamp' | 'extend';
+    easing?: (t: number) => number;
+  }
+): number;
+
+export function stagger(
+  index: number,
+  t: number,
+  stepDelay?: number,
+  duration?: number
+): number;
+
+export function drawKineticSpeedLines(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  t: number,
+  intensity?: number,
+  color?: string
+): void;

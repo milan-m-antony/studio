@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { motion } from 'framer-motion';
 
 export type PocketTone = 'amber' | 'sky' | 'pink' | 'emerald' | 'slate';
@@ -41,6 +41,8 @@ export interface PocketSlice {
   label: string;
   meta?: string;
   onClick?: () => void;
+  onMouseEnter?: (e: MouseEvent<HTMLElement>) => void;
+  onMouseLeave?: () => void;
   action?: ReactNode;
 }
 
@@ -95,6 +97,8 @@ export function CurvedPocketCard({
               <div
                 key={s.id}
                 onClick={s.onClick}
+                onMouseEnter={s.onMouseEnter}
+                onMouseLeave={s.onMouseLeave}
                 style={{
                   marginLeft: `${Math.max(0, (slices.length - 1 - idx) * 6)}px`,
                   marginRight: `${Math.max(0, (slices.length - 1 - idx) * 6)}px`,

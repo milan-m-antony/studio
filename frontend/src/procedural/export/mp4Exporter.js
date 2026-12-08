@@ -1,6 +1,6 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { renderMixedSceneAudio } from '../engine/audioMixer.js';
-import { getStageMetrics, renderAt } from '../engine/timeline.js';
+import { getStageMetrics, preloadHybridSceneAssets, renderAt } from '../engine/timeline.js';
 import { clampNumber } from '../state/sceneState.js';
 
 const AVC_CANDIDATES = ['avc1.4d002a', 'avc1.42001f', 'avc1.640028', 'avc1.42E01E'];
@@ -21,7 +21,7 @@ export async function checkWebCodecsSupport(width, height, fps = 30) {
         codec,
         width,
         height,
-        bitrate: 4_500_000,
+        bitrate: Math.max(width, height) >= 1080 ? 10_000_000 : 8_000_000,
         framerate: fps,
       });
       if (res.supported) {
@@ -48,7 +48,7 @@ async function checkAacSupport(sampleRate, numberOfChannels) {
       codec: 'mp4a.40.2',
       sampleRate,
       numberOfChannels,
-      bitrate: 128_000,
+      bitrate: 192_000,
     });
     return Boolean(res.supported);
   } catch {
@@ -106,8 +106,10 @@ export async function exportProceduralMp4({
   onProgress = null,
   signal = null,
 }) {
-  const fps = state.fps === 24 || state.fps === 60 ? state.fps : 30;
-  const duration = clampNumber(state.duration, 4.0, 180.0, 12.0);
+  const rawFps = state.fps === 24 || state.fps === 60 ? state.fps : 30;
+  const duration = clampNumber(state.duration, 4.0, 300.0, 12.0);
+  // Cap 60fps -> 30fps for >2 minute films to keep WebCodecs browser memory safe
+  const fps = duration > 120 && rawFps === 60 ? 30 : rawFps;
   const totalFrames = Math.max(1, Math.round(duration * fps));
 
   const metrics = getStageMetrics(state.orientation);
@@ -128,15 +130,31 @@ export async function exportProceduralMp4({
     throw new Error('Could not acquire 2D context for MP4 export canvas.');
   }
 
+  onProgress?.({
+    frame: 0,
+    totalFrames,
+    pct: 2,
+    width,
+    height,
+    stage: 'Decoding 2.5D image layers & depth maps...',
+  });
+  await preloadHybridSceneAssets(state);
+
   let mixedAudioBuffer = ttsAudioBuffer;
   if (state.musicEnabled || ttsAudioBuffer) {
     try {
       mixedAudioBuffer = await renderMixedSceneAudio({
         duration,
         mood: state.mood,
+        storyLayout: state.storyLayout,
+        metaphorTheme: state.metaphorTheme,
+        musicStyle: state.musicStyle,
         includeMusic: Boolean(state.musicEnabled),
         includeSfx: true,
         ttsAudioBuffer,
+        sceneShots: state.sceneShots || [],
+        speechBubbles: state.speechBubbles || [],
+        timelapseCounter: state.timelapseCounter || null,
       });
     } catch {
       mixedAudioBuffer = ttsAudioBuffer;
@@ -155,6 +173,7 @@ export async function exportProceduralMp4({
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
     fastStart: 'in-memory',
+    firstTimestampBehavior: 'offset',
     video: {
       codec: 'avc',
       width,
@@ -169,7 +188,6 @@ export async function exportProceduralMp4({
           },
         }
       : {}),
-    fastStart: 'in-memory',
   });
 
   let codecError = null;
@@ -195,7 +213,7 @@ export async function exportProceduralMp4({
       codec: support.codec,
       width,
       height,
-      bitrate: 4_500_000,
+      bitrate: Math.max(width, height) >= 1080 ? 10_000_000 : 8_000_000,
       framerate: fps,
     });
 
@@ -204,7 +222,7 @@ export async function exportProceduralMp4({
         codec: 'mp4a.40.2',
         sampleRate: audioSampleRate,
         numberOfChannels: audioChannels,
-        bitrate: 128_000,
+        bitrate: 192_000,
       });
     }
 
@@ -230,8 +248,11 @@ export async function exportProceduralMp4({
         videoFrame.close();
       }
 
-      if (videoEncoder.encodeQueueSize > 8) {
-        await videoEncoder.flush();
+      while (videoEncoder.encodeQueueSize > 12) {
+        if (signal?.aborted) {
+          throw new DOMException('Export cancelled by user.', 'AbortError');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 8));
       }
 
       if (onProgress) {

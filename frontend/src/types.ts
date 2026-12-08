@@ -6,14 +6,31 @@ export interface VoiceOption {
   label: string;
 }
 
+export type AiRoutingMode = 'auto_hybrid' | 'gemini_priority' | 'ollama_priority';
+
 export interface StudioSettings {
   channel_name: string;
   providers: {
+    routing_mode?: AiRoutingMode;
+    preferred_model?: string;
     ollama: {
       base_url: string;
       enabled: boolean;
       discovered_models?: string[];
       daemon_running?: boolean;
+    };
+    openai?: {
+      api_key?: string;
+      image_model?: 'gpt-image-1' | 'dall-e-3';
+      enabled?: boolean;
+      auto_backdrop?: boolean;
+    };
+    cloud_ai?: {
+      provider: 'gemini' | 'groq' | 'openrouter' | 'openai_compat';
+      api_key?: string;
+      model?: string;
+      base_url?: string;
+      enabled?: boolean;
     };
   };
   render_defaults: {

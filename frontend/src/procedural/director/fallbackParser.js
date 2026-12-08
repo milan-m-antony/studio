@@ -1,5 +1,13 @@
-import { compileCustomDrawCode, getAssetCatalog } from '../assets/assetRegistry.js';
-import { clampNumber, getBeatsForTemplate } from '../state/sceneState.js';
+import {
+  compileCustomDrawCode,
+  extractActionsFromDrawCode,
+  getAssetCatalog,
+} from '../assets/assetRegistry.js';
+import {
+  clampNumber,
+  computeNarrationWeightedTimings,
+  getBeatsForTemplate,
+} from '../state/sceneState.js';
 
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -184,10 +192,10 @@ export function parsePromptLocally(prompt, currentState, assetCatalog = null) {
   const editSecMatch = p.match(/\b(\d{1,3})\s*(?:s|sec|secs|second|seconds)\b/);
   const editMinMatch = p.match(/\b(\d{1,2})\s*(?:m|min|mins|minute|minutes)\b/);
   if (editSecMatch) {
-    patch.duration = clampNumber(parseInt(editSecMatch[1], 10), 6, 180, 12);
+    patch.duration = clampNumber(parseInt(editSecMatch[1], 10), 6, 300, 12);
     changes.push(`duration -> ${patch.duration}s`);
   } else if (editMinMatch) {
-    patch.duration = clampNumber(parseInt(editMinMatch[1], 10) * 60, 6, 180, 60);
+    patch.duration = clampNumber(parseInt(editMinMatch[1], 10) * 60, 6, 300, 60);
     changes.push(`duration -> ${patch.duration}s`);
   }
 
@@ -304,16 +312,328 @@ export function parsePromptLocally(prompt, currentState, assetCatalog = null) {
     }
   }
 
+  // Creature / Animal Entrance & Hero Motion Choreography
+  const mentionsAnimal = /\b(animal|beast|creature|monster|wolf|dog|hound|horse|companion|pet|predator|dragon|lion|tiger|fox)\b/.test(p);
+  const mentionsJump = /\b(jump|leap|leaps|jumps|jumping|pounce|hop|bound|spring|vault)\b/.test(p);
+  if (mentionsAnimal && mentionsJump) {
+    patch.animalEntrance = /\b(ambush|pounce|attack)\b/.test(p) ? 'ambush_leap' : 'jump_in';
+    changes.push(`animalEntrance -> ${patch.animalEntrance}`);
+    const hasExistingCreature =
+      /\b(beast|creature|monster|ghost|phantom|dragon)\b/.test(
+        `${currentState?.storyTitle || ''} ${currentState?.ttsText || ''}`.toLowerCase()
+      ) ||
+      Boolean(currentState?.hasDog || currentState?.hasHorse) ||
+      (currentState?.creatureType && currentState.creatureType !== 'auto');
+    if (!hasExistingCreature) {
+      if (/\bdog|puppy|hound\b/.test(p)) {
+        if (!addAssetIds.includes('dog_companion')) addAssetIds.push('dog_companion');
+        patch.creatureType = 'dog';
+        changes.push('+Dog Companion');
+      } else if (/\bhorse|steed\b/.test(p)) {
+        if (!addAssetIds.includes('horse')) addAssetIds.push('horse');
+        patch.creatureType = 'horse';
+        changes.push('+Horse');
+      } else {
+        patch.creatureType = 'beast';
+        changes.push('creatureType -> beast');
+      }
+    }
+  } else if (mentionsAnimal && /\b(stalk|sneak|crawl|walk)\b/.test(p)) {
+    patch.animalEntrance = 'stalk';
+    changes.push('animalEntrance -> stalk');
+  }
+
+  if (/\b(hero|ranger|fighter|player|archer|explorer|traveler)\b/.test(p) && mentionsJump) {
+    patch.heroEntrance = 'jump_in';
+    changes.push('heroEntrance -> jump_in');
+  } else if (/\b(hero|ranger|fighter|player|explorer)\b/.test(p) && /\b(dash|rush|sprint|charge)\b/.test(p)) {
+    patch.heroEntrance = 'dash';
+    changes.push('heroEntrance -> dash');
+  }
+
+  // Creature Type Swaps
+  if (/\b(ghost|phantom|specter|wraith)\b/.test(p) && !/\bremove\b/.test(p)) {
+    patch.creatureType = 'ghost';
+    changes.push('creatureType -> ghost');
+  } else if (/\b(beast|monster|wolf creature|snarling creature)\b/.test(p) && !/\bremove\b/.test(p)) {
+    patch.creatureType = 'beast';
+    changes.push('creatureType -> beast');
+  }
+
+  // Primary Weapon Mode Switching
+  if (/\b(unarmed|no weapon|remove weapon|drop weapon|bare hands)\b/.test(p)) {
+    patch.weaponMode = 'unarmed';
+    if (!removeAssetIds.includes('longbow')) removeAssetIds.push('longbow');
+    if (!removeAssetIds.includes('field_shotgun')) removeAssetIds.push('field_shotgun');
+    changes.push('weaponMode -> unarmed');
+  } else if (/\b(use|equip|switch.*to|with)\b.*\b(bow|longbow|arrow|archery)\b/.test(p) || p === 'longbow') {
+    patch.weaponMode = 'longbow';
+    if (!addAssetIds.includes('longbow')) addAssetIds.push('longbow');
+    if (!removeAssetIds.includes('field_shotgun')) removeAssetIds.push('field_shotgun');
+    changes.push('weaponMode -> longbow');
+  } else if (/\b(use|equip|switch.*to|with)\b.*\b(shotgun|gun|rifle|firearm)\b/.test(p)) {
+    patch.weaponMode = 'shotgun';
+    if (!addAssetIds.includes('field_shotgun')) addAssetIds.push('field_shotgun');
+    if (!removeAssetIds.includes('longbow')) removeAssetIds.push('longbow');
+    changes.push('weaponMode -> shotgun');
+  }
+
+  // Scene Theme Switching
+  if (/\b(cyber|neon|cyberpunk)\b/.test(p)) {
+    patch.sceneTheme = 'cyber';
+    changes.push('sceneTheme -> cyber');
+  } else if (/\b(arena|colosseum|stadium|ring)\b/.test(p)) {
+    patch.sceneTheme = 'arena';
+    changes.push('sceneTheme -> arena');
+  } else if (/\b(cosmic|space|galaxy|alien|nebula)\b/.test(p)) {
+    patch.sceneTheme = 'cosmic';
+    changes.push('sceneTheme -> cosmic');
+  }
+
+  // Camera Shake controls
+  if (/\b(more shake|heavy shake|strong shake|camera shake|shake camera)\b/.test(p)) {
+    patch.cameraShake = 1.65;
+    changes.push('cameraShake -> 1.65x');
+  } else if (/\b(no shake|stop shake|steady camera|disable shake|calm camera)\b/.test(p)) {
+    patch.cameraShake = 0;
+    changes.push('cameraShake -> 0x');
+  }
+
+  // Scene-Specific Camera Shot Override (e.g. "make scene 2 close up", "scene 4 impact")
+  const sceneShotMatch = p.match(/\bscene\s*(\d{1,2})\b/);
+  if (sceneShotMatch) {
+    const sNum = Math.max(1, Math.min(12, parseInt(sceneShotMatch[1], 10)));
+    let targetCam = null;
+    if (/(close\s*up|closeup|hero|face|zoom)/.test(p)) {
+      targetCam = /\b(animal|beast|creature|monster|opponent|enemy|ghost)\b/.test(p)
+        ? 'opponent_closeup'
+        : 'hero_closeup';
+    } else if (/(impact|hit|burst|strike|clash)/.test(p)) {
+      targetCam = 'impact_closeup';
+    } else if (/(track|action|chase|fight|arrow)/.test(p)) {
+      targetCam = 'action_tracking';
+    } else if (/(victory|end|final)/.test(p)) {
+      targetCam = 'victory_wide';
+    } else if (/(wide|establishing|far)/.test(p)) {
+      targetCam = 'wide_establishing';
+    }
+    if (targetCam) {
+      patch.sceneShotEdit = { scene: sNum, camera: targetCam };
+      changes.push(`Scene ${sNum} camera -> ${targetCam}`);
+    }
+  }
+
+  if (addAssetIds.length > 0 && !patch.addAssetIds) patch.addAssetIds = addAssetIds;
+  if (removeAssetIds.length > 0 && !patch.removeAssetIds) patch.removeAssetIds = removeAssetIds;
+
   const reply =
     changes.length > 0
       ? `Applied scene edit (${changes.join(', ')}).`
-      : 'No scene edit matched. Mention mood, orientation, zoom, captions, or any asset name/tag.';
+      : 'No matching edit parameter found. Try "make animal jump in", "make scene 2 close up", "use longbow", "+ Dog", "Horror mood", or "16:9".';
 
   return {
-    action: 'patch',
+    action: changes.length > 0 ? 'patch' : 'noop',
     patch,
     reply,
     source: 'fallback',
+  };
+}
+
+/**
+ * Detect prompts asking to brainstorm multiple story ideas rather than pitching one specific story.
+ */
+export function isStoryIdeasRequest(prompt) {
+  const p = String(prompt || '').toLowerCase().trim();
+  if (!p) return false;
+  return (
+    /\b(story ideas|ideas|brainstorm|suggest stories|give me ideas|provide .*ideas|creative ideas|concepts|topics)\b/.test(p) ||
+    /^(ideas|suggest|help me pick|what story)\??$/.test(p)
+  );
+}
+
+/**
+ * Mode 1A brainstorm helper: returns diverse genre concepts tailored to optional prompt keywords.
+ */
+export function buildStoryIdeasLocally(prompt = '') {
+  const p = String(prompt || '').toLowerCase();
+  const baseIdeas = [
+    {
+      title: 'Boss vs Leader',
+      synopsis: 'Top vs bottom chiaroscuro split: a boss rides the rope while a glowing leader pulls beside the team.',
+      prompt: 'Boss vs Leader',
+      sceneTheme: 'forest',
+      template: 'discovery',
+      fps: 30,
+      duration: 18,
+    },
+    {
+      title: 'Ego vs Confidence',
+      synopsis: 'Cutaway ground view: shallow ego cracks in storms while silent confidence grows deep glowing roots.',
+      prompt: 'Ego vs Confidence',
+      sceneTheme: 'forest',
+      template: 'discovery',
+      fps: 30,
+      duration: 18,
+    },
+    {
+      title: 'The Power of Consistency',
+      synopsis: 'Beneath an overhead spotlight, a white hero pushes a massive boulder uphill past mocking grey doubters.',
+      prompt: 'The Power of Consistency pushing a boulder',
+      sceneTheme: 'forest',
+      template: 'discovery',
+      fps: 30,
+      duration: 18,
+    },
+    {
+      title: 'Work Smart Over Hard',
+      synopsis: 'Split screen contrast over dark water: frantic brute-force effort versus calm precision landing the catch.',
+      prompt: 'Working Hard vs Working Smart',
+      sceneTheme: 'forest',
+      template: 'discovery',
+      fps: 30,
+      duration: 18,
+    },
+  ];
+
+  if (/(horror|scary|dark|ghost)/.test(p)) {
+    return [
+      {
+        title: 'Hollow Lantern Standoff',
+        synopsis: 'Under eerie horror mist and a blinding full moon, a lone hunter faces an encroaching shadow with only a flickering lantern.',
+        prompt: 'Create a 24s horror standoff story in a dark haunted clearing with dramatic 24 FPS cinema framing',
+        sceneTheme: 'forest',
+        template: 'standoff',
+        fps: 24,
+        duration: 24,
+      },
+      ...baseIdeas.slice(0, 3),
+    ];
+  }
+  if (/(space|cosmic|alien|sci-fi|scifi|future|cyber)/.test(p)) {
+    return [
+      {
+        title: 'Neon Skyline Pursuit',
+        synopsis: 'A cyber courier sprints across rain-slick hologram rooftops as a rival hunter closes in through neon fog.',
+        prompt: 'Create a 24s cyber neon rooftop chase story in 9:16 with high speed action, dynamic angles, and 60 FPS',
+        sceneTheme: 'cyber',
+        template: 'chase',
+        fps: 60,
+        duration: 24,
+      },
+      ...baseIdeas.slice(0, 3),
+    ];
+  }
+  return baseIdeas;
+}
+
+/**
+ * Auto-detects `@SimplyAnimatedVisuals`-style comparison, mindset, boulder, roots & comic prompts.
+ */
+export function detectMetaphorConfigFromPrompt(promptText) {
+  const raw = String(promptText || '').trim();
+  const p = raw.toLowerCase();
+
+  const vsMatch = raw.match(/\b([a-z0-9][a-z0-9 '&-]{1,22})\s+(?:vs\.?|versus|over)\s+([a-z0-9][a-z0-9 '&-]{1,22})/i);
+  const isMindsetKeywords = /\b(working hard|working smart|consistency|intensity|ego|confidence|boss|leader|grades|doctor|revenge|trust the timing|boulder|not worth it|fail stairs|tree roots|cutaway|mindset|discipline|simply animated|chiaroscuro|split screen|split-screen)\b/.test(p);
+
+  if (!vsMatch && !isMindsetKeywords) {
+    return null;
+  }
+
+  let storyLayout = 'split_lr';
+  let metaphorTheme = 'campfire';
+  let leftLabel = vsMatch ? vsMatch[1].trim().toUpperCase().slice(0, 22) : 'INTENSITY';
+  let rightLabel = vsMatch ? vsMatch[2].trim().toUpperCase().slice(0, 22) : 'CONSISTENCY';
+  let title = vsMatch ? `${vsMatch[1].trim()} vs ${vsMatch[2].trim()}` : 'The Power of Consistency';
+  let synopsis = 'Two paths collide across high-contrast chiaroscuro frames — flashy speed fades while quiet consistency wins.';
+  let musicStyle = 'minimal_piano';
+  let timelapseCounter = { enabled: true, prefix: 'DAY ', startVal: 1, endVal: 365, unit: '' };
+  let bubbleSetup = 'NOT WORTH IT';
+
+  if (/\b(boss|leader|rope|pull|workers|team)\b/.test(p)) {
+    storyLayout = 'split_tb';
+    metaphorTheme = 'rope_pull';
+    leftLabel = 'BOSS';
+    rightLabel = 'LEADER';
+    title = 'Boss vs Leader';
+    synopsis = 'Top vs Bottom comparison: a boss rides on the back of workers while a true leader pulls side-by-side at the front.';
+    musicStyle = 'dark_pulse';
+    timelapseCounter = { enabled: false, prefix: '', startVal: 1, endVal: 10, unit: '' };
+    bubbleSetup = 'FASTER!';
+  } else if (/\b(ego|confidence|root|roots|tree|trees|plant|sprout|cutaway)\b/.test(p)) {
+    storyLayout = 'cutaway_roots';
+    metaphorTheme = 'trees_roots';
+    leftLabel = 'EGO';
+    rightLabel = 'CONFIDENCE';
+    title = 'Ego vs Confidence';
+    synopsis = 'Above ground ego stands tall on shallow weak roots, while confidence silently builds unbreakable glowing roots underground.';
+    musicStyle = 'minimal_piano';
+    timelapseCounter = { enabled: true, prefix: 'MONTH ', startVal: 1, endVal: 24, unit: '' };
+    bubbleSetup = 'SO SMALL!';
+  } else if (/\b(fail|stairs|stair|steps)\b/.test(p)) {
+    storyLayout = 'incline_climb';
+    metaphorTheme = 'stairs';
+    leftLabel = 'FAIL';
+    rightLabel = 'SUCCESS';
+    title = 'Every Fail Is One Step Higher';
+    synopsis = 'In deep monochrome darkness, a glowing silhouette climbs glowing FAIL steps one by one until reaching the summit.';
+    musicStyle = 'dark_pulse';
+    timelapseCounter = { enabled: true, prefix: 'ATTEMPT ', startVal: 1, endVal: 100, unit: '' };
+    bubbleSetup = 'GIVE UP!';
+  } else if (/\b(boulder|hill|incline|slope|not worth it|consistency)\b/.test(p) && !/\b(fire|campfire|intensity)\b/.test(p)) {
+    storyLayout = 'incline_climb';
+    metaphorTheme = 'boulder';
+    leftLabel = 'DOUBTERS';
+    rightLabel = 'DISCIPLINE';
+    title = 'The Power of Consistency';
+    synopsis = 'While seated grey doubters whisper it is not worth it, one luminous hero keeps pushing the boulder uphill under a sharp spotlight.';
+    musicStyle = 'dark_pulse';
+    timelapseCounter = { enabled: true, prefix: 'DAY ', startVal: 1, endVal: 365, unit: '' };
+    bubbleSetup = 'NOT WORTH IT';
+  } else if (/\b(grades|doctor|school|class|classroom|revenge|bully|study)\b/.test(p)) {
+    storyLayout = 'interior_comic';
+    metaphorTheme = 'classroom';
+    leftLabel = 'DOUBT';
+    rightLabel = 'SUCCESS';
+    title = 'The Best Revenge Is Success';
+    synopsis = 'Mocked by laughing classmates over an F grade, a silent white silhouette stays locked in until their transformation silences the room.';
+    musicStyle = 'lofi_warm';
+    timelapseCounter = { enabled: true, prefix: 'YEAR ', startVal: 1, endVal: 6, unit: '' };
+    bubbleSetup = "WITH THESE GRADES, YOU'LL NEVER BE A DOCTOR.";
+  } else if (/\b(work(?:ing)?\s*smart|work(?:ing)?\s*hard|fish|fishing|river)\b/.test(p)) {
+    storyLayout = 'split_lr';
+    metaphorTheme = 'fishing';
+    leftLabel = 'WORKING HARD';
+    rightLabel = 'WORKING SMART';
+    title = 'Work Smart Over Hard';
+    synopsis = 'Left burns energy stabbing empty water; right quietly casts a smart line under soft rim light and lands the catch.';
+    musicStyle = 'lofi_warm';
+    timelapseCounter = { enabled: false, prefix: 'HOUR ', startVal: 1, endVal: 8, unit: '' };
+    bubbleSetup = '';
+  } else if (/\b(talent|basketball|hoop|score)\b/.test(p)) {
+    storyLayout = 'split_lr';
+    metaphorTheme = 'basketball';
+    leftLabel = vsMatch ? vsMatch[1].trim().toUpperCase().slice(0, 18) : 'TALENT';
+    rightLabel = vsMatch ? vsMatch[2].trim().toUpperCase().slice(0, 18) : 'DISCIPLINE';
+    title = vsMatch ? title : 'Talent vs Discipline';
+    synopsis = 'Dual spotlights track early talent pulling ahead while silent daily reps overtake the scoreboard.';
+    musicStyle = 'epic_drive';
+    timelapseCounter = { enabled: false, prefix: '', startVal: 1, endVal: 10, unit: '' };
+    bubbleSetup = '';
+  }
+
+  return {
+    storyLayout,
+    metaphorTheme,
+    chiaroscuroMode: true,
+    skinId: 'luminescent_minimal',
+    leftLabel,
+    rightLabel,
+    title,
+    synopsis,
+    musicStyle,
+    timelapseCounter,
+    bubbleSetup,
   };
 }
 
@@ -326,13 +646,38 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
   const catalog = Array.isArray(assetCatalog) && assetCatalog.length ? assetCatalog : getAssetCatalog();
   const validIds = new Set(catalog.map((a) => a.id));
 
-  const isArena = /(fight|figt|figh|arena|arnea|combat|gladiator|box|boxing|ring|martial|brawl|versus|\bvs\b|warrior|champion)/.test(p);
-  const isCyber = /(cyber|neon|city|hacker|future|drone|synth|street)/.test(p);
+  if (isStoryIdeasRequest(raw)) {
+    const storyIdeas = buildStoryIdeasLocally(raw);
+    const first = storyIdeas[0];
+    return {
+      title: 'Story Brainstorm (4 Ideas)',
+      synopsis: 'Choose any concept below to pitch and generate a full multi-scene script.',
+      prompt: raw,
+      template: first.template,
+      mood: 'forest_calm',
+      sceneTheme: first.sceneTheme,
+      fps: first.fps,
+      orientation: currentState?.orientation || '9:16',
+      duration: first.duration,
+      suggestedAssetIds: [],
+      reply: `Brainstormed ${storyIdeas.length} original story ideas. Click any idea below to develop it into a script.`,
+      source: 'fallback',
+      storyIdeas,
+    };
+  }
+
+  const metaphorCfg = detectMetaphorConfigFromPrompt(raw);
+  const isWorkshop = !metaphorCfg && /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike)\b/.test(p);
+  const isMarket = !metaphorCfg && /\b(market|bazaar|marketplace|stall|vendor|shopkeeper|town\s+square|village\s+market)\b/.test(p);
+  const isArena = !metaphorCfg && /(fight|figt|figh|arena|arnea|combat|gladiator|box|boxing|ring|martial|brawl|warrior|champion)/.test(p);
+  const isCyber = !isMarket && /(cyber|neon|city|hacker|future|drone|synth|street)/.test(p);
   const isCosmic = /(space|planet|star|galaxy|mars|rocket|cosmic|alien|astronaut)/.test(p);
   const isTwoFriends = /\b(two|2)\s+(friends|adventurers|explorers|travelers|companions|partners|rangers)\b|\bduo\b|\bfriends\b/.test(p);
 
   let sceneTheme = 'forest';
-  if (isArena) sceneTheme = 'arena';
+  if (isWorkshop) sceneTheme = 'workshop';
+  else if (isMarket) sceneTheme = 'market';
+  else if (isArena) sceneTheme = 'arena';
   else if (isCyber) sceneTheme = 'cyber';
   else if (isCosmic) sceneTheme = 'cosmic';
 
@@ -341,7 +686,11 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
   let synopsis =
     'A lone ranger rides through the mist-shrouded woods, spots an injured traveler ahead, dismounts with a swinging lantern, and pulls them safely to their feet.';
 
-  if (isArena) {
+  if (metaphorCfg) {
+    template = 'discovery';
+    title = metaphorCfg.title;
+    synopsis = metaphorCfg.synopsis;
+  } else if (isArena) {
     template = 'standoff';
     title = /boss|champion|final/.test(p) ? 'Arena Champions Clash' : 'Floodlit Fighting Arena';
     synopsis =
@@ -383,8 +732,8 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
   let duration = 30;
   const secMatch = p.match(/\b(\d{1,3})\s*(?:s|sec|secs|second|seconds)\b/);
   const minMatch = p.match(/\b(\d{1,2})\s*(?:m|min|mins|minute|minutes)\b/);
-  if (secMatch) duration = clampNumber(parseInt(secMatch[1], 10), 6, 180, 30);
-  else if (minMatch) duration = clampNumber(parseInt(minMatch[1], 10) * 60, 6, 180, 60);
+  if (secMatch) duration = clampNumber(parseInt(secMatch[1], 10), 6, 300, 30);
+  else if (minMatch) duration = clampNumber(parseInt(minMatch[1], 10) * 60, 6, 300, 60);
 
   // Auto-select optimal FPS from action energy & parameters
   const fps =
@@ -394,23 +743,35 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
       ? 24
       : currentState?.fps || 30;
 
+  const GENERIC_PROPOSAL_TOKENS = new Set([
+    'forest', 'character', 'companion', 'hero', 'custom', 'tool', 'prop', 'overlay',
+    'background', 'world', 'night', 'woods', 'nature', 'fantasy', 'horror', 'idle',
+    'walk', 'trot', 'stand', 'aim', 'fire', 'travel', 'spot', 'reach', 'mount',
+    'creature', 'spirit', 'weather', 'atmosphere', 'arena', 'space', 'sci-fi',
+  ]);
+  const hasWord = (text, token) => {
+    const clean = String(token || '').trim().toLowerCase();
+    if (clean.length < 3 || GENERIC_PROPOSAL_TOKENS.has(clean)) return false;
+    return new RegExp(`\\b${escapeRegExp(clean)}\\b`, 'i').test(text);
+  };
+
   const suggested = new Set();
-  if (!isArena) {
-    suggested.add('lantern');
-    suggested.add('backpack');
-  }
-  if (template === 'rescue') suggested.add('dropped_gear');
-  if (!isArena && (template === 'chase' || /(horse|ride|mount)/.test(p))) suggested.add('horse');
-  if (/(gun|shotgun|hunter|rifle)/.test(p)) suggested.add('field_shotgun');
-  if (/(dog|puppy|hound|companion|pet)/.test(p)) suggested.add('dog_companion');
-  if (!isArena && /(hat|ranger|cowboy)/.test(p)) suggested.add('ranger_hat');
-  if (/(scarf|cloak|wind)/.test(p)) suggested.add('explorer_scarf');
+  // Strict exact-noun matching: never auto-attach guns, horses, lanterns, or random Library items unless explicitly mentioned
+  if (!isArena && /\b(lantern|lamp|torch)\b/.test(p)) suggested.add('lantern');
+  if (!isArena && /\b(backpack|rucksack)\b/.test(p)) suggested.add('backpack');
+  if (template === 'rescue' && /\b(rescue|fallen|dropped|injured|save)\b/.test(p)) suggested.add('dropped_gear');
+  if (!isArena && /\b(horse|horseback|gallop|steed|pony)\b/.test(p)) suggested.add('horse');
+  if (/\b(shotgun|rifle|pistol|firearm|gunman)\b/.test(p)) suggested.add('field_shotgun');
+  if (/\b(longbow|bow|arrow|archer|archery|quiver)\b/.test(p)) suggested.add('longbow');
+  if (/\b(dog|puppy|hound)\b/.test(p)) suggested.add('dog_companion');
+  if (!isArena && /\b(ranger hat|cowboy hat|fedora)\b/.test(p)) suggested.add('ranger_hat');
+  if (/\b(scarf|muffler)\b/.test(p)) suggested.add('explorer_scarf');
 
   for (const asset of catalog) {
-    if (
-      p.includes(asset.name.toLowerCase()) ||
-      (asset.tags || []).some((t) => p.includes(String(t).toLowerCase()))
-    ) {
+    if (asset.id === 'forest_ranger') continue;
+    const cleanName = String(asset.name || '').trim().toLowerCase();
+    const tagHits = (asset.tags || []).filter((tag) => hasWord(p, tag)).length;
+    if ((cleanName.length >= 3 && hasWord(p, cleanName)) || tagHits >= 2) {
       suggested.add(asset.id);
     }
   }
@@ -428,8 +789,21 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
     orientation,
     duration,
     suggestedAssetIds: cleanAssetIds,
-    reply: `Story concept ready: "${title}" (${sceneTheme} · ${fps} FPS). Pick duration below and build script.`,
+    reply: metaphorCfg
+      ? `Chiaroscuro Short concept ready: "${title}" (${metaphorCfg.storyLayout} · ${metaphorCfg.musicStyle}).`
+      : `Story concept ready: "${title}" (${sceneTheme} · ${fps} FPS). Pick duration below and build script.`,
     source: 'fallback',
+    ...(metaphorCfg
+      ? {
+          storyLayout: metaphorCfg.storyLayout,
+          chiaroscuroMode: true,
+          leftLabel: metaphorCfg.leftLabel,
+          rightLabel: metaphorCfg.rightLabel,
+          metaphorTheme: metaphorCfg.metaphorTheme,
+          musicStyle: metaphorCfg.musicStyle,
+          timelapseCounter: metaphorCfg.timelapseCounter,
+        }
+      : {}),
   };
 }
 
@@ -439,86 +813,281 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
 export function buildScriptFromProposalLocally(proposal) {
   const tpl = proposal?.template || 'rescue';
   const sceneTheme = proposal?.sceneTheme || 'forest';
-  const duration = clampNumber(proposal?.duration, 6.0, 180.0, 30.0);
+  const duration = clampNumber(proposal?.duration, 6.0, 300.0, 30.0);
   const beats = getBeatsForTemplate(tpl, duration);
   const fps = proposal?.fps === 24 || proposal?.fps === 60 ? proposal.fps : 30;
+  const detectedMetaphor =
+    proposal?.storyLayout && proposal.storyLayout !== 'standard'
+      ? proposal
+      : detectMetaphorConfigFromPrompt(`${proposal?.prompt || ''} ${proposal?.title || ''}`);
 
+  if (detectedMetaphor && detectedMetaphor.storyLayout && detectedMetaphor.storyLayout !== 'standard') {
+    const lLbl = detectedMetaphor.leftLabel || 'FLASH';
+    const rLbl = detectedMetaphor.rightLabel || 'DISCIPLINE';
+    const setupLines = [
+      `Watch why ${lLbl} loses to ${rLbl} every single time.`,
+      `Day one: ${lLbl} chases noise while ${rLbl} moves in silence.`,
+      `They mock your slow start — stay locked inside the spotlight.`,
+      `Months pass in quiet repetition while nobody is watching.`,
+      `The turning point hits: shallow hype cracks under pressure!`,
+      `Deep foundations win — quiet consistency claims the summit.`,
+    ];
+    const captions = computeNarrationWeightedTimings(setupLines, duration, 0.08).map((c) => ({
+      start: c.start,
+      end: c.end,
+      text: c.text,
+    }));
+    const cams = ['hero_closeup', 'action_tracking', 'opponent_closeup', 'wide_establishing', 'impact_closeup', 'victory_wide'];
+    const scenes = captions.map((cue, idx) => {
+      const beatPhase = idx <= 1 ? 'Setup' : idx <= 3 ? 'Grind' : 'Payoff Reversal';
+      return {
+        scene: idx + 1,
+        start: cue.start,
+        end: cue.end,
+        camera: cams[idx % cams.length],
+        action: beatPhase,
+        visualCue: `${beatPhase} · ${detectedMetaphor.metaphorTheme}`,
+        captionText: cue.text,
+        zoomStart: idx <= 1 ? 1.06 : idx <= 3 ? 1.01 : 1.03,
+        zoomEnd: idx <= 1 ? 1.02 : idx <= 3 ? 1.03 : 1.0,
+        ...(idx === 2 && detectedMetaphor.bubbleSetup ? { speechBubble: detectedMetaphor.bubbleSetup } : {}),
+        ...(detectedMetaphor.metaphorTheme === 'basketball'
+          ? { leftScore: Math.min(4, idx + 2), rightScore: idx < 4 ? idx + 1 : idx * 3 }
+          : {}),
+      };
+    });
+    const speechBubbles = detectedMetaphor.bubbleSetup
+      ? [
+          {
+            start: captions[1]?.start ?? 2.2,
+            end: captions[3]?.end ?? Math.min(duration * 0.65, 8.5),
+            text: detectedMetaphor.bubbleSetup,
+            speaker: 'crowd',
+          },
+        ]
+      : [];
+    return {
+      title: proposal?.title || detectedMetaphor.title,
+      template: tpl,
+      mood: proposal?.mood || 'forest_calm',
+      sceneTheme,
+      fps,
+      orientation: proposal?.orientation || '9:16',
+      duration,
+      assetIds: Array.isArray(proposal?.suggestedAssetIds) ? proposal.suggestedAssetIds : [],
+      narrationScript: setupLines.join(' '),
+      captions,
+      scenes,
+      beats,
+      source: 'fallback',
+      storyLayout: detectedMetaphor.storyLayout,
+      chiaroscuroMode: true,
+      leftLabel: lLbl,
+      rightLabel: rLbl,
+      metaphorTheme: detectedMetaphor.metaphorTheme,
+      musicStyle: detectedMetaphor.musicStyle || 'minimal_piano',
+      speechBubbles,
+      timelapseCounter: detectedMetaphor.timelapseCounter,
+    };
+  }
+
+  const cleanTitle = String(proposal?.title || 'The Hidden Signal').trim();
   const linesByThemeAndTpl = {
+    market: [
+      `Stop scrolling — trouble just hit the crowded spice stalls of ${cleanTitle} in broad daylight!`,
+      'Wooden crates tumble across the cobblestones while startled shoppers scatter away from the awning.',
+      'High above the market roof, a nimble mischief-maker flashes a grin and bolts with the prize!',
+      'Our hero vaults over stacked fruit baskets, refusing to lose sight of the winding trail.',
+      'Ducking beneath swaying hanging lanterns, he weaves past busy vendors shouting warnings ahead.',
+      'Near the narrow alley bend, the thief dodges left and kicks a spice cart sideways!',
+      'With split-second reflexes, our hero leaps clean over the spilled crates in mid-air.',
+      'Cornered beside the stone arch, the rival pauses for a breath and braces to jump.',
+      'Our hero fakes a left lunge, predicting the bounce and blocking the only high escape.',
+      'Stalls rattle loudly as one final decisive grab settles the entire market chase!',
+      'Stepping back into the warm dusk light, our hero lifts the recovered prize high.',
+      'Order returns to the bustling square while the grateful market crowd cheers the save.',
+    ],
     arena: [
-      'Overhead stadium floodlights ignite across the stone floor of the fighting arena.',
-      'The challenger steps into the ring as sparks swirl along the barrier ropes.',
-      'Across the center mark, a fierce opponent locks eyes and raises guard.',
-      'Silence drops over the arena—both fighters coil for the opening strike!',
-      'A blinding shockwave burst erupts as steel and fist collide mid-air!',
-      'Smoke clears—one champion raises a victorious fist under the roaring lights.',
+      `Stop scrolling — ${cleanTitle} is about to collide inside the grand arena!`,
+      'Overhead spotlights lock onto the center ring while golden sparks erupt across the stone.',
+      'Across the scarred floor, a fierce rival steps forward with steel raised in guard.',
+      'Nobody blinks as both fighters coil low, measuring every breath before the opening exchange.',
+      'A sudden feint forces an awkward stumble, cracking the ring edge with flying debris!',
+      'Quickly recovering balance, our hero counters with a sweeping strike that sends sparks flying.',
+      'The rival refuses to yield, charging back through the smoke with relentless power.',
+      'Every second counts as both blades lock together under the blinding stadium floodlights.',
+      'Spotting a brief opening in the guard, our hero pivots and leaps high overhead!',
+      'A thunderous shockwave explodes as pure force meets tempered steel right in mid-air!',
+      'Dust and embers settle slowly across the floor while the crowd rises in awe.',
+      'One true victor stands tall under the roaring lights, claiming the hard-won championship.',
     ],
     cyber: [
-      'Neon billboards paint the midnight skyline in electric cyan and violet.',
-      'A courier races past holographic barriers along the upper deck.',
-      'Down the rain-slick corridor, rival boots lock onto the target.',
-      'Tension spikes beneath humming streetlamps as every sensor locks.',
-      'Energy discharges in a blinding flash across the neon avenue!',
-      'The smoke drifts away as the victor stands silhouette-sharp against the glow.',
+      `What just triggered the emergency skyline alert across ${cleanTitle} tonight?`,
+      'Cold rain hits neon asphalt as a lone courier sprints past automated patrol drones.',
+      'Wait — down the violet corridor, red scanner beams lock directly onto the signal!',
+      'Sliding beneath a flickering holographic gate, the runner disappears into the lower alley.',
+      'Every heartbeat counts while heavy cybernetic floodlights sweep across the wet steel rooftops.',
+      'A sudden drone ambush blocks the overpass, forcing a sharp mid-air evade!',
+      'Sparks erupt off the railing as our hero counters and clears the narrow gap.',
+      'Ahead, the central relay tower pulses with unstable energy ready to overload.',
+      'Dashing up the service catwalk, they dodge a blinding plasma arc by inches.',
+      'One surge of focused power tears right across the midnight avenue toward the core!',
+      'Systems stabilize as the rogue signal shuts down and the skyline dims.',
+      'When the static finally clears, a lone silhouette stands victorious above the neon city.',
     ],
     cosmic: [
-      'Twin moons hang low above the cratered alien horizon.',
-      'Stardust drifts over an ancient beacon humming with golden energy.',
-      'Our explorer bounds across the ridge toward the hovering cosmic relic.',
-      'Orbiting runes spin faster as the beacon answers their approach.',
-      'Reaching out, the traveler lifts the radiant core skyward!',
-      'Cosmic light floods the horizon with newfound energy.',
+      `Something ancient and impossible just woke up inside ${cleanTitle} tonight.`,
+      'Golden runes spiral slowly above a floating relic beneath twin silver moons.',
+      'Crossing the jagged crater ridge, a lone explorer spots the faint beacon pulsing.',
+      'Wait — the crystal core reacts, flooding the entire dark horizon with starlight!',
+      'Gravity trembles underfoot as drifting meteors crack the stone ledge nearby.',
+      'Stepping carefully past glowing fissures, our hero shields their eyes from the glare.',
+      'A sudden shockwave knocks loose boulders tumbling down the silent lunar slope!',
+      'Leaping across the widening rift, they steady their footing near the altar.',
+      'Reaching boldly into the shimmering aura, they grip the radiant core with both hands.',
+      'Twin beams of golden starlight erupt skyward, illuminating every distant peak.',
+      'The cosmic storm subsides into a tranquil, luminous glow across the valley.',
+      'From shadow to starlit wonder, the silent horizon will never look the same again.',
     ],
     rescue: [
-      'Through the quiet midnight pines, a lone traveler presses forward.',
-      'Lantern light flickers across dark roots and shifting mist.',
-      'Ahead on the cold trail, someone has fallen beside their pack.',
-      'Quickening pace, the rescuer closes the distance through the fog.',
-      'Stepping in close with a steady hand and glowing lantern...',
-      'They lift the stranger upright—together again in the moonlight.',
+      `In ${cleanTitle}, a single strange sound in the dark changes everything.`,
+      'Through thick drifting fog, a solitary ranger sweeps a warm lantern across the pine trail.',
+      'Wait — up ahead beside an overturned pack, someone lies injured on the cold ground!',
+      'Quickening his stride, the rescuer rushes forward through the mist before strength fades.',
+      'Kneeling carefully beside his fallen companion, he checks for danger in the shadows.',
+      'Distant wind howls through the tall pines while the lantern flickers in the chill.',
+      'Extending a steady open hand, he locks a firm grip with his exhausted friend.',
+      'Planting both boots firmly into the earth, he leans back and pulls upward with effort.',
+      'Step by careful step, the injured traveler rises from kneeling onto trembling feet.',
+      'Supporting each other shoulder to shoulder, they catch their breath beneath the moonlight.',
+      'With gear recovered and spirits restored, neither traveler has to walk alone anymore.',
+      'Against all odds, two friends stand together under the first breaking light of dawn.',
     ],
     chase: [
-      'Under silver moonlight, shadows tear through the dark canopy.',
-      'Footsteps thunder down the winding trail as the runner sprints ahead.',
-      'Every turn narrows the gap through the swirling mist.',
-      'No cover escapes the pursuer closing in fast.',
-      'One final burst bridges the last few yards!',
-      'Caught at the edge of the clearing—the pursuit ends before dawn.',
+      `Don't blink — the high-stakes chase in ${cleanTitle} starts right now!`,
+      'Heavy footsteps thunder through the dark clearing at full breakneck speed.',
+      'Branches whip past while the fleeing target weaves desperately between narrow trunks.',
+      'Every sharp turn cuts the distance closer — there is zero time to slow down!',
+      'A fallen log blocks the path ahead, forcing a sudden explosive leap into mid-air.',
+      'Landing hard in a spray of dust, the pursuer keeps full momentum without blinking.',
+      'Out of the deep shadows, the pursuer closes in within inches of the collar!',
+      'One desperate sidestep buys a brief second near the steep rocky drop.',
+      'Spotting the dead end ahead, the runner pivots sharply for one last dodge.',
+      'One final athletic burst bridges the gap right at the edge of the cliff!',
+      'Stopped cold at the rim, both figures pant heavily beneath the pale moon.',
+      'The breathless race ends before dawn as justice finally catches up.',
     ],
     standoff: [
-      'Every shadow holds still as two rivals enter the clearing.',
-      'Cold wind sweeps across the battleground beneath the moon.',
-      'Across the mist, an opponent blocks the center path.',
-      'Neither contender blinks as tension tightens the air.',
-      'Guard breaks—a blinding flash cuts through the dark!',
-      'Silence settles as the dust clears and one figure stands tall.',
+      `Two rivals. One decisive moment. Watch closely how ${cleanTitle} ends.`,
+      'Cold mist freezes around the silent clearing while both fighters lock eyes tight.',
+      'Neither side flinches as tension builds across every inch of the narrow ground.',
+      'One wrong move ends everything — fingers hover ready over steel and grit.',
+      'A sudden feint breaks the stillness, drawing an instant defensive parry!',
+      'Sparks scatter across the dark floor as blades clash and rebound apart.',
+      'Pacing in a tight circle, both rivals search for a single unguarded opening.',
+      'Wait for the signal — breathing slows as peak tension grips the entire frame!',
+      'With lightning footwork, our hero ducks a sweeping strike and steps inside.',
+      'A blinding flash splits the dark in a single decisive split second!',
+      'Dust settles slowly across the scarred ground while the echoes fade away.',
+      'Silence returns at last as one unshaken figure remains standing tall.',
     ],
     discovery: [
-      'Beyond the twilight ridge, a faint golden pulse guides the way.',
-      'Ancient markers trace a path untouched for centuries.',
-      'Beneath towering silhouettes, a floating crystal relic hovers.',
-      'Arcane sparks spiral gently toward the stars above.',
-      'Stepping up to the pedestal, they lift the glowing relic aloft.',
-      'Its golden beam illuminates the sky in celebration.',
+      `Nobody was ever supposed to find what hides deep inside ${cleanTitle}.`,
+      'Faint golden sparks drift through the mist toward a mysterious silhouette ahead.',
+      'Pushing aside tangled shadows, an explorer follows the warm pulse along the trail.',
+      'Closer now — an ancient geometric seal glows brightly across the cold stone floor!',
+      'Wait until you see what awakens the instant a hand touches the rim!',
+      'Low rumble shakes the ground as hidden runes ignite one by one in sequence.',
+      'Stepping back in awe, the explorer watches light spiral upward into the night.',
+      'A sudden gust sweeps the dust aside, revealing a radiant relic suspended aloft.',
+      'Reaching forward with steady resolve, they lift the glowing artifact toward the sky.',
+      'Golden energy erupts across the entire horizon, banishing every trace of shadow!',
+      'The ancient power settles gently into a calm, guiding beacon in their hands.',
+      'From hidden mystery to golden awe — nothing in this world stays the same.',
     ],
   };
 
   const baseLines =
     linesByThemeAndTpl[sceneTheme] ||
     linesByThemeAndTpl[tpl] ||
-    linesByThemeAndTpl.rescue;
+    linesByThemeAndTpl.discovery;
 
-  const targetCount = duration >= 110 ? 10 : duration >= 50 ? 8 : duration >= 25 ? 6 : 4;
+  const targetCount = duration >= 110 ? 14 : duration >= 50 ? 12 : duration >= 40 ? 9 : duration >= 25 ? 6 : 4;
   const lines = [];
   for (let i = 0; i < targetCount; i++) {
     lines.push(baseLines[i % baseLines.length]);
   }
 
-  const segDur = duration / lines.length;
-  const captions = lines.map((text, idx) => ({
-    start: Number((idx * segDur).toFixed(2)),
-    end: Number(((idx + 1) * segDur - 0.1).toFixed(2)),
-    text,
+  const captions = computeNarrationWeightedTimings(lines, duration, 0.08).map((c) => ({
+    start: c.start,
+    end: c.end,
+    text: c.text,
   }));
+
+  // Frame 0 Hook opens punchy (`hero_closeup` / `action_tracking` with dynamic zoom) so viewers never swipe away
+  const cameraSequence = [
+    'hero_closeup',
+    'action_tracking',
+    'opponent_closeup',
+    'wide_establishing',
+    'impact_closeup',
+    'victory_wide',
+  ];
+  const zoomPunches = [
+    { zoomStart: 1.72, zoomEnd: 1.48 },
+    { zoomStart: 1.06, zoomEnd: 1.22 },
+    { zoomStart: 1.28, zoomEnd: 1.42 },
+    { zoomStart: 0.98, zoomEnd: 1.12 },
+    { zoomStart: 1.22, zoomEnd: 1.44 },
+    { zoomStart: 1.12, zoomEnd: 0.98 },
+  ];
+  const actionLabels =
+    sceneTheme === 'arena'
+      ? [
+          'Stare Intense',
+          'Fighter Advance',
+          'Rival Staredown',
+          'Opening Clash',
+          'Dodge & Counter',
+          'Heavy Exchange',
+          'Guard Up',
+          'Blade Lock',
+          'Leap Strike',
+          'Shockwave Impact',
+          'Dust Settle',
+          'Champion Pose',
+        ]
+      : [
+          'Look Up Shocked',
+          'Scan Trail',
+          'Spot Target',
+          'Sprint Forward',
+          'Dodge Obstacle',
+          'Kneel Examine',
+          'Reach Out',
+          'Steady Pull',
+          'Rise Together',
+          'Final Burst',
+          'Hold Victory',
+          'Stand Tall',
+        ];
+
+  const scenes = captions.map((cue, idx) => {
+    const cam = cameraSequence[idx % cameraSequence.length];
+    const act = actionLabels[idx % actionLabels.length] || `Scene ${idx + 1}`;
+    const zp = zoomPunches[idx % zoomPunches.length];
+    return {
+      scene: idx + 1,
+      start: cue.start,
+      end: cue.end,
+      camera: cam,
+      action: act,
+      visualCue: `${act} · ${cam.replace(/_/g, ' ')}`,
+      captionText: cue.text,
+      zoomStart: zp.zoomStart,
+      zoomEnd: zp.zoomEnd,
+    };
+  });
 
   return {
     title: proposal?.title || 'Forest Tale',
@@ -531,6 +1100,7 @@ export function buildScriptFromProposalLocally(proposal) {
     assetIds: Array.isArray(proposal?.suggestedAssetIds) ? proposal.suggestedAssetIds : [],
     narrationScript: lines.join(' '),
     captions,
+    scenes,
     beats,
     source: 'fallback',
   };
@@ -556,6 +1126,173 @@ export function pickBestVoiceForStory({ mood, template, title, narrationScript }
   return 'en-US-AndrewMultilingualNeural';
 }
 
+const ACTION_TYPO_MAP = {
+  jumb: 'Jump',
+  jum: 'Jump',
+  junp: 'Jump',
+  crok: 'Croak',
+  wal: 'Walk',
+  ru: 'Run',
+  flp: 'Flap',
+  wav: 'Wave',
+  slep: 'Sleep',
+  danc: 'Dance',
+  ror: 'Roar',
+};
+
+export function parseRequestedNewActions(promptText) {
+  const raw = String(promptText || '').trim();
+  if (!raw) return [];
+  const results = new Set();
+  const norm = (tok) => {
+    const low = tok.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!low || low.length < 2 || /^(action|actions|it|more|the|to|and|with|for|new|real|detail|detailed)$/.test(low)) {
+      return '';
+    }
+    if (ACTION_TYPO_MAP[low]) return ACTION_TYPO_MAP[low];
+    return low.charAt(0).toUpperCase() + low.slice(1);
+  };
+
+  // Match patterns like "add action-jumb", "add action jump", "add jump action", "with roar action"
+  const p1 = /\b(?:add|include|append|give|create)\s+(?:an?\s+)?(?:actions?[\s:-]+)?([a-zA-Z0-9_-]{2,20})(?:\s+actions?)?/gi;
+  let m;
+  while ((m = p1.exec(raw)) !== null) {
+    const cleaned = norm(m[1]);
+    if (cleaned) results.add(cleaned);
+  }
+  const p2 = /\bactions?[\s:-]+([a-zA-Z0-9_,-]{2,24})/gi;
+  while ((m = p2.exec(raw)) !== null) {
+    for (const part of m[1].split(',')) {
+      const cleaned = norm(part);
+      if (cleaned) results.add(cleaned);
+    }
+  }
+  return Array.from(results);
+}
+
+export function injectActionsIntoDrawCode(rawCode, requestedActions) {
+  let code = String(rawCode || '').trim();
+  const additions = (Array.isArray(requestedActions) ? requestedActions : []).filter(Boolean);
+  if (!code || additions.length === 0) return code;
+
+  // 1. Ensure @actions tag includes all requested actions
+  const tagRe = /(^\s*\/\/\s*@actions?\s*:\s*)([^\r\n]+)/im;
+  if (tagRe.test(code)) {
+    code = code.replace(tagRe, (_m, prefix, listStr) => {
+      const existing = listStr
+        .split(/[|,;/]+/)
+        .map((s) => s.trim())
+        .filter((s) => s && !/^none$/i.test(s));
+      const seen = new Set(existing.map((s) => s.toLowerCase()));
+      for (const a of additions) {
+        if (!seen.has(a.toLowerCase())) {
+          existing.push(a);
+          seen.add(a.toLowerCase());
+        }
+      }
+      return `${prefix}${existing.join(', ')}`;
+    });
+  } else {
+    code = `// @actions: Idle, Walk, ${additions.join(', ')}\n${code}`;
+  }
+
+  // 2. Ensure `actions: [...]` or `const actions = [...]` array also includes them
+  const arrRe = /(\b(?:actions|states)\s*[:=]\s*\[)([^\]]*)(\])/;
+  if (arrRe.test(code)) {
+    code = code.replace(arrRe, (_m, pre, inner, post) => {
+      const items = [];
+      const itemRe = /['"]([^'"]+)['"]/g;
+      let im;
+      while ((im = itemRe.exec(inner)) !== null) items.push(im[1]);
+      const seen = new Set(items.map((s) => s.toLowerCase()));
+      for (const a of additions) {
+        if (!seen.has(a.toLowerCase())) {
+          items.push(a);
+          seen.add(a.toLowerCase());
+        }
+      }
+      return `${pre}${items.map((x) => `'${x}'`).join(', ')}${post}`;
+    });
+  }
+
+  // 3. Inject motion transform wrapper if code does not yet branch on the new action(s)
+  const missingKinematics = additions.filter(
+    (a) => !new RegExp(`['"]${a.toLowerCase()}['"]`, 'i').test(code.replace(tagRe, '').replace(arrRe, ''))
+  );
+  if (missingKinematics.length === 0) {
+    return code;
+  }
+
+  const buildMotionWrapper = (varAct, varT, varScale) => {
+    const blocks = missingKinematics.map((a) => {
+      const low = a.toLowerCase();
+      if (low === 'jump' || low === 'hop' || low === 'leap' || low === 'bounce') {
+        return `if (${varAct} === '${low}') { const __jp = Math.abs(Math.sin(${varT} * 5.2)); ctx.translate(0, -__jp * 28 * ${varScale}); ctx.rotate(Math.sin(${varT} * 5.2) * 0.12); }`;
+      }
+      if (low === 'fly' || low === 'hover' || low === 'soar' || low === 'glide') {
+        return `if (${varAct} === '${low}') { ctx.translate(Math.sin(${varT} * 2.4) * 5 * ${varScale}, -(26 + Math.sin(${varT} * 3.8) * 9) * ${varScale}); ctx.rotate(Math.sin(${varT} * 2.4) * 0.09); }`;
+      }
+      if (low === 'run' || low === 'sprint' || low === 'dash' || low === 'gallop') {
+        return `if (${varAct} === '${low}') { const __rn = Math.abs(Math.sin(${varT} * 9.2)); ctx.translate(Math.sin(${varT} * 4.6) * 3 * ${varScale}, -__rn * 7 * ${varScale}); ctx.rotate(0.11 + Math.sin(${varT} * 9.2) * 0.05); }`;
+      }
+      if (low === 'walk' || low === 'trot' || low === 'travel' || low === 'march') {
+        return `if (${varAct} === '${low}') { const __wk = Math.abs(Math.sin(${varT} * 5.4)); ctx.translate(0, -__wk * 4 * ${varScale}); ctx.rotate(Math.sin(${varT} * 5.4) * 0.045); }`;
+      }
+      if (low === 'crouch' || low === 'duck' || low === 'sneak' || low === 'hide') {
+        return `if (${varAct} === '${low}') { ctx.translate(0, 6 * ${varScale}); ctx.scale(1.06, 0.84); }`;
+      }
+      if (low === 'celebrate' || low === 'cheer' || low === 'victory') {
+        return `if (${varAct} === '${low}') { const __cb = Math.abs(Math.sin(${varT} * 6.4)); ctx.translate(0, -__cb * 14 * ${varScale}); ctx.rotate(Math.sin(${varT} * 6.4) * 0.1); }`;
+      }
+      if (low === 'guard' || low === 'brace' || low === 'defend') {
+        return `if (${varAct} === '${low}') { ctx.translate(-3 * ${varScale}, 2 * ${varScale}); ctx.rotate(-0.08); }`;
+      }
+      if (low === 'roar' || low === 'attack' || low === 'growl' || low === 'breathefire' || low === 'fire') {
+        return `if (${varAct} === '${low}') { ctx.translate(Math.sin(${varT} * 14) * 2.5 * ${varScale}, -4 * ${varScale}); ctx.rotate(-0.12); }`;
+      }
+      if (low === 'look' || low === 'scan' || low === 'examine') {
+        return `if (${varAct} === '${low}') { ctx.rotate(Math.sin(${varT} * 2.6) * 0.08); }`;
+      }
+      if (low === 'sleep' || low === 'rest' || low === 'nap') {
+        return `if (${varAct} === '${low}') { const __sp = 1 + Math.sin(${varT} * 1.6) * 0.04; ctx.scale(1.04, __sp * 0.9); }`;
+      }
+      if (low === 'spin' || low === 'roll' || low === 'flip') {
+        return `if (${varAct} === '${low}') { ctx.translate(0, -24 * ${varScale}); ctx.rotate(${varT} * 4.5); ctx.translate(0, 24 * ${varScale}); }`;
+      }
+      return `if (${varAct} === '${low}') { ctx.translate(Math.sin(${varT} * 4.2) * 4 * ${varScale}, -Math.abs(Math.sin(${varT} * 4.8)) * 12 * ${varScale}); ctx.rotate(Math.sin(${varT} * 4.2) * 0.08); }`;
+    });
+    return blocks.join('\n  ');
+  };
+
+  // Module style (`export default { ..., draw(ctx, state, t, helpers) { ... } }`)
+  const drawBodyRe = /(\bdraw\s*\(\s*([a-zA-Z_$][\w$]*)\s*,\s*([a-zA-Z_$][\w$]*)\s*,\s*([a-zA-Z_$][\w$]*)\s*(?:,\s*([a-zA-Z_$][\w$]*))?\s*\)\s*\{)/;
+  if (drawBodyRe.test(code)) {
+    return code.replace(drawBodyRe, (_m, head, _ctxName, stateName, tName, helpersName) => {
+      const actExpr = helpersName
+        ? `String(${stateName}?.action || ${helpersName}?.action || 'idle').toLowerCase()`
+        : `String(${stateName}?.action || 'idle').toLowerCase()`;
+      const scaleExpr = helpersName ? `(${helpersName}?.scale || 1)` : `(${stateName}?.scale || 1)`;
+      const motion = buildMotionWrapper('__injAct', tName, '__injS');
+      return `${head}
+  const __injAct = ${actExpr};
+  const __injS = ${scaleExpr};
+  ctx.save();
+  ${motion}
+  try {`;
+    }).replace(/\}\s*\};?\s*$/, `  } finally { ctx.restore(); }\n  }\n};`);
+  }
+
+  // Raw Studio script body
+  const motion = buildMotionWrapper('__injAct', 't', '(scale || 1)');
+  return `// @actions: ${(code.match(tagRe)?.[2] || additions.join(', '))}
+const __injAct = String(action || 'idle').toLowerCase();
+ctx.save();
+${motion}
+try {
+${code}
+} finally { ctx.restore(); }`;
+}
+
 /**
  * Mode 3 (Forge) procedural <canvas> asset generator supporting Equipment, Character, Background, and Overlay/FX,
  * plus iterative modifications on a previous blueprint.
@@ -566,14 +1303,22 @@ export function buildEquipmentBlueprintLocally(prompt, options = {}) {
   const prev = options?.previousBlueprint || null;
 
   // Detect modification intent against an existing forged blueprint
+  const requestedNewActions = parseRequestedNewActions(raw);
   const isModifyIntent =
     Boolean(prev) &&
-    (/\b(make it|change|modify|color|bigger|larger|smaller|red|blue|cyan|gold|green|purple|orange|scope|glow|faster|slower)\b/.test(p) ||
+    (requestedNewActions.length > 0 ||
+      /(make\s*it|change|modify|color|bigger|larger|smaller|red|blue|cyan|gold|green|purple|orange|scope|glow|faster|slower|\breal\b|realistic|relastic|detailed|more\s*detail|details|anatomy|improve|better|enhance|refine|polish|upgrade|edit|add\s*action)/.test(p) ||
       p.split(/\s+/).length <= 4 && !/(gun|rifle|pistol|sword|blade|crown|hat|helmet|shield|jetpack|cloak|staff|wolf|bot|robot|city|rain|snow|lightning)/.test(p));
 
   if (isModifyIntent && prev?.drawCode) {
     let nextCode = prev.drawCode;
     let modNotes = [];
+    let nextMeta = null;
+
+    if (requestedNewActions.length > 0) {
+      nextCode = injectActionsIntoDrawCode(nextCode, requestedNewActions);
+      modNotes.push(`added action(s): ${requestedNewActions.join(', ')}`);
+    }
     const colorSwap = {
       red: '#ef4444',
       crimson: '#f43f5e',
@@ -591,23 +1336,137 @@ export function buildEquipmentBlueprintLocally(prompt, options = {}) {
         break;
       }
     }
-    if (/\b(bigger|larger|huge|giant)\b/.test(p)) {
+    if (/(bigger|larger|huge|giant|scale\s*up|grow|zoom\s*in)/.test(p)) {
       nextCode = `ctx.save();\nctx.scale(1.25, 1.25);\n${nextCode}\nctx.restore();`;
       modNotes.push('scale -> 1.25x');
-    } else if (/\b(smaller|tiny|mini)\b/.test(p)) {
+    } else if (/(smaller|tiny|mini|scale\s*down|shrink|zoom\s*out)/.test(p)) {
       nextCode = `ctx.save();\nctx.scale(0.8, 0.8);\n${nextCode}\nctx.restore();`;
       modNotes.push('scale -> 0.80x');
     }
-    if (/\b(glow|neon|bright|laser)\b/.test(p) && !nextCode.includes('shadowBlur')) {
-      nextCode = `ctx.save();\nctx.shadowColor = '#22d3ee';\nctx.shadowBlur = 14 * scale;\n${nextCode}\nctx.restore();`;
-      modNotes.push('added neon glow');
+    const isHeadlightGlow = /\b(headlight|lamp|beam|bulb|front light)\b/.test(p) && /\b(glow|bright|brighter|light|shine|beam|stronger)\b/.test(p);
+    if (isHeadlightGlow) {
+      if (nextCode.includes('0.55')) {
+        nextCode = nextCode.replace(/0\.55/g, '0.92');
+      }
+      nextCode = `${nextCode}
+// Targeted Headlight Glow Boost
+ctx.save();
+const hx = 16 * scale, hy = -27 * scale;
+const hGlow = ctx.createRadialGradient(hx, hy, 1 * scale, hx, hy, 20 * scale);
+hGlow.addColorStop(0, 'rgba(255, 255, 224, 0.95)');
+hGlow.addColorStop(0.4, 'rgba(254, 240, 138, 0.55)');
+hGlow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+ctx.fillStyle = hGlow;
+ctx.beginPath();
+ctx.arc(hx, hy, 20 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();`;
+      modNotes.push('boosted headlight glow only');
+    } else if (/\b(glow|neon|bright|laser)\b/.test(p) && !nextCode.includes('shadowBlur')) {
+      nextCode = `ctx.save();\nctx.shadowColor = '#f5ce4e';\nctx.shadowBlur = 10 * scale;\n${nextCode}\nctx.restore();`;
+      modNotes.push('added rim glow');
+    }
+    if (/(\breal\b|realistic|relastic|detailed|more\s*detail|details|anatomy|improve|better|enhance|refine|polish|upgrade)/.test(p)) {
+      const prevSubject = `${prev.name || ''} ${(prev.tags || []).join(' ')} ${p}`.toLowerCase();
+      if (/\b(deer|stag|buck|elk|reindeer)\b/.test(prevSubject) && !prev.drawCode.includes('sculptedStagV2')) {
+        const upgradedStag = buildEquipmentBlueprintLocally(
+          `realistic detailed majestic red deer stag ${p}`,
+          { assetRole: 'character' }
+        );
+        nextCode = requestedNewActions.length > 0
+          ? injectActionsIntoDrawCode(upgradedStag.drawCode, requestedNewActions)
+          : upgradedStag.drawCode;
+        nextMeta = upgradedStag;
+        modNotes.push('upgraded to sculpted 2.5D anatomy, tapered limbs & antlers');
+      } else if (/\b(panda|giant\s*panda)\b/.test(prevSubject) && !prev.drawCode.includes('sculptedPandaV2')) {
+        const upgradedPanda = buildEquipmentBlueprintLocally(
+          `realistic detailed giant panda bear ${p}`,
+          { assetRole: 'character' }
+        );
+        nextCode = requestedNewActions.length > 0
+          ? injectActionsIntoDrawCode(upgradedPanda.drawCode, requestedNewActions)
+          : upgradedPanda.drawCode;
+        nextMeta = upgradedPanda;
+        modNotes.push('upgraded to sculpted 2.5D bear anatomy, shaded fur coat & paws');
+      }
+      if (!nextMeta && !nextCode.includes('extraDetailPass')) {
+        if (nextCode.includes('wheelY')) {
+          nextCode = `${nextCode}
+// extraDetailPass: disc brakes, bottle cage & front fender
+ctx.save();
+ctx.strokeStyle = '#94a3b8';
+ctx.lineWidth = 1.3 * scale;
+for (const wx of [-22 * scale, 22 * scale]) {
+  ctx.beginPath();
+  ctx.arc(wx, -11.5 * scale, 4.6 * scale, 0, Math.PI * 2);
+  ctx.stroke();
+}
+// Front fender
+ctx.strokeStyle = '#334155';
+ctx.lineWidth = 2.4 * scale;
+ctx.beginPath();
+ctx.arc(22 * scale, -11.5 * scale, 14.5 * scale, Math.PI * 1.15, Math.PI * 1.75);
+ctx.stroke();
+// Water bottle & cage on down tube
+ctx.fillStyle = '#e2e8f0';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.2 * scale;
+ctx.save();
+ctx.translate(4 * scale, -18 * scale);
+ctx.rotate(-0.62);
+ctx.beginPath();
+ctx.roundRect(-2.2 * scale, -5 * scale, 4.4 * scale, 9 * scale, 1.5 * scale);
+ctx.fill();
+ctx.stroke();
+ctx.restore();
+ctx.restore();`;
+          modNotes.push('added disc brakes, front fender & bottle cage');
+        } else if (prev.assetRole === 'character') {
+          nextCode = `${nextCode}
+// extraDetailPass: organic fur highlights & rim light
+ctx.save();
+if (typeof drawRimLight === 'function') {
+  drawRimLight(ctx, 0, -26 * scale, 24 * scale, '#fde68a', 0.42);
+}
+ctx.globalAlpha = 0.28;
+ctx.fillStyle = '#fde68a';
+for (const [dx, dy, dr] of [[-7, -25, 1.8], [-2, -27, 1.5], [4, -24, 1.7], [-5, -21, 1.3]]) {
+  ctx.beginPath();
+  ctx.arc(dx * scale, dy * scale, dr * scale, 0, Math.PI * 2);
+  ctx.fill();
+}
+ctx.restore();`;
+          modNotes.push('added organic coat dapples & rim light');
+        } else {
+          nextCode = `${nextCode}
+// extraDetailPass: specular rim & rivets
+ctx.save();
+ctx.globalAlpha = 0.55;
+ctx.strokeStyle = '#ffffff';
+ctx.lineWidth = 1.2 * scale;
+ctx.beginPath();
+ctx.moveTo(-8 * scale, -10 * scale);
+ctx.lineTo(8 * scale, -10 * scale);
+ctx.stroke();
+ctx.fillStyle = '#f5ce4e';
+for (const rx of [-6, 0, 6]) {
+  ctx.beginPath();
+  ctx.arc(rx * scale, -4 * scale, 1.1 * scale, 0, Math.PI * 2);
+  ctx.fill();
+}
+ctx.restore();`;
+          modNotes.push('added specular trim & rivet details');
+        }
+      }
     }
     if (modNotes.length > 0) {
       const check = compileCustomDrawCode(nextCode);
+      const mergedActions = extractActionsFromDrawCode(nextCode);
       return {
-        ...prev,
-        name: prev.name,
+        ...(nextMeta || prev),
+        name: prev.name || nextMeta?.name,
         drawCode: nextCode,
+        supportedActions: mergedActions.length > 0 ? mergedActions : prev.supportedActions,
         reasoning: `Modified "${prev.name}": ${modNotes.join(', ')}.`,
         compileError: check.error,
         source: 'fallback',
@@ -616,10 +1475,14 @@ export function buildEquipmentBlueprintLocally(prompt, options = {}) {
   }
 
   let role = options?.assetRole || 'equipment';
+  const isCharacterCreature = /\b(panda|frog|toad|bullfrog|treefrog|amphibian|dragon|bird|eagle|owl|phoenix|elephant|mammoth|rat|mouse|mice|rodent|hamster|gerbil|squirrel|chipmunk|rabbit|bunny|hare|donkey|mule|deer|stag|cow|bull|wolf|fox|lion|tiger|bear|cat|dog|knight|warrior|wizard|mage|ninja|samurai|pirate|astronaut|robot|drone|ghost|monster|character|companion|npc)\b/.test(p);
+  const isGearItem = !isCharacterCreature && /\b(helmet|hat|crown|sword|blade|axe|hammer|spear|bow|gun|rifle|pistol|shield|cloak|cape|armor|staff|wand|lantern|bike|bicycle|car|truck|boat|ship|tree|house|door|portal|chest|campfire)\b/.test(p);
   if (!options?.assetRole) {
     if (/(background|backdrop|sky|city|canyon|mountains|ruins|castle|forest|cave)/.test(p)) role = 'background';
     else if (/(rain|snow|lightning|embers|storm|fog|mist|particles|fx|overlay|aura)/.test(p)) role = 'overlay';
-    else if (/(character|companion|wolf|fox|robot|drone|ghost|monster|knight|npc)/.test(p)) role = 'character';
+    else if (isCharacterCreature || /(character|companion)/.test(p)) role = 'character';
+  } else if (role === 'equipment' && !isGearItem && isCharacterCreature) {
+    role = 'character';
   }
 
   let blueprint;
@@ -709,7 +1572,1564 @@ ctx.restore();`,
     };
   } else if (role === 'character') {
     const isBot = /(bot|drone|robot|mech|cyber)/.test(p);
-    blueprint = {
+    const isPanda = /\b(panda|giant\s*panda)\b/.test(p);
+    const isFrog = /\b(frog|toad|bullfrog|treefrog|amphibian)\b/.test(p);
+    const isElephant = /\b(elephant|mammoth)\b/.test(p);
+    const isRodent = /\b(rat|mouse|mice|rodent|hamster|gerbil|guinea\s*pig|squirrel|chipmunk|rabbit|bunny|hare)\b/.test(p);
+    const isEquine = /\b(donkey|mule|burro|pony|zebra|steed)\b/.test(p);
+    const isDeer = /\b(deer|stag|elk|reindeer|moose)\b/.test(p);
+    const isWinged = /\b(bird|eagle|hawk|owl|raven|crow|phoenix|dragon|bat|griffin|pegasus|butterfly|bee|fly|wing)\b/.test(p);
+    const isDragon = /\b(dragon|wyvern|drake)\b/.test(p);
+    const isMonkey = /\b(monkey|chimp|baboon|macaque|ape)\b/.test(p);
+    const isPredator = /\b(wolf|fox|dog|hound|lion|tiger|cat|panther|leopard|bear)\b/.test(p);
+    const isHumanoid = /\b(knight|warrior|wizard|mage|witch|ninja|samurai|pirate|astronaut|soldier|king|queen|villager|girl|boy|man|woman|elf|orc|goblin|skeleton|zombie|hero|guard|monk|archer)\b/.test(p);
+    const hasPackGear = /\b(steampunk|pack|saddle|saddlebag|cargo|brass|rope|blanket)\b/.test(p);
+    const isQuadruped =
+      isEquine ||
+      isDeer ||
+      isPredator ||
+      /\b(cow|bull|calf|ox|cattle|sheep|goat|pig|camel|rhino|hippo|animal|creature)\b/.test(p);
+    const isCow = /\b(cow|bull|calf|ox|cattle)\b/.test(p);
+    blueprint = isPanda
+      ? {
+          name: raw.length <= 28 && !/(\breal\b|realistic|relastic|detailed|modify|make it)/i.test(raw) ? raw : 'Giant Panda Bear',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'animal', 'panda', 'bear', 'realistic'],
+          description: 'Sculpted 2.5D Giant Panda with shaded fur gradients, dark shoulder harness, articulated paws, eye patches & bamboo shoot.',
+          drawCode: `// Forged Realistic 2.5D Giant Panda (sculptedPandaV2, origin 0,0 = ground feet)
+// @actions: Idle, Walk, Chew, Sit, Roll
+export default {
+  actions: ['Idle', 'Walk', 'Chew', 'Sit', 'Roll'],
+  draw(ctx, state, t, helpers) {
+    const s = (helpers.scale || 1) * 1.15;
+    const act = String(state?.action || helpers.action || 'idle').toLowerCase();
+    const isWalk = act === 'walk' || act === 'run';
+    const isSit = act === 'sit' || act === 'chew';
+    const isChew = act === 'chew';
+    const isRoll = act === 'roll';
+    const isJump = act === 'jump' || act === 'hop';
+    const spd = act === 'run' ? 8.2 : 4.8;
+    const stride = isWalk ? Math.sin(t * spd) * 7.5 * s : 0;
+    const jumpArc = isJump ? Math.abs(Math.sin(t * 5.2)) * 28 * s : 0;
+    const bob = (isWalk ? Math.abs(Math.sin(t * spd)) * 2.2 * s : Math.sin(t * 2.1) * 0.8 * s) + jumpArc;
+    const chewBob = isChew ? Math.sin(t * 7.5) * 1.4 * s : 0;
+
+    ctx.save();
+    // Ground Contact Shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(0, 1.5 * s, Math.max(12, 26 - jumpArc * 0.25) * s, 5.5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isRoll) {
+      ctx.translate(Math.sin(t * 2.4) * 12 * s, -22 * s);
+      ctx.rotate(t * 4.2);
+      ctx.translate(0, 22 * s);
+    }
+
+    ctx.translate(0, -bob);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    function drawBearLeg(hx, hy, fx, fy, fillCol) {
+      ctx.fillStyle = fillCol;
+      ctx.strokeStyle = '#090d16';
+      ctx.lineWidth = 1.4 * s;
+      ctx.beginPath();
+      ctx.moveTo(hx - 5.2 * s, hy);
+      ctx.quadraticCurveTo(fx - 5.5 * s, (hy + fy) * 0.55, fx - 4.4 * s, fy - 1.5 * s);
+      ctx.quadraticCurveTo(fx, fy + 1.5 * s, fx + 4.4 * s, fy - 1.5 * s);
+      ctx.quadraticCurveTo(fx + 5.2 * s, (hy + fy) * 0.5, hx + 4.8 * s, hy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Far-side Hind & Front Legs (darker depth-separated tone #090d16)
+    if (!isSit) {
+      drawBearLeg(-13 * s, -15 * s, -13 * s - stride, 0, '#090d16');
+      drawBearLeg(11 * s, -15 * s, 11 * s + stride, 0, '#090d16');
+    }
+
+    // Sculpted White-Cream Fur Body + Subtle Underbelly Shading
+    const furGrad = ctx.createLinearGradient(0, -40 * s, 0, -10 * s);
+    furGrad.addColorStop(0, '#ffffff');
+    furGrad.addColorStop(0.65, '#f1f5f9');
+    furGrad.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = furGrad;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.6 * s;
+    ctx.beginPath();
+    if (isSit) {
+      ctx.ellipse(-2 * s, -18 * s, 19 * s, 16.5 * s, -0.18, 0, Math.PI * 2);
+    } else {
+      ctx.moveTo(-20 * s, -24 * s);
+      ctx.bezierCurveTo(-19 * s, -39 * s, -4 * s, -39 * s, 8 * s, -36 * s);
+      ctx.bezierCurveTo(18 * s, -35 * s, 21 * s, -22 * s, 18 * s, -14 * s);
+      ctx.bezierCurveTo(11 * s, -11 * s, -8 * s, -11 * s, -17 * s, -15 * s);
+      ctx.quadraticCurveTo(-21 * s, -19 * s, -20 * s, -24 * s);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Signature Black Shoulder Saddle Harness
+    const bandGrad = ctx.createLinearGradient(2 * s, -37 * s, 18 * s, -16 * s);
+    bandGrad.addColorStop(0, '#1e293b');
+    bandGrad.addColorStop(1, '#090d16');
+    ctx.fillStyle = bandGrad;
+    ctx.beginPath();
+    ctx.ellipse(9 * s, isSit ? -24 * s : -25 * s, 7.2 * s, 12.5 * s, -0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Small Round Black Tail
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(-19.5 * s, isSit ? -9 * s : -23 * s, 3.2 * s, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Near-side Legs (seated tucked paws vs walking stride)
+    if (isSit) {
+      drawBearLeg(-10 * s, -11 * s, -11 * s, 0, '#1e293b');
+      drawBearLeg(9 * s, -12 * s, 15 * s, -1 * s, '#1e293b');
+      // Soft pink/grey paw pad highlight
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(16.5 * s, -3 * s, 2.1 * s, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      drawBearLeg(-10 * s, -15 * s, -10 * s + stride, 0, '#1e293b');
+      drawBearLeg(13 * s, -15 * s, 13 * s - stride, 0, '#1e293b');
+    }
+
+    // Panda Head (sculpted cheek fur + black ears + characteristic eye patches + muzzle)
+    ctx.save();
+    ctx.translate(isSit ? 6 * s : 16 * s, (isSit ? -36 : -30) * s + chewBob * 0.4);
+
+    // Black Fuzzy Ears
+    ctx.fillStyle = '#090d16';
+    for (const [ex, ey] of [[-5, -10.5], [7.5, -9.5]]) {
+      ctx.beginPath();
+      ctx.arc(ex * s, ey * s, 4.3 * s, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Head Sphere with Warm White Fur Gradient
+    const headGrad = ctx.createRadialGradient(-2 * s, -4 * s, 2 * s, 1 * s, -1 * s, 14 * s);
+    headGrad.addColorStop(0, '#ffffff');
+    headGrad.addColorStop(0.75, '#f1f5f9');
+    headGrad.addColorStop(1, '#cbd5e1');
+    ctx.fillStyle = headGrad;
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.55 * s;
+    ctx.beginPath();
+    ctx.ellipse(1.5 * s, -1 * s, 12.2 * s, 10.6 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tilted Charcoal Eye Patches
+    ctx.fillStyle = '#0f172a';
+    for (const [px, py, rot] of [[-1.5, -2.5, -0.35], [7.5, -2.0, 0.3]]) {
+      ctx.save();
+      ctx.translate(px * s, py * s);
+      ctx.rotate(rot);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 3.1 * s, 2.3 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0.7 * s, -0.6 * s, 0.85 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Wet Dark Nose & Gentle Muzzle Smile
+    ctx.fillStyle = '#090d16';
+    ctx.beginPath();
+    ctx.ellipse(5.5 * s, 2.2 * s, 2.4 * s, 1.5 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.2 * s;
+    ctx.beginPath();
+    ctx.arc(4.2 * s, 4.3 * s, 1.8 * s, 0.1, Math.PI * 0.85);
+    ctx.arc(7.2 * s, 4.3 * s, 1.8 * s, 0.15, Math.PI * 0.9);
+    ctx.stroke();
+
+    // Fresh Green Bamboo Stalk when Chewing/Sitting
+    if (isChew || isSit) {
+      ctx.save();
+      ctx.translate(10 * s, 6 * s + chewBob);
+      ctx.rotate(-0.35);
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = 2.6 * s;
+      ctx.beginPath();
+      ctx.moveTo(0, 12 * s);
+      ctx.lineTo(0, -14 * s);
+      ctx.stroke();
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.ellipse(3.5 * s, -9 * s, 4.2 * s, 1.6 * s, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    if (typeof helpers.drawRimLight === 'function') {
+      helpers.drawRimLight(ctx, 2 * s, -24 * s, 22 * s, '#ffffff', 0.28);
+    }
+    ctx.restore();
+  }
+};`,
+        }
+      : isFrog
+      ? {
+          name: raw.length <= 28 ? raw : 'Spotted Green Frog',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'animal', 'frog', 'amphibian'],
+          description: 'Articulated spotted green frog with extending hind legs, pulsing vocal sac, blinking golden eyes, and hop cycle.',
+          drawCode: `// Forged Spotted Green Frog (origin 0,0 = ground feet)
+// @actions: Idle, Hop, Jump, Walk, Croak
+const act = String(action || 'idle').toLowerCase();
+const isHop = act === 'hop' || act === 'jump';
+const isWalk = act === 'walk' || act === 'run';
+const isCroak = act === 'croak' || act === 'attack';
+const hopPhase = isHop ? Math.abs(Math.sin(t * 4.8)) : isWalk ? Math.abs(Math.sin(t * 7.2)) * 0.45 : 0;
+const hopY = hopPhase * (isHop ? 26 : 9) * scale;
+const crouch = isHop ? Math.max(0, Math.cos(t * 4.8)) * 4 * scale : Math.sin(t * 2.4) * 1.1 * scale;
+const legExtend = hopPhase * 11 * scale;
+const throatPulse = isCroak ? (0.65 + 0.35 * Math.sin(t * 9)) * 7 * scale : (0.5 + 0.5 * Math.sin(t * 3.1)) * 2.5 * scale;
+const blink = Math.sin(t * 2.7) > 0.96 ? 0.18 : 1;
+ctx.save();
+// Ground shadow
+ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, (22 - hopPhase * 6) * scale, (4.8 - hopPhase * 1.2) * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.translate(0, -hopY + crouch);
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * scale;
+// Far Hind Leg
+ctx.fillStyle = '#365314';
+ctx.beginPath();
+ctx.ellipse(-9 * scale - legExtend * 0.55, -8 * scale + legExtend * 0.35, 11 * scale, 6 * scale, -0.45 + hopPhase * 0.55, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+// Torso & Belly Gradient
+const bodyGrad = ctx.createLinearGradient(0, -34 * scale, 0, -2 * scale);
+bodyGrad.addColorStop(0, '#65a30d');
+bodyGrad.addColorStop(0.6, '#4d7c0f');
+bodyGrad.addColorStop(1, '#bef264');
+ctx.fillStyle = bodyGrad;
+ctx.beginPath();
+ctx.ellipse(0, -14 * scale, 18 * scale, 12.5 * scale, -0.22, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+// Cream belly highlight
+ctx.fillStyle = '#ecfccb';
+ctx.beginPath();
+ctx.ellipse(3 * scale, -9 * scale, 12 * scale, 6.5 * scale, -0.15, 0, Math.PI * 2);
+ctx.fill();
+// Inflating Vocal Sac (Throat)
+if (throatPulse > 0.5) {
+  ctx.fillStyle = '#d9f99d';
+  ctx.beginPath();
+  ctx.ellipse(14 * scale, -11 * scale, (4.5 + throatPulse * 0.45) * scale, (3.8 + throatPulse * 0.55) * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+// Dorsal Spots
+ctx.fillStyle = '#1a2e05';
+for (const [sx, sy, sr] of [[-8, -19, 2.4], [-1, -22, 2.8], [-12, -14, 2.0], [5, -18, 2.1]]) {
+  ctx.beginPath();
+  ctx.ellipse(sx * scale, sy * scale, sr * scale, (sr * 0.72) * scale, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+}
+// Snout & Head Ridge
+ctx.fillStyle = '#65a30d';
+ctx.beginPath();
+ctx.ellipse(13 * scale, -18 * scale, 9.5 * scale, 6.8 * scale, 0.1, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+// Mouth Line
+ctx.beginPath();
+ctx.moveTo(8 * scale, -15 * scale);
+ctx.quadraticCurveTo(16 * scale, -13.5 * scale, 22 * scale, -16 * scale);
+ctx.stroke();
+// Golden Bulging Eyes
+for (const [ex, ey] of [[10, -25], [16, -24]]) {
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(ex * scale, ey * scale, 4.1 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.ellipse(ex * scale, ey * scale, 2.2 * scale, 1.4 * blink * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc((ex + 0.8) * scale, (ey - 1.1) * scale, 0.8 * scale, 0, Math.PI * 2);
+  ctx.fill();
+}
+// Front Forearm & Webbed Foot
+ctx.fillStyle = '#84cc16';
+ctx.beginPath();
+ctx.roundRect(7 * scale, -10 * scale, 5.5 * scale, 10 * scale, 2.5 * scale);
+ctx.fill();
+ctx.stroke();
+// Near Muscular Hind Thigh + Folded Shin
+ctx.fillStyle = '#4d7c0f';
+ctx.beginPath();
+ctx.ellipse(-6 * scale - legExtend * 0.5, -9 * scale + legExtend * 0.35, 11 * scale, 6.2 * scale, -0.38 + hopPhase * 0.6, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#65a30d';
+ctx.beginPath();
+ctx.roundRect(-14 * scale - legExtend, -4 * scale + legExtend * 0.6, 13 * scale, 4 * scale, 2 * scale);
+ctx.fill();
+ctx.stroke();
+ctx.restore();`,
+        }
+      : isElephant
+      ? {
+          name: raw.length <= 28 ? raw : 'Forest Elephant',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'animal', 'elephant'],
+          description: 'Detailed articulated elephant with curved trunk, large ear, ivory tusk, and animated stride.',
+          drawCode: `// Forged Detailed Elephant (origin 0,0 = ground feet)
+// @actions: Idle, Walk, Run
+const isMove = action === 'walk' || action === 'run';
+const spd = action === 'run' ? 8.5 : 4.5;
+const stride = isMove ? Math.sin(t * spd) * 7 * scale : 0;
+const bob = isMove ? Math.abs(Math.sin(t * spd)) * 2 * scale : Math.sin(t * 2) * 0.8 * scale;
+const trunkSwing = Math.sin(t * 2.6) * 3.5 * scale;
+ctx.save();
+// Ground shadow
+ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 28 * scale, 5.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+// Tail
+ctx.strokeStyle = '#475569';
+ctx.lineWidth = 2.4 * scale;
+ctx.lineCap = 'round';
+ctx.beginPath();
+ctx.moveTo(-21 * scale, -26 * scale - bob);
+ctx.quadraticCurveTo(-28 * scale, -21 * scale + Math.sin(t * 3.5) * 3 * scale, -26 * scale, -12 * scale);
+ctx.stroke();
+// 4 Thick Pillar Legs
+for (const [lx, ph] of [[-15, 1], [-8, -1], [8, -1], [14, 1]]) {
+  ctx.strokeStyle = ph > 0 ? '#64748b' : '#475569';
+  ctx.lineWidth = 6.2 * scale;
+  ctx.beginPath();
+  ctx.moveTo(lx * scale, -18 * scale - bob);
+  ctx.lineTo(lx * scale + stride * ph * 0.5, -9 * scale);
+  ctx.lineTo(lx * scale + stride * ph, -1 * scale);
+  ctx.stroke();
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect((lx - 2.6) * scale + stride * ph, -2.5 * scale, 5.2 * scale, 2.5 * scale);
+}
+// Massive Body
+const bodyGrad = ctx.createLinearGradient(0, -40 * scale, 0, -14 * scale);
+bodyGrad.addColorStop(0, '#94a3b8');
+bodyGrad.addColorStop(1, '#475569');
+ctx.fillStyle = bodyGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * scale;
+ctx.beginPath();
+ctx.ellipse(-2 * scale, -27 * scale - bob, 22 * scale, 14 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+// Head, Trunk, Ivory Tusk, Large Ear & Eye
+ctx.save();
+ctx.translate(18 * scale, -32 * scale - bob);
+ctx.fillStyle = '#64748b';
+ctx.beginPath();
+ctx.arc(0, 0, 11 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+// Curved Trunk
+ctx.strokeStyle = '#64748b';
+ctx.lineWidth = 5.4 * scale;
+ctx.beginPath();
+ctx.moveTo(8 * scale, 1 * scale);
+ctx.quadraticCurveTo(17 * scale, 9 * scale, 14 * scale + trunkSwing, 19 * scale);
+ctx.quadraticCurveTo(12 * scale + trunkSwing, 23 * scale, 17 * scale + trunkSwing, 22 * scale);
+ctx.stroke();
+// Ivory Tusk
+ctx.fillStyle = '#fef3c7';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.2 * scale;
+ctx.beginPath();
+ctx.moveTo(6 * scale, 5 * scale);
+ctx.quadraticCurveTo(14 * scale, 9 * scale, 17 * scale, 3 * scale);
+ctx.quadraticCurveTo(12 * scale, 6 * scale, 6 * scale, 2 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Large Ear
+ctx.fillStyle = '#475569';
+ctx.beginPath();
+ctx.ellipse(-5 * scale, 0, 7.5 * scale, 10.5 * scale, -0.15, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+// Eye
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(4 * scale, -3 * scale, 1.7 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#ffffff';
+ctx.beginPath();
+ctx.arc(4.5 * scale, -3.4 * scale, 0.6 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+ctx.restore();`,
+        }
+      : isRodent
+      ? {
+          name:
+            raw.length <= 28 && !/(\bthis is not\b|\bmake\s+(?:a\s+)?rat\b|realistic|relastic|detailed)/i.test(raw)
+              ? raw
+              : /\b(mouse|mice)\b/.test(p)
+              ? 'Cute Field Mouse'
+              : /\b(rabbit|bunny|hare)\b/.test(p)
+              ? 'Cottontail Bunny'
+              : 'Cute Gray Rat',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'animal', 'rat', 'mouse', 'rodent'],
+          supportedActions: ['Idle', 'Walk', 'Run', 'SniffGround', 'TwitchWhiskers', 'Scamper', 'SitAlert', 'WagTail'],
+          description: 'Sculpted 2.5D gray rodent with rounded pink-lined ears, tapered whiskered snout, arched furred back, scampering paws, and long curling tail.',
+          drawCode: `// Forged Cute Rodent (origin 0,0 = ground feet)
+// @actions: Idle, Walk, Run, SniffGround, TwitchWhiskers, Scamper, SitAlert, WagTail
+const s = scale || 1;
+const act = String((state && state.action) || (helpers && helpers.action) || action || 'idle').toLowerCase();
+const isRun = act === 'run' || act.includes('scamper');
+const isWalk = act === 'walk' || isRun;
+const isSniff = act.includes('sniff');
+const isTwitch = act.includes('whisker') || act.includes('twitch');
+const isSit = act.includes('sit') || act.includes('alert');
+const isWag = act.includes('wag') || act.includes('tail');
+const coatWarm = /\b(brown|tan|cinnamon|chestnut)\b/.test('${p}') ? '#92400e' : /\b(white|snow|albino)\b/.test('${p}') ? '#e2e8f0' : '#94a3b8';
+const coatDark = /\b(brown|tan|cinnamon|chestnut)\b/.test('${p}') ? '#5c2809' : /\b(white|snow|albino)\b/.test('${p}') ? '#94a3b8' : '#475569';
+const coatMid = /\b(brown|tan|cinnamon|chestnut)\b/.test('${p}') ? '#78350f' : /\b(white|snow|albino)\b/.test('${p}') ? '#cbd5e1' : '#64748b';
+const spd = isRun ? 13 : isWalk ? 6.8 : 2.6;
+const stride = isWalk ? Math.sin(t * spd) * (isRun ? 9 : 6) * s : 0;
+const bob = isWalk ? Math.abs(Math.sin(t * spd)) * (isRun ? 4.2 : 2.2) * s : Math.sin(t * 2.4) * 1.1 * s;
+const bodyPitch = isSit ? -0.38 : isSniff ? 0.22 + Math.sin(t * 10) * 0.06 : isRun ? Math.sin(t * spd) * 0.07 : 0;
+const headBob = isSniff ? 4.5 * s + Math.abs(Math.sin(t * 11)) * 2.5 * s : isSit ? -6 * s : 0;
+const tailWag = Math.sin(t * (isWag ? 11 : isRun ? 9 : 3.2)) * (isWag ? 9 : 4.5) * s;
+const whiskerAmp = isTwitch || isSniff ? Math.sin(t * 22) * 3.2 * s : Math.sin(t * 4) * 0.9 * s;
+const earTwitch = isTwitch || isSit ? Math.sin(t * 14) * 0.14 : Math.sin(t * 2.5) * 0.04;
+
+ctx.save();
+// Ground Contact Shadow
+ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * s, (isSit ? 17 : 23) * s, 4.8 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+
+ctx.save();
+ctx.translate(0, (isSit ? -3 : 0) * s - bob);
+ctx.rotate(bodyPitch);
+
+// Long Smooth Curved Pink Tail
+ctx.strokeStyle = '#fda4af';
+ctx.lineWidth = 3.2 * s;
+ctx.lineCap = 'round';
+ctx.beginPath();
+ctx.moveTo(-17 * s, -12 * s);
+ctx.bezierCurveTo(-30 * s, -10 * s + tailWag * 0.4, -36 * s, -22 * s - tailWag, -44 * s, -17 * s + tailWag * 0.8);
+ctx.stroke();
+ctx.strokeStyle = '#be185d';
+ctx.lineWidth = 0.8 * s;
+ctx.stroke();
+
+// Far-side Hind & Fore Paws (darker depth separation)
+ctx.fillStyle = '#f9a8d4';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.2 * s;
+for (const [px, py, ph] of [[-11, -2.5, -1], [10, -2.5, 1]]) {
+  ctx.save();
+  ctx.translate(px * s + stride * 0.85 * ph, py * s);
+  ctx.fillStyle = coatDark;
+  ctx.beginPath();
+  ctx.ellipse(0, -3.5 * s, 4.4 * s, 4.8 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#f472b6';
+  ctx.beginPath();
+  ctx.ellipse(2.5 * s, 1 * s, 4.5 * s, 2.2 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Sculpted Plump Rodent Torso + Soft Pale Belly
+const coatGrad = ctx.createLinearGradient(0, -28 * s, 0, -4 * s);
+coatGrad.addColorStop(0, coatWarm);
+coatGrad.addColorStop(0.65, coatMid);
+coatGrad.addColorStop(1, coatDark);
+ctx.fillStyle = coatGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * s;
+ctx.beginPath();
+ctx.moveTo(-19 * s, -11 * s);
+ctx.bezierCurveTo(-20 * s, -26 * s, -3 * s, -29 * s, 12 * s, -20 * s);
+ctx.bezierCurveTo(18 * s, -15 * s, 17 * s, -6 * s, 8 * s, -5.5 * s);
+ctx.quadraticCurveTo(-8 * s, -4.5 * s, -19 * s, -11 * s);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+
+// Soft Underside Highlight
+ctx.fillStyle = '#e2e8f0';
+ctx.globalAlpha = 0.65;
+ctx.beginPath();
+ctx.ellipse(-2 * s, -8.5 * s, 11.5 * s, 3.8 * s, -0.05, 0, Math.PI * 2);
+ctx.fill();
+ctx.globalAlpha = 1;
+
+// Near-side Fore & Hind Paws
+for (const [px, py, ph] of [[-12, -2.2, 1], [8.5, -2.2, -1]]) {
+  ctx.save();
+  ctx.translate(px * s + stride * ph, py * s);
+  ctx.fillStyle = coatMid;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.2 * s;
+  ctx.beginPath();
+  ctx.ellipse(0, -4 * s, 4.8 * s, 5.2 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fda4af';
+  ctx.beginPath();
+  ctx.ellipse(2.8 * s, 1 * s, 4.8 * s, 2.3 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Far Round Ear (behind head)
+ctx.save();
+ctx.translate(14 * s, -24 * s + headBob * 0.7);
+ctx.rotate(-0.2 + earTwitch * 0.7);
+ctx.fillStyle = coatDark;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.4 * s;
+ctx.beginPath();
+ctx.ellipse(0, 0, 5.5 * s, 6.8 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.restore();
+
+// Tapered Rodent Head + Snout
+ctx.save();
+ctx.translate(15 * s, -16 * s + headBob);
+if (isSniff) ctx.rotate(0.18 + Math.sin(t * 14) * 0.08);
+const headGrad = ctx.createLinearGradient(-4 * s, -9 * s, 16 * s, 6 * s);
+headGrad.addColorStop(0, coatWarm);
+headGrad.addColorStop(1, coatMid);
+ctx.fillStyle = headGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.5 * s;
+ctx.beginPath();
+ctx.moveTo(-6 * s, -6 * s);
+ctx.quadraticCurveTo(3 * s, -11 * s, 16 * s, -1.5 * s);
+ctx.quadraticCurveTo(17.5 * s, 2.5 * s, 9 * s, 5.5 * s);
+ctx.quadraticCurveTo(-4 * s, 7 * s, -7 * s, 0);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+
+// Near Large Round Pink-Lined Ear
+ctx.save();
+ctx.translate(-3.5 * s, -7.5 * s);
+ctx.rotate(-0.35 + earTwitch);
+ctx.fillStyle = coatWarm;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.4 * s;
+ctx.beginPath();
+ctx.ellipse(0, 0, 6.2 * s, 7.6 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#fda4af';
+ctx.beginPath();
+ctx.ellipse(0.6 * s, 0.4 * s, 3.7 * s, 4.8 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+
+// Cute Pink Nose Tip
+ctx.fillStyle = '#fb7185';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.1 * s;
+ctx.beginPath();
+ctx.arc(16.2 * s, 0.2 * s, 2.3 * s, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+
+// Expressive Dark Bead Eye + Specular Highlight
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(6.5 * s, -2.5 * s, 2.3 * s, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#ffffff';
+ctx.beginPath();
+ctx.arc(7.3 * s, -3.3 * s, 0.85 * s, 0, Math.PI * 2);
+ctx.fill();
+
+// Twitching Whiskers
+ctx.strokeStyle = '#e2e8f0';
+ctx.lineWidth = 1.0 * s;
+for (const [wy, ang] of [[-1.5, -2.5], [0.5, 0.5], [2.2, 3.2]]) {
+  ctx.beginPath();
+  ctx.moveTo(13 * s, wy * s);
+  ctx.quadraticCurveTo(18 * s, (wy - 0.5) * s + whiskerAmp * 0.5, 24 * s, (ang + wy) * s + whiskerAmp);
+  ctx.stroke();
+}
+
+// Rim Light Edge Highlight
+if (typeof drawRimLight === 'function') {
+  drawRimLight(ctx, 2 * s, -2 * s, 14 * s, '#e2e8f0', 0.35);
+}
+ctx.restore();
+ctx.restore();
+ctx.restore();`,
+        }
+      : isEquine
+      ? {
+          name:
+            raw.length <= 28
+              ? raw
+              : hasPackGear
+              ? 'Steampunk Pack Donkey'
+              : 'Pack Donkey',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'animal', 'donkey', ...(hasPackGear ? ['steampunk', 'pack', 'saddle'] : [])],
+          description: hasPackGear
+            ? 'Articulated steampunk pack donkey with leather saddle blanket, brass-buckled cargo bags, coiled rope, long ears, and animated hooves.'
+            : 'Articulated donkey with long expressive ears, dark hooves, swishing tufted tail, and animated stride.',
+          drawCode: `// Forged Detailed ${hasPackGear ? 'Steampunk Pack Donkey' : 'Donkey'} (origin 0,0 = ground feet)
+// @actions: Idle, Walk, Jump, Run
+const isMove = action === 'walk' || action === 'run';
+const isJump = action === 'jump';
+const spd = action === 'run' ? 11.5 : 6.0;
+const stride = isMove ? Math.sin(t * spd) * 8 * scale : 0;
+const jumpY = isJump ? Math.abs(Math.sin(t * 4.5)) * 18 * scale : 0;
+const bob = (isMove ? Math.abs(Math.sin(t * spd)) * 2.4 * scale : Math.sin(t * 2.2) * 0.8 * scale) + jumpY;
+const earBob = Math.sin(t * 3.1) * 0.08;
+ctx.save();
+// Ground shadow
+ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 22 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+// Swishing tufted tail
+ctx.strokeStyle = '#574232';
+ctx.lineWidth = 2.4 * scale;
+ctx.lineCap = 'round';
+ctx.beginPath();
+ctx.moveTo(-17 * scale, -25 * scale - bob);
+ctx.quadraticCurveTo(-25 * scale, -20 * scale + Math.sin(t * 4.2) * 4 * scale, -24 * scale, -11 * scale);
+ctx.stroke();
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.ellipse(-24 * scale, -10.5 * scale, 2.2 * scale, 3.2 * scale, 0.2, 0, Math.PI * 2);
+ctx.fill();
+// 4 Articulated Legs + Dark Hooves
+for (const [lx, ph] of [[-12, 1], [-7, -1], [8, -1], [13, 1]]) {
+  ctx.strokeStyle = ph > 0 ? '#78583e' : '#574232';
+  ctx.lineWidth = 3.6 * scale;
+  ctx.beginPath();
+  ctx.moveTo(lx * scale, -16 * scale - bob);
+  ctx.lineTo(lx * scale + stride * ph * 0.5, -8 * scale - jumpY * 0.5);
+  ctx.lineTo(lx * scale + stride * ph, -jumpY);
+  ctx.stroke();
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect((lx - 2) * scale + stride * ph, -3 * scale - jumpY, 4 * scale, 3 * scale);
+}
+// Weathered Brown Coat Torso
+const coatGrad = ctx.createLinearGradient(0, -32 * scale, 0, -15 * scale);
+coatGrad.addColorStop(0, '#8c6648');
+coatGrad.addColorStop(1, '#5c402c');
+ctx.fillStyle = coatGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * scale;
+ctx.beginPath();
+ctx.roundRect(-18 * scale, -30 * scale - bob, 35 * scale, 15.5 * scale, 7 * scale);
+ctx.fill();
+ctx.stroke();
+${
+  hasPackGear
+    ? `// Leather Saddle Blanket, Brass-Buckled Cargo Saddlebags & Coiled Rope
+ctx.fillStyle = '#991b1b';
+ctx.beginPath();
+ctx.roundRect(-9 * scale, -31.5 * scale - bob, 18 * scale, 7 * scale, 2 * scale);
+ctx.fill();
+ctx.stroke();
+// Cargo Saddlebag
+ctx.fillStyle = '#451a03';
+ctx.beginPath();
+ctx.roundRect(-7 * scale, -27 * scale - bob, 14 * scale, 10 * scale, 2.5 * scale);
+ctx.fill();
+ctx.stroke();
+// Brass Buckles & Rivets
+ctx.fillStyle = '#f5ce4e';
+ctx.fillRect(-4.5 * scale, -24.5 * scale - bob, 3 * scale, 2.4 * scale);
+ctx.fillRect(1.5 * scale, -24.5 * scale - bob, 3 * scale, 2.4 * scale);
+// Coiled Rope on Back
+ctx.strokeStyle = '#d6b47a';
+ctx.lineWidth = 2.0 * scale;
+for (let r = 0; r < 3; r++) {
+  ctx.beginPath();
+  ctx.ellipse(-6 * scale + r * 2.2 * scale, -32.5 * scale - bob, 2.8 * scale, 1.8 * scale, 0.2, 0, Math.PI * 2);
+  ctx.stroke();
+}`
+    : ''
+}
+// Neck, Head, Long Expressive Ears, Snout & Eye
+ctx.save();
+ctx.translate(16 * scale, -28 * scale - bob);
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.5 * scale;
+// Neck
+ctx.fillStyle = '#78583e';
+ctx.beginPath();
+ctx.moveTo(-4 * scale, 4 * scale);
+ctx.lineTo(2 * scale, -9 * scale);
+ctx.lineTo(8 * scale, -7 * scale);
+ctx.lineTo(4 * scale, 7 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Long Expressive Donkey Ears
+for (const [ex, er] of [[2, -0.22 + earBob], [5.5, 0.12 - earBob]]) {
+  ctx.save();
+  ctx.translate(ex * scale, -10 * scale);
+  ctx.rotate(er);
+  ctx.fillStyle = '#6b4d35';
+  ctx.beginPath();
+  ctx.ellipse(0, -6.5 * scale, 2.4 * scale, 7.5 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#d6b49c';
+  ctx.beginPath();
+  ctx.ellipse(0.3 * scale, -6 * scale, 1.1 * scale, 4.8 * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+// Head & Muzzle
+ctx.fillStyle = '#78583e';
+ctx.beginPath();
+ctx.roundRect(0, -11 * scale, 13 * scale, 9.5 * scale, 4 * scale);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#d6c7b8';
+ctx.beginPath();
+ctx.roundRect(8 * scale, -7.5 * scale, 6 * scale, 6 * scale, 2.5 * scale);
+ctx.fill();
+ctx.stroke();
+// Eye
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(6.5 * scale, -7.2 * scale, 1.5 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#ffffff';
+ctx.beginPath();
+ctx.arc(6.9 * scale, -7.6 * scale, 0.5 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+ctx.restore();`,
+        }
+      : isDeer
+      ? {
+          name: raw.length <= 28 && !/(realistic|relastic|detailed|make it)/i.test(raw) ? raw : 'Majestic Red Stag',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'animal', 'deer', 'stag', 'realistic'],
+          description: 'Sculpted 2.5D red stag with tapered muscular limbs, dappled chestnut coat gradient, chest ruff, multi-tine antlers, and natural gait.',
+          drawCode: `// Forged Realistic 2.5D Red Stag (sculptedStagV2, origin 0,0 = ground feet)
+// @actions: Idle, Trot, Gallop, RearUp, Graze
+const act = String(action || 'idle').toLowerCase();
+const isGallop = act === 'gallop' || act === 'run';
+const isTrot = act === 'trot' || act === 'walk';
+const isRear = act === 'rearup' || act === 'jump';
+const isGraze = act === 'graze';
+const spd = isGallop ? 11.5 : 6.2;
+const phase = t * spd;
+const stride = isGallop ? Math.sin(phase) * 11.5 : isTrot ? Math.sin(phase) * 7.5 : 0;
+const legLift = isGallop ? Math.max(0, Math.cos(phase)) * 5.5 : isTrot ? Math.max(0, Math.cos(phase)) * 3.0 : 0;
+const bob = isGallop ? Math.abs(Math.sin(phase)) * 4.2 : isTrot ? Math.abs(Math.sin(phase)) * 2.0 : Math.sin(t * 2.0) * 0.65;
+const pitch = isRear ? -0.34 : isGallop ? Math.cos(phase) * 0.08 : 0;
+const neckPitch = isGraze ? 0.88 + Math.sin(t * 2.6) * 0.06 : isRear ? -0.14 : Math.sin(t * 2.1) * 0.03;
+const earFlick = Math.sin(t * 3.7) > 0.85 ? 0.16 : 0;
+const s = scale || 1;
+
+function drawDeerLeg(hipX, hipY, kneeX, footX, footY, fillMain, isRearSide) {
+  const thW = isRearSide ? 3.2 * s : 3.6 * s;
+  ctx.fillStyle = fillMain;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.2 * s;
+  ctx.beginPath();
+  ctx.moveTo(hipX - thW, hipY);
+  ctx.quadraticCurveTo(kneeX - 2.1 * s, (hipY + footY) * 0.5, kneeX - 1.3 * s, (hipY + footY) * 0.52);
+  ctx.lineTo(footX - 1.0 * s, footY - 2 * s);
+  ctx.lineTo(footX + 1.2 * s, footY - 2 * s);
+  ctx.lineTo(kneeX + 1.3 * s, (hipY + footY) * 0.52);
+  ctx.quadraticCurveTo(hipX + thW, (hipY + hipY + footY) * 0.34, hipX + thW, hipY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Cloven Dark Hoof
+  ctx.fillStyle = '#090d16';
+  ctx.beginPath();
+  ctx.moveTo(footX - 1.3 * s, footY - 2.4 * s);
+  ctx.lineTo(footX + 2.3 * s, footY);
+  ctx.lineTo(footX - 1.5 * s, footY);
+  ctx.closePath();
+  ctx.fill();
+}
+
+ctx.save();
+// Ground Shadow
+ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * s, (isGallop ? 24 : 21) * s, 4.5 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+
+ctx.translate(0, -bob * s);
+if (Math.abs(pitch) > 0.001) {
+  ctx.translate(-10 * s, -22 * s);
+  ctx.rotate(pitch);
+  ctx.translate(10 * s, 22 * s);
+}
+
+// Far Legs (darker shaded #4a210d for 2.5D separation)
+drawDeerLeg(-13 * s, -24 * s, (-13 - stride * 0.35) * s, (-14 - stride) * s, -legLift * s, '#4a210d', true);
+drawDeerLeg(10 * s, -23 * s, (10 + stride * 0.45) * s, (11 + stride) * s, -legLift * s, '#4a210d', false);
+
+// White-Underside Tail
+const tailWig = Math.sin(t * 4.5) * 0.14;
+ctx.save();
+ctx.translate(-18.5 * s, -30 * s);
+ctx.rotate(-0.45 + tailWig);
+ctx.fillStyle = '#7c3614';
+ctx.beginPath();
+ctx.ellipse(-2 * s, 0, 4.2 * s, 2.0 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#f8fafc';
+ctx.beginPath();
+ctx.ellipse(-2 * s, 1.2 * s, 3.2 * s, 1.4 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+
+// Sculpted Anatomical Torso (deep chest, slender flank, muscular haunch)
+const coatGrad = ctx.createLinearGradient(0, -39 * s, 0, -17 * s);
+coatGrad.addColorStop(0, '#4f210b');
+coatGrad.addColorStop(0.42, '#8b3e16');
+coatGrad.addColorStop(0.82, '#b45b28');
+coatGrad.addColorStop(1, '#e7c6a5');
+ctx.fillStyle = coatGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.45 * s;
+ctx.beginPath();
+ctx.moveTo(-19 * s, -28 * s);
+ctx.bezierCurveTo(-18 * s, -37 * s, -6 * s, -36 * s, 4 * s, -35 * s);
+ctx.bezierCurveTo(13 * s, -36 * s, 18 * s, -30 * s, 17 * s, -21 * s);
+ctx.bezierCurveTo(15 * s, -16 * s, 6 * s, -17 * s, -3 * s, -19 * s);
+ctx.bezierCurveTo(-10 * s, -20 * s, -17 * s, -18 * s, -19 * s, -28 * s);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+
+// Pale Belly Highlight & Dappled Stag Spots
+ctx.fillStyle = '#f5eadb';
+ctx.beginPath();
+ctx.ellipse(2 * s, -19.5 * s, 10.5 * s, 2.6 * s, -0.05, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = 'rgba(245, 224, 196, 0.36)';
+for (const [sx, sy, sr] of [[-11, -31, 1.3], [-5, -30, 1.5], [1, -31, 1.2], [-8, -28, 1.1]]) {
+  ctx.beginPath();
+  ctx.arc(sx * s, sy * s, sr * s, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// Near Legs (warmer chestnut #8f4219)
+drawDeerLeg(-10 * s, -24 * s, (-10 + stride * 0.45) * s, (-11 + stride) * s, 0, '#8f4219', true);
+drawDeerLeg(12.5 * s, -23 * s, (12.5 - stride * 0.35) * s, (13.5 - stride) * s, 0, '#8f4219', false);
+
+// Muscular Neck Ruff + Arched Neck + Sculpted Angular Head + Multi-Tine Antlers
+ctx.save();
+ctx.translate(12 * s, -31 * s);
+ctx.rotate(neckPitch);
+
+// Neck + Dark Mane Ruff
+const neckGrad = ctx.createLinearGradient(-4 * s, 4 * s, 10 * s, -14 * s);
+neckGrad.addColorStop(0, '#5a2912');
+neckGrad.addColorStop(0.55, '#8b3e16');
+neckGrad.addColorStop(1, '#a0522d');
+ctx.fillStyle = neckGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.4 * s;
+ctx.beginPath();
+ctx.moveTo(-4.5 * s, 5 * s);
+ctx.quadraticCurveTo(1 * s, -6 * s, 5 * s, -16 * s);
+ctx.lineTo(10.5 * s, -14 * s);
+ctx.quadraticCurveTo(8 * s, 0, 5.5 * s, 8 * s);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+
+// Cream Throat Patch
+ctx.fillStyle = '#f5eadb';
+ctx.beginPath();
+ctx.moveTo(5.5 * s, 5 * s);
+ctx.quadraticCurveTo(8.5 * s, -4 * s, 9.8 * s, -11 * s);
+ctx.lineTo(7.4 * s, -11 * s);
+ctx.quadraticCurveTo(6.2 * s, -2 * s, 3.8 * s, 4 * s);
+ctx.closePath();
+ctx.fill();
+
+// Multi-Tine Antlers (Far & Near with Ivory Tips)
+ctx.lineCap = 'round';
+for (const [ax, aCol, tipCol] of [[5.5, '#92704b', '#fef3c7'], [7.5, '#cbb28c', '#fffbeb']]) {
+  ctx.strokeStyle = aCol;
+  ctx.lineWidth = 2.1 * s;
+  ctx.beginPath();
+  ctx.moveTo(ax * s, -17.5 * s);
+  ctx.quadraticCurveTo((ax - 2) * s, -26 * s, (ax - 5.5) * s, -32 * s);
+  ctx.moveTo((ax - 1.5) * s, -22 * s);
+  ctx.lineTo((ax + 4.5) * s, -25.5 * s);
+  ctx.moveTo((ax - 3.5) * s, -27.5 * s);
+  ctx.lineTo((ax + 2.5) * s, -31.5 * s);
+  ctx.moveTo((ax - 5.5) * s, -32 * s);
+  ctx.lineTo((ax - 7.5) * s, -36 * s);
+  ctx.moveTo((ax - 5.5) * s, -32 * s);
+  ctx.lineTo((ax - 1.5) * s, -35.5 * s);
+  ctx.stroke();
+  // Pale Ivory Tine Tips
+  ctx.fillStyle = tipCol;
+  for (const [tx, ty] of [[ax + 4.5, -25.5], [ax + 2.5, -31.5], [ax - 7.5, -36], [ax - 1.5, -35.5]]) {
+    ctx.beginPath();
+    ctx.arc(tx * s, ty * s, 0.9 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+// Folded Alert Ears
+ctx.save();
+ctx.translate(4.5 * s, -17 * s);
+ctx.rotate(-0.45 + earFlick);
+ctx.fillStyle = '#7c3614';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.2 * s;
+ctx.beginPath();
+ctx.ellipse(-2.5 * s, -2.5 * s, 4.2 * s, 2.0 * s, -0.35, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#e7c6a5';
+ctx.beginPath();
+ctx.ellipse(-2.5 * s, -2.5 * s, 2.4 * s, 1.0 * s, -0.35, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+
+// Refined Angular Deer Head & Tapered Muzzle
+ctx.fillStyle = '#8b3e16';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.35 * s;
+ctx.beginPath();
+ctx.moveTo(4 * s, -17.5 * s);
+ctx.quadraticCurveTo(10 * s, -19.5 * s, 14 * s, -16 * s);
+ctx.lineTo(19.5 * s, -13 * s);
+ctx.quadraticCurveTo(20.2 * s, -10 * s, 17 * s, -9.2 * s);
+ctx.lineTo(9 * s, -9.8 * s);
+ctx.quadraticCurveTo(4 * s, -11.5 * s, 4 * s, -17.5 * s);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+
+// Pale Muzzle Chin & Wet Nose
+ctx.fillStyle = '#f5eadb';
+ctx.beginPath();
+ctx.ellipse(15.5 * s, -10.5 * s, 3.2 * s, 1.4 * s, 0.1, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(19.0 * s, -12.2 * s, 1.45 * s, 0, Math.PI * 2);
+ctx.fill();
+
+// Expressive Eye with Specular Catchlight
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(11.8 * s, -15.2 * s, 1.45 * s, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#ffffff';
+ctx.beginPath();
+ctx.arc(12.2 * s, -15.6 * s, 0.55 * s, 0, Math.PI * 2);
+ctx.fill();
+
+ctx.restore();
+
+// Rim Light Edge Highlight
+if (typeof drawRimLight === 'function') {
+  drawRimLight(ctx, 2 * s, -29 * s, 19 * s, '#fde68a', 0.35);
+}
+ctx.restore();`,
+        }
+      : isMonkey
+      ? {
+          name: raw.length <= 28 ? raw : 'Mischievous Market Monkey',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'monkey', 'primate', 'creature'],
+          description: 'Nimble 2.5D brown monkey with curling tail, round ears, tan muzzle, and expressive hopping/running animation.',
+          drawCode: `// @format: layered_25d
+// @actions: Idle, Walk, Jump, Run, Attack
+const act = String(action || state?.action || 'idle').toLowerCase();
+const isRun = act === 'run' || act === 'jump';
+const isWalk = act === 'walk';
+const isAtk = act === 'attack';
+const stride = isRun ? Math.sin(t * 14) * 9 * scale : isWalk ? Math.sin(t * 7) * 6 * scale : 0;
+const hop = isRun ? Math.abs(Math.sin(t * 7)) * 10 * scale : isWalk ? Math.abs(Math.sin(t * 7)) * 2.5 * scale : Math.sin(t * 3) * 1.2 * scale;
+const s = scale;
+ctx.save();
+ctx.fillStyle = 'rgba(0,0,0,0.3)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * s, 14 * s, 4 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.translate(0, -hop);
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * s;
+// [part:tail]
+const tailWave = Math.sin(t * 5.2) * 8 * s;
+ctx.strokeStyle = '#78350f';
+ctx.lineWidth = 3.8 * s;
+ctx.lineCap = 'round';
+ctx.beginPath();
+ctx.moveTo(-8 * s, -16 * s);
+ctx.bezierCurveTo(-24 * s, -18 * s + tailWave, -28 * s, -38 * s - tailWave * 0.5, -18 * s, -42 * s);
+ctx.stroke();
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * s;
+// [part:leg_far]
+ctx.fillStyle = '#5c2d16';
+ctx.beginPath();
+ctx.roundRect(-7 * s - stride * 0.6, -15 * s, 6 * s, 15 * s, 3 * s);
+ctx.fill();
+ctx.stroke();
+// [part:arm_far]
+ctx.beginPath();
+ctx.roundRect(4 * s + stride * 0.5, -34 * s, 5.5 * s, 18 * s, 2.8 * s);
+ctx.fill();
+ctx.stroke();
+// [part:torso]
+const bodyGrad = ctx.createLinearGradient(-10 * s, -40 * s, 10 * s, -10 * s);
+bodyGrad.addColorStop(0, '#92400e');
+bodyGrad.addColorStop(1, '#78350f');
+ctx.fillStyle = bodyGrad;
+ctx.beginPath();
+ctx.ellipse(0, -24 * s, 11 * s, 15 * s, 0.12, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#fde68a';
+ctx.beginPath();
+ctx.ellipse(2 * s, -23 * s, 6.5 * s, 10.5 * s, 0.1, 0, Math.PI * 2);
+ctx.fill();
+// [part:head]
+ctx.fillStyle = '#78350f';
+ctx.beginPath();
+ctx.arc(-9 * s, -44 * s, 4.5 * s, 0, Math.PI * 2);
+ctx.arc(10 * s, -44 * s, 4.5 * s, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#92400e';
+ctx.beginPath();
+ctx.arc(1 * s, -45 * s, 10.5 * s, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#fde68a';
+ctx.beginPath();
+ctx.ellipse(3.5 * s, -42.5 * s, 7 * s, 5.5 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+// [part:eyes]
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(1 * s, -46.5 * s, 1.8 * s, 0, Math.PI * 2);
+ctx.arc(6.5 * s, -46.5 * s, 1.8 * s, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#ffffff';
+ctx.beginPath();
+ctx.arc(1.5 * s, -47 * s, 0.7 * s, 0, Math.PI * 2);
+ctx.arc(7 * s, -47 * s, 0.7 * s, 0, Math.PI * 2);
+ctx.fill();
+// [part:leg_near]
+ctx.fillStyle = '#92400e';
+ctx.beginPath();
+ctx.roundRect(-2 * s + stride * 0.7, -15 * s, 6.5 * s, 15 * s, 3 * s);
+ctx.fill();
+ctx.stroke();
+// [part:arm_near]
+ctx.save();
+ctx.translate(-3 * s, -32 * s);
+ctx.rotate((isAtk ? -0.9 : 0.25) - stride * 0.05);
+ctx.fillStyle = '#b45309';
+ctx.beginPath();
+ctx.roundRect(-3 * s, 0, 6 * s, 17 * s, 3 * s);
+ctx.fill();
+ctx.stroke();
+ctx.restore();
+ctx.restore();`,
+        }
+      : isDragon
+      ? {
+          name: raw.length <= 28 ? raw : 'Crimson Fire Dragon',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'dragon', 'fire', 'winged'],
+          description: 'Articulated crimson dragon with scalloped bat wings, horned reptilian jaw, clawed legs, spiked tail, and flame breath.',
+          drawCode: `// Forged Detailed Fire Dragon (origin 0,0 = ground feet)
+// @actions: Idle, Walk, Jump, Run, Attack
+const isFly = action === 'fly' || action === 'jump' || action === 'run';
+const isWalk = action === 'walk';
+const fireOn = action === 'attack' || Boolean(state?.fire) || Boolean(state?.active);
+const flap = Math.sin(t * (isFly ? 12 : 4.2)) * (isFly ? 18 : 6) * scale;
+const hover = isFly ? (-36 + Math.sin(t * 3.8) * 7) * scale : 0;
+const stride = isWalk ? Math.sin(t * 5.5) * 6.5 * scale : 0;
+const stepBob = isWalk ? Math.abs(Math.sin(t * 5.5)) * 2 * scale : Math.sin(t * 2.2) * 1 * scale;
+const jawOpen = fireOn ? 0.42 + 0.12 * Math.sin(t * 16) : 0.06;
+ctx.save();
+// Ground shadow
+ctx.fillStyle = 'rgba(0,0,0,0.36)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, (isFly ? 20 : 28) * scale, 5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.translate(0, hover - stepBob);
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * scale;
+// Far Scalloped Bat Wing
+ctx.fillStyle = '#7f1d1d';
+ctx.beginPath();
+ctx.moveTo(-2 * scale, -26 * scale);
+ctx.lineTo(-18 * scale, -48 * scale - flap);
+ctx.lineTo(-34 * scale, -34 * scale - flap * 0.85);
+ctx.quadraticCurveTo(-24 * scale, -28 * scale - flap * 0.4, -18 * scale, -22 * scale);
+ctx.quadraticCurveTo(-10 * scale, -20 * scale, -4 * scale, -18 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Whipping Spiked Tail
+const tailWag = Math.sin(t * 5.5) * 6 * scale;
+ctx.strokeStyle = '#991b1b';
+ctx.lineWidth = 4.6 * scale;
+ctx.lineCap = 'round';
+ctx.beginPath();
+ctx.moveTo(-14 * scale, -16 * scale);
+ctx.quadraticCurveTo(-30 * scale, -10 * scale + tailWag, -42 * scale, -22 * scale - tailWag * 0.6);
+ctx.stroke();
+ctx.fillStyle = '#f5ce4e';
+for (const [tx, ty] of [[-24, -14], [-32, -16], [-42, -22]]) {
+  ctx.beginPath();
+  ctx.moveTo(tx * scale, (ty - 4) * scale + tailWag * 0.3);
+  ctx.lineTo((tx - 3) * scale, (ty - 9) * scale + tailWag * 0.3);
+  ctx.lineTo((tx + 3) * scale, (ty - 3) * scale + tailWag * 0.3);
+  ctx.closePath();
+  ctx.fill();
+}
+// 4 Clawed Dragon Legs (grounded when walking/idle, tucked when flying)
+if (!isFly) {
+  for (const [lx, ph] of [[-11, 1], [-5, -1], [7, -1], [12, 1]]) {
+    ctx.strokeStyle = ph > 0 ? '#b91c1c' : '#7f1d1d';
+    ctx.lineWidth = 4.4 * scale;
+    ctx.beginPath();
+    ctx.moveTo(lx * scale, -14 * scale);
+    ctx.lineTo(lx * scale + stride * ph * 0.5, -7 * scale);
+    ctx.lineTo(lx * scale + stride * ph, -1 * scale);
+    ctx.stroke();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect((lx + 1) * scale + stride * ph, -2.5 * scale, 3 * scale, 2.5 * scale);
+  }
+}
+// Armored Crimson Torso + Belly Scales
+const bodyGrad = ctx.createLinearGradient(0, -32 * scale, 0, -10 * scale);
+bodyGrad.addColorStop(0, '#dc2626');
+bodyGrad.addColorStop(1, '#7f1d1d');
+ctx.fillStyle = bodyGrad;
+ctx.beginPath();
+ctx.ellipse(0, -20 * scale, 18 * scale, 10 * scale, -0.1, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#fbbf24';
+ctx.beginPath();
+ctx.ellipse(1 * scale, -14 * scale, 12 * scale, 4 * scale, -0.08, 0, Math.PI);
+ctx.fill();
+// Serpentine Neck + Horned Reptilian Head + Hinged Jaw
+ctx.save();
+ctx.translate(14 * scale, -24 * scale);
+ctx.fillStyle = '#b91c1c';
+ctx.beginPath();
+ctx.moveTo(-4 * scale, 6 * scale);
+ctx.quadraticCurveTo(4 * scale, -4 * scale, 8 * scale, -14 * scale);
+ctx.lineTo(14 * scale, -11 * scale);
+ctx.quadraticCurveTo(9 * scale, 0, 2 * scale, 9 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Head & Horns
+ctx.save();
+ctx.translate(12 * scale, -14 * scale);
+// Curved Horns
+ctx.strokeStyle = '#fde047';
+ctx.lineWidth = 2.6 * scale;
+ctx.beginPath();
+ctx.moveTo(-2 * scale, -4 * scale);
+ctx.quadraticCurveTo(-10 * scale, -12 * scale, -14 * scale, -8 * scale);
+ctx.moveTo(2 * scale, -5 * scale);
+ctx.quadraticCurveTo(-4 * scale, -14 * scale, -8 * scale, -12 * scale);
+ctx.stroke();
+// Upper Snout
+ctx.fillStyle = '#dc2626';
+ctx.beginPath();
+ctx.moveTo(-5 * scale, 2 * scale);
+ctx.lineTo(-4 * scale, -6 * scale);
+ctx.lineTo(15 * scale, -4 * scale);
+ctx.lineTo(17 * scale, 1 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Hinged Lower Jaw
+ctx.save();
+ctx.rotate(jawOpen);
+ctx.fillStyle = '#991b1b';
+ctx.beginPath();
+ctx.moveTo(-3 * scale, 2 * scale);
+ctx.lineTo(15 * scale, 1.5 * scale);
+ctx.lineTo(12 * scale, 5.5 * scale);
+ctx.lineTo(-2 * scale, 5 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+ctx.restore();
+// Glowing Dragon Eye
+ctx.fillStyle = '#fef08a';
+ctx.beginPath();
+ctx.arc(4 * scale, -2.5 * scale, 2 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#0f172a';
+ctx.fillRect(3.7 * scale, -4 * scale, 0.9 * scale, 3 * scale);
+// Roaring Flame Breath Cone + Ember Sparks
+if (fireOn) {
+  const fPulse = 0.85 + 0.18 * Math.sin(t * 22);
+  const fGrad = ctx.createRadialGradient(18 * scale, 2 * scale, 2 * scale, 48 * scale, 2 * scale, 32 * scale * fPulse);
+  fGrad.addColorStop(0, 'rgba(254, 249, 195, 0.96)');
+  fGrad.addColorStop(0.45, 'rgba(249, 115, 22, 0.82)');
+  fGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+  ctx.fillStyle = fGrad;
+  ctx.beginPath();
+  ctx.moveTo(15 * scale, 0);
+  ctx.lineTo(62 * scale * fPulse, -13 * scale);
+  ctx.lineTo(62 * scale * fPulse, 16 * scale);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#fde047';
+  for (let i = 0; i < 6; i++) {
+    const sx = (22 + ((i * 9 + t * 48) % 38)) * scale;
+    const sy = Math.sin(t * 14 + i * 2) * 8 * scale;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 1.4 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+ctx.restore();
+ctx.restore();
+// Near Scalloped Bat Wing
+ctx.fillStyle = '#b91c1c';
+ctx.beginPath();
+ctx.moveTo(2 * scale, -22 * scale);
+ctx.lineTo(-10 * scale, -50 * scale + flap);
+ctx.lineTo(-28 * scale, -36 * scale + flap * 0.85);
+ctx.quadraticCurveTo(-18 * scale, -28 * scale + flap * 0.35, -12 * scale, -20 * scale);
+ctx.quadraticCurveTo(-4 * scale, -18 * scale, 2 * scale, -16 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+ctx.restore();`,
+        }
+      : isWinged
+      ? {
+          name: raw.length <= 28 ? raw : isDragon ? 'Sky Dragon' : 'Winged Falcon',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'winged', isDragon ? 'dragon' : 'bird'],
+          description: 'Articulated winged creature with flapping wings, tail, and glowing eye.',
+          drawCode: `// Forged Detailed Winged Creature (origin 0,0 = ground)
+// @actions: Idle, Walk, Jump, Run, Attack
+const isFly = action === 'fly' || action === 'jump' || action === 'run';
+const flap = Math.sin(t * (isFly ? 12 : 5)) * 13 * scale;
+const hover = isFly ? (-44 + Math.sin(t * 3.8) * 7) * scale : (-26 + Math.sin(t * 2.6) * 3) * scale;
+const fireOn = action === 'attack' || Boolean(state?.fire) || Boolean(state?.active);
+ctx.save();
+ctx.fillStyle = 'rgba(0,0,0,0.32)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 22 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.translate(0, hover);
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.5 * scale;
+// Far Wing
+ctx.fillStyle = '${isDragon ? '#7f1d1d' : '#334155'}';
+ctx.beginPath();
+ctx.moveTo(-2 * scale, -4 * scale);
+ctx.quadraticCurveTo(-18 * scale, -22 * scale - flap, -28 * scale, -8 * scale - flap * 0.7);
+ctx.lineTo(-6 * scale, 2 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Whipping Tail
+ctx.strokeStyle = '${isDragon ? '#991b1b' : '#475569'}';
+ctx.lineWidth = 3.2 * scale;
+ctx.beginPath();
+ctx.moveTo(-12 * scale, 2 * scale);
+ctx.quadraticCurveTo(-24 * scale, 6 * scale + Math.sin(t * 6) * 5 * scale, -32 * scale, -2 * scale + Math.cos(t * 6) * 4 * scale);
+ctx.stroke();
+// Body
+ctx.fillStyle = '${isDragon ? '#b91c1c' : '#475569'}';
+ctx.beginPath();
+ctx.ellipse(0, 0, 14 * scale, 7 * scale, -0.15, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+// Head & Beak/Horns
+ctx.fillStyle = '${isDragon ? '#991b1b' : '#64748b'}';
+ctx.beginPath();
+ctx.arc(13 * scale, -4 * scale, 6 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#f5ce4e';
+ctx.beginPath();
+ctx.moveTo(18 * scale, -5 * scale);
+ctx.lineTo(25 * scale, -3 * scale);
+ctx.lineTo(18 * scale, -1 * scale);
+ctx.closePath();
+ctx.fill();
+// Flame Breath Cone on Attack / Fire
+if (fireOn) {
+  const fPulse = 0.8 + 0.2 * Math.sin(t * 22);
+  const fGrad = ctx.createRadialGradient(24 * scale, -3 * scale, 2 * scale, 48 * scale, -3 * scale, 28 * scale * fPulse);
+  fGrad.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+  fGrad.addColorStop(0.5, 'rgba(249, 115, 22, 0.75)');
+  fGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+  ctx.fillStyle = fGrad;
+  ctx.beginPath();
+  ctx.moveTo(22 * scale, -4 * scale);
+  ctx.lineTo(54 * scale * fPulse, -13 * scale);
+  ctx.lineTo(54 * scale * fPulse, 7 * scale);
+  ctx.closePath();
+  ctx.fill();
+}
+// Near Wing
+ctx.fillStyle = '${isDragon ? '#dc2626' : '#64748b'}';
+ctx.beginPath();
+ctx.moveTo(2 * scale, -2 * scale);
+ctx.quadraticCurveTo(-12 * scale, -24 * scale + flap, -24 * scale, -10 * scale + flap * 0.8);
+ctx.lineTo(-4 * scale, 4 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Eye
+ctx.fillStyle = '#fef08a';
+ctx.beginPath();
+ctx.arc(15 * scale, -5 * scale, 1.5 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();`,
+        }
+      : isHumanoid
+      ? {
+          name: raw.length <= 28 ? raw : 'Armored Guardian',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Heroes & NPCs',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'humanoid', 'npc'],
+          description: 'Articulated humanoid character with layered armor/tunic, cape, helmet, and animated stride.',
+          drawCode: `// Forged Detailed Humanoid Character (origin 0,0 = ground feet)
+// @actions: Idle, Walk, Run, Attack
+const isMove = action === 'walk' || action === 'run';
+const spd = action === 'run' ? 11 : 6;
+const stride = isMove ? Math.sin(t * spd) * 8 * scale : 0;
+const bob = isMove ? Math.abs(Math.sin(t * spd)) * 2 * scale : Math.sin(t * 2.4) * 1 * scale;
+ctx.save();
+ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 14 * scale, 4 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+// Flowing Cape
+ctx.fillStyle = '#7f1d1d';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.4 * scale;
+ctx.beginPath();
+ctx.moveTo(-4 * scale, -44 * scale - bob);
+ctx.quadraticCurveTo((-16 - Math.sin(t * 4) * 3) * scale, -24 * scale, -14 * scale, -8 * scale);
+ctx.lineTo(-2 * scale, -12 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Legs
+for (const [lx, ph] of [[-4, 1], [4, -1]]) {
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4.2 * scale;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(lx * scale, -22 * scale - bob);
+  ctx.lineTo(lx * scale + stride * ph * 0.5, -11 * scale);
+  ctx.lineTo(lx * scale + stride * ph, 0);
+  ctx.stroke();
+}
+// Tunic / Chestplate
+ctx.fillStyle = '#475569';
+ctx.beginPath();
+ctx.roundRect(-8 * scale, -46 * scale - bob, 16 * scale, 25 * scale, 4 * scale);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#f5ce4e';
+ctx.fillRect(-8 * scale, -26 * scale - bob, 16 * scale, 3 * scale);
+// Head & Helm
+ctx.fillStyle = '#cbd5e1';
+ctx.beginPath();
+ctx.arc(0, -56 * scale - bob, 8.5 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#1e293b';
+ctx.beginPath();
+ctx.arc(0, -58 * scale - bob, 8.8 * scale, Math.PI, 0);
+ctx.fill();
+ctx.fillStyle = '#38bdf8';
+ctx.fillRect(2 * scale, -57 * scale - bob, 5 * scale, 2.2 * scale);
+ctx.restore();`,
+        }
+      : isQuadruped
+      ? {
+          name: raw.length <= 28 ? raw : isCow ? 'Spotted Dairy Cow' : 'Forest Creature',
+          assetRole: 'character',
+          category: 'Characters & NPCs',
+          subCategory: 'Creatures',
+          anchor: 'groundWorld',
+          gripType: 'companion',
+          tags: ['character', 'animal', isCow ? 'cow' : 'creature'],
+          description: 'Detailed articulated quadruped character with animated legs, tail, ears/horns, and expressive eyes.',
+          drawCode: `// Forged Detailed Quadruped Character (origin 0,0 = ground feet)
+// @actions: Idle, Walk, Run
+const isMove = action === 'walk' || action === 'run';
+const spd = action === 'run' ? 10 : 5.5;
+const stride = isMove ? Math.sin(t * spd) * 7 * scale : 0;
+const bob = isMove ? Math.abs(Math.sin(t * spd)) * 2 * scale : Math.sin(t * 2.2) * 0.8 * scale;
+ctx.save();
+// Ground shadow
+ctx.fillStyle = 'rgba(0,0,0,0.32)';
+ctx.beginPath();
+ctx.ellipse(0, 1 * scale, 22 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+// Tail
+ctx.strokeStyle = '${isCow ? '#1e293b' : '#475569'}';
+ctx.lineWidth = 2.2 * scale;
+ctx.lineCap = 'round';
+ctx.beginPath();
+ctx.moveTo(-17 * scale, -22 * scale - bob);
+ctx.quadraticCurveTo(-24 * scale, -18 * scale + Math.sin(t * 4) * 3 * scale, -23 * scale, -10 * scale);
+ctx.stroke();
+// 4 Articulated Legs
+for (const [lx, ph] of [[-12, 1], [-7, -1], [8, -1], [13, 1]]) {
+  ctx.strokeStyle = ph > 0 ? '${isCow ? '#e2e8f0' : '#64748b'}' : '${isCow ? '#94a3b8' : '#334155'}';
+  ctx.lineWidth = 3.6 * scale;
+  ctx.beginPath();
+  ctx.moveTo(lx * scale, -15 * scale - bob);
+  ctx.lineTo(lx * scale + stride * ph * 0.5, -7 * scale);
+  ctx.lineTo(lx * scale + stride * ph, 0);
+  ctx.stroke();
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect((lx - 1.8) * scale + stride * ph, -2.5 * scale, 3.6 * scale, 2.5 * scale);
+}
+// Torso
+ctx.fillStyle = '${isCow ? '#f8fafc' : '#64748b'}';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * scale;
+ctx.beginPath();
+ctx.roundRect(-18 * scale, -29 * scale - bob, 35 * scale, 16 * scale, 7 * scale);
+ctx.fill();
+ctx.stroke();
+${isCow ? `// Cow spots / markings
+ctx.fillStyle = '#1e293b';
+ctx.beginPath();
+ctx.ellipse(-6 * scale, -23 * scale - bob, 5.5 * scale, 4 * scale, 0.3, 0, Math.PI * 2);
+ctx.fill();
+ctx.beginPath();
+ctx.ellipse(6 * scale, -20 * scale - bob, 4 * scale, 3.2 * scale, -0.2, 0, Math.PI * 2);
+ctx.fill();` : ''}
+// Head, horns/ears, snout & eye
+ctx.save();
+ctx.translate(18 * scale, -27 * scale - bob);
+ctx.fillStyle = '${isCow ? '#f8fafc' : '#64748b'}';
+ctx.beginPath();
+ctx.roundRect(-5 * scale, -6 * scale, 13 * scale, 11 * scale, 4 * scale);
+ctx.fill();
+ctx.stroke();
+${isCow || /\b(goat|ram|buffalo|bison)\b/.test(p) ? `// Horns
+ctx.strokeStyle = '#fbbf24';
+ctx.lineWidth = 2.2 * scale;
+ctx.beginPath();
+ctx.moveTo(-2 * scale, -6 * scale);
+ctx.lineTo(-5 * scale, -11 * scale);
+ctx.moveTo(3 * scale, -6 * scale);
+ctx.lineTo(6 * scale, -11 * scale);
+ctx.stroke();` : `// Soft Mammal Ears
+ctx.fillStyle = '#475569';
+ctx.beginPath();
+ctx.ellipse(-2 * scale, -8 * scale, 3.2 * scale, 4.5 * scale, -0.25, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();`}
+// Muzzle
+ctx.fillStyle = '${isCow ? '#fda4af' : '#334155'}';
+ctx.beginPath();
+ctx.roundRect(4 * scale, -1 * scale, 6.5 * scale, 6 * scale, 2.5 * scale);
+ctx.fill();
+// Eye
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(2.5 * scale, -2.5 * scale, 1.5 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+ctx.restore();`,
+        }
+      : {
       name: raw.length <= 28 ? raw : isBot ? 'Hover Scout Drone' : 'Shadow Spirit Companion',
       assetRole: 'character',
       category: 'Companions & Mounts',
@@ -730,22 +3150,39 @@ ctx.beginPath();
 ctx.arc(0, 0, 11 * scale, 0, Math.PI * 2);
 ctx.fill();
 ctx.stroke();
+ctx.fillStyle = '#0f172a';
+ctx.beginPath();
+ctx.arc(2 * scale, -1 * scale, 5.5 * scale, 0, Math.PI * 2);
+ctx.fill();
 ctx.fillStyle = '#22d3ee';
 ctx.beginPath();
-ctx.arc(4 * scale, -1 * scale, 3.5 * scale, 0, Math.PI * 2);
+ctx.arc(4 * scale, -1 * scale, 3.2 * scale, 0, Math.PI * 2);
 ctx.fill();
+ctx.strokeStyle = '#94a3b8';
+ctx.beginPath();
+ctx.moveTo(-10 * scale, -9 * scale);
+ctx.lineTo(10 * scale, -9 * scale);
+ctx.stroke();
 ctx.restore();`
         : `// Forged Spirit Companion
 const bob = Math.sin(t * 3.2) * 4 * scale;
 ctx.save();
 ctx.translate(-34 * scale, -22 * scale + bob);
-ctx.fillStyle = 'rgba(167, 139, 250, 0.85)';
+ctx.fillStyle = 'rgba(139, 92, 246, 0.25)';
+ctx.beginPath();
+ctx.arc(0, 0, 15 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = 'rgba(167, 139, 250, 0.9)';
+ctx.strokeStyle = '#c4b5fd';
+ctx.lineWidth = 1.4 * scale;
 ctx.beginPath();
 ctx.arc(0, 0, 10 * scale, 0, Math.PI * 2);
 ctx.fill();
+ctx.stroke();
 ctx.fillStyle = '#fef08a';
 ctx.beginPath();
-ctx.arc(3 * scale, -2 * scale, 2 * scale, 0, Math.PI * 2);
+ctx.arc(3 * scale, -2 * scale, 2.2 * scale, 0, Math.PI * 2);
+ctx.arc(-2 * scale, -2 * scale, 1.8 * scale, 0, Math.PI * 2);
 ctx.fill();
 ctx.restore();`,
     };
@@ -762,31 +3199,74 @@ ctx.restore();`,
       tags: ['gun', 'weapon', isPistol ? 'pistol' : 'rifle', ...(isLaser ? ['laser', 'glow'] : ['steel'])],
       description: `Forged ${isPistol ? 'single-hand sidearm' : 'two-hand carbine'} aligned to primaryGrip with recoil pulse.`,
       drawCode: isPistol
-        ? `// Forged Tactical Pistol
+        ? `// Detailed Tactical Sidearm
+// @actions: Idle, Fire
 ctx.save();
-const kick = (recoilPulse || 0) * 4 * scale;
+const kick = (recoilPulse || 0) * 4.5 * scale;
 ctx.translate(-kick, 0);
-ctx.fillStyle = '#334155';
+ctx.rotate(-(recoilPulse || 0) * 0.12);
 ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
-ctx.fillRect(-3 * scale, -2 * scale, 6 * scale, 11 * scale);
-ctx.fillStyle = '#64748b';
-ctx.fillRect(-4 * scale, -7 * scale, 22 * scale, 5.5 * scale);
+ctx.lineWidth = 1.5 * scale;
+// Grip
+ctx.fillStyle = '#334155';
+ctx.beginPath();
+ctx.roundRect(-3 * scale, -1 * scale, 6.5 * scale, 12 * scale, 2 * scale);
+ctx.fill();
+ctx.stroke();
+// Receiver & Slide gradient
+const slideGrad = ctx.createLinearGradient(0, -8 * scale, 0, -1 * scale);
+slideGrad.addColorStop(0, '#94a3b8');
+slideGrad.addColorStop(1, '#334155');
+ctx.fillStyle = slideGrad;
+ctx.beginPath();
+ctx.roundRect(-5 * scale, -8 * scale, 24 * scale, 6.5 * scale, 2 * scale);
+ctx.fill();
+ctx.stroke();
+// Trigger guard & accent sight
 ctx.fillStyle = '${isLaser ? '#22d3ee' : '#f5ce4e'}';
-ctx.fillRect(14 * scale, -6 * scale, 4 * scale, 2 * scale);
+ctx.beginPath();
+ctx.roundRect(14 * scale, -7 * scale, 4.5 * scale, 2.2 * scale, 1 * scale);
+ctx.fill();
 ctx.restore();`
-        : `// Forged Tactical Carbine Rifle
+        : `// Detailed Tactical Carbine Rifle
+// @actions: Idle, Fire
 ctx.save();
-const kick = (recoilPulse || 0) * 5 * scale;
+const kick = (recoilPulse || 0) * 6 * scale;
 ctx.translate(-kick, 0);
-ctx.fillStyle = '#475569';
-ctx.fillRect(-14 * scale, -3.5 * scale, 12 * scale, 6 * scale);
-ctx.fillStyle = '#1e293b';
-ctx.fillRect(-3 * scale, -4.5 * scale, 22 * scale, 7 * scale);
+ctx.rotate(-(recoilPulse || 0) * 0.1);
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.5 * scale;
+// Stock
+ctx.fillStyle = '#78350f';
+ctx.beginPath();
+ctx.moveTo(-16 * scale, -3.5 * scale);
+ctx.lineTo(-3 * scale, -4 * scale);
+ctx.lineTo(-3 * scale, 3 * scale);
+ctx.lineTo(-16 * scale, 5 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+// Receiver body
+const recGrad = ctx.createLinearGradient(0, -5.5 * scale, 0, 3 * scale);
+recGrad.addColorStop(0, '#475569');
+recGrad.addColorStop(1, '#1e293b');
+ctx.fillStyle = recGrad;
+ctx.beginPath();
+ctx.roundRect(-4 * scale, -5 * scale, 23 * scale, 7.5 * scale, 2 * scale);
+ctx.fill();
+ctx.stroke();
+// Barrel & handguard
 ctx.fillStyle = '#94a3b8';
-ctx.fillRect(18 * scale, -3 * scale, 18 * scale, 3 * scale);
+ctx.beginPath();
+ctx.roundRect(18 * scale, -3.5 * scale, 19 * scale, 3.2 * scale, 1.2 * scale);
+ctx.fill();
+ctx.stroke();
+// Optic sight & glowing core
 ctx.fillStyle = '${isLaser ? '#22d3ee' : '#f5ce4e'}';
-ctx.fillRect(4 * scale, -7 * scale, 9 * scale, 2.5 * scale);
+ctx.beginPath();
+ctx.roundRect(3 * scale, -8 * scale, 10 * scale, 2.8 * scale, 1 * scale);
+ctx.fill();
+ctx.stroke();
 ctx.restore();`,
     };
   } else if (/(sword|blade|katana|saber|knife|dagger)/.test(p)) {
@@ -831,21 +3311,65 @@ ctx.restore();`,
       tags: ['hat', 'headwear', 'costume', isCrown ? 'crown' : 'helmet'],
       description: `Forged headwear fitted to headWorld.`,
       drawCode: isCrown
-        ? `// Forged Crown
-ctx.fillStyle = '#f5ce4e';
-ctx.strokeStyle = '#78350f';
+        ? `// Detailed Royal Jeweled Crown
+// @actions: Idle, Gleam
+ctx.save();
+const gleam = action === 'gleam' ? 0.6 + 0.4 * Math.sin(t * 5) : 0.3 + 0.2 * Math.sin(t * 2.5);
+// Velvet inner cap
+ctx.fillStyle = '#881337';
+ctx.strokeStyle = '#0f172a';
 ctx.lineWidth = 1.4 * scale;
 ctx.beginPath();
-ctx.moveTo(-10 * scale, -6 * scale);
-ctx.lineTo(-10 * scale, -15 * scale);
-ctx.lineTo(-4 * scale, -10 * scale);
-ctx.lineTo(0, -17 * scale);
-ctx.lineTo(4 * scale, -10 * scale);
-ctx.lineTo(10 * scale, -15 * scale);
-ctx.lineTo(10 * scale, -6 * scale);
+ctx.ellipse(0, -14 * scale, 11 * scale, 7 * scale, 0, Math.PI, 0);
+ctx.fill();
+ctx.stroke();
+// Gold crown silhouette with gradient
+const goldGrad = ctx.createLinearGradient(0, -24 * scale, 0, -4 * scale);
+goldGrad.addColorStop(0, '#fef08a');
+goldGrad.addColorStop(0.5, '#f5ce4e');
+goldGrad.addColorStop(1, '#b45309');
+ctx.fillStyle = goldGrad;
+ctx.beginPath();
+ctx.moveTo(-13 * scale, -4 * scale);
+ctx.lineTo(-14 * scale, -19 * scale);
+ctx.lineTo(-7 * scale, -12 * scale);
+ctx.lineTo(0, -23 * scale);
+ctx.lineTo(7 * scale, -12 * scale);
+ctx.lineTo(14 * scale, -19 * scale);
+ctx.lineTo(13 * scale, -4 * scale);
 ctx.closePath();
 ctx.fill();
-ctx.stroke();`
+ctx.stroke();
+// Crown base band
+ctx.fillStyle = '#d97706';
+ctx.beginPath();
+ctx.roundRect(-13.5 * scale, -7 * scale, 27 * scale, 4.5 * scale, 1.5 * scale);
+ctx.fill();
+ctx.stroke();
+// Tip pearls
+for (const [px, py] of [[-14, -19], [0, -23], [14, -19]]) {
+  ctx.fillStyle = '#fef9c3';
+  ctx.beginPath();
+  ctx.arc(px * scale, py * scale, 2 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+// Embedded Ruby & Sapphires
+ctx.fillStyle = '#e11d48';
+ctx.beginPath();
+ctx.arc(0, -5 * scale, 2.2 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#38bdf8';
+ctx.beginPath();
+ctx.arc(-7.5 * scale, -5 * scale, 1.6 * scale, 0, Math.PI * 2);
+ctx.arc(7.5 * scale, -5 * scale, 1.6 * scale, 0, Math.PI * 2);
+ctx.fill();
+// Gleam sparkle
+ctx.fillStyle = \`rgba(255,255,255,\${gleam.toFixed(2)})\`;
+ctx.beginPath();
+ctx.arc(0, -23 * scale, 3 * scale * gleam, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();`
         : `// Forged Visor Helmet
 ctx.fillStyle = '#334155';
 ctx.beginPath();
@@ -920,8 +3444,11 @@ ctx.fill();`,
       tags: ['bike', 'vehicle', isMoto ? 'motorcycle' : 'bicycle'],
       description: `Procedural ${isMoto ? 'motorcycle' : 'bicycle'} with rotating spoked wheels anchored at groundWorld.`,
       drawCode: `// Forged Detailed ${isMoto ? 'Motorcycle' : 'Bicycle'} (origin 0,0 = groundWorld)
+// @actions: Idle, Ride, Run
 ctx.save();
-const spin = t * ${isMoto ? '7.5' : '5.2'};
+const isRun = action === 'run' || action === 'trot';
+const isRide = action === 'ride' || action === 'walk';
+const spin = isRun ? t * 14.0 : isRide ? t * 6.5 : 0;
 const wheelR = ${isMoto ? '12.5' : '11.5'} * scale;
 const rearX = -22 * scale;
 const frontX = 22 * scale;
@@ -1080,6 +3607,188 @@ ctx.lineTo(14 * scale, -16 * scale);
 ctx.lineTo(9 * scale, -22 * scale);
 ctx.closePath();
 ctx.fill();`,
+    };
+  } else if (/(axe|hammer|mace|spear|halberd|bow|crossbow|scythe)/.test(p)) {
+    const isBow = /(bow|crossbow)/.test(p);
+    blueprint = {
+      name: raw.length <= 28 ? raw : isBow ? 'Hunter Longbow' : 'Battle Axe',
+      assetRole: 'equipment',
+      category: 'Weapons & Tools',
+      subCategory: isBow ? 'Ranged' : 'Melee Heavy',
+      anchor: 'primaryGrip',
+      gripType: 'single_hand',
+      tags: ['weapon', isBow ? 'bow' : 'axe', 'melee'],
+      description: `Forged ${isBow ? 'curved longbow' : 'heavy battle weapon'} aligned to primaryGrip.`,
+      drawCode: isBow
+        ? `// Forged Hunter Longbow
+ctx.save();
+ctx.strokeStyle = '#78350f';
+ctx.lineWidth = 3 * scale;
+ctx.beginPath();
+ctx.arc(-4 * scale, 0, 22 * scale, -1.1, 1.1);
+ctx.stroke();
+ctx.strokeStyle = '#e2e8f0';
+ctx.lineWidth = 1.2 * scale;
+ctx.beginPath();
+ctx.moveTo(6 * scale, -19 * scale);
+ctx.lineTo(6 * scale, 19 * scale);
+ctx.stroke();
+ctx.restore();`
+        : `// Forged Heavy Battle Axe
+// @actions: Idle, Slash
+ctx.save();
+ctx.strokeStyle = '#78350f';
+ctx.lineWidth = 3.2 * scale;
+ctx.beginPath();
+ctx.moveTo(-4 * scale, 14 * scale);
+ctx.lineTo(2 * scale, -24 * scale);
+ctx.stroke();
+ctx.fillStyle = '#94a3b8';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.5 * scale;
+ctx.beginPath();
+ctx.moveTo(1 * scale, -22 * scale);
+ctx.quadraticCurveTo(16 * scale, -26 * scale, 14 * scale, -10 * scale);
+ctx.lineTo(1 * scale, -14 * scale);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+ctx.restore();`,
+    };
+  } else if (/(car|truck|van|bus|boat|ship|spaceship|rocket|tank|train|wagon|cart)/.test(p)) {
+    const isSpace = /(spaceship|rocket)/.test(p);
+    blueprint = {
+      name: raw.length <= 28 ? raw : isSpace ? 'Starfighter Craft' : 'Armored Rover',
+      assetRole: 'equipment',
+      category: 'Companions & Mounts',
+      subCategory: 'Vehicles',
+      anchor: 'groundWorld',
+      gripType: 'ground_prop',
+      tags: ['vehicle', isSpace ? 'spaceship' : 'car'],
+      description: 'Detailed multi-part procedural vehicle anchored at groundWorld.',
+      drawCode: `// Forged Procedural Vehicle (origin 0,0 = groundWorld)
+// @actions: Idle, Ride, Run
+const bob = action === 'run' || action === 'ride' ? Math.sin(t * 10) * 1.5 * scale : 0;
+ctx.save();
+ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 34 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '${isSpace ? '#38bdf8' : '#ef4444'}';
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * scale;
+ctx.beginPath();
+ctx.roundRect(-28 * scale, -24 * scale + bob, 56 * scale, 15 * scale, 5 * scale);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#bae6fd';
+ctx.beginPath();
+ctx.roundRect(-12 * scale, -33 * scale + bob, 26 * scale, 11 * scale, 4 * scale);
+ctx.fill();
+ctx.stroke();
+for (const wx of [-17 * scale, 17 * scale]) {
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(wx, -7 * scale, 7.5 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.arc(wx, -7 * scale, 3 * scale, 0, Math.PI * 2);
+  ctx.fill();
+}
+ctx.restore();`,
+    };
+  } else if (/(tree|pine|oak|house|cabin|castle|tower|bridge|door|gate|portal|chest|campfire|rock|pillar|statue|fountain|lamp)/.test(p)) {
+    const isTree = /(tree|pine|oak)/.test(p);
+    blueprint = {
+      name: raw.length <= 28 ? raw : isTree ? 'Ancient Pine' : 'Stone Structure',
+      assetRole: 'equipment',
+      category: 'Backgrounds & Worlds',
+      subCategory: 'Structures',
+      anchor: 'groundWorld',
+      gripType: 'ground_prop',
+      tags: ['structure', 'prop', isTree ? 'tree' : 'stone'],
+      description: 'Detailed world structure anchored at groundWorld.',
+      drawCode: isTree
+        ? `// Forged 2.5D Ancient Pine Tree
+ctx.save();
+ctx.fillStyle = 'rgba(0,0,0,0.3)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 18 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+const trunkGrad = ctx.createLinearGradient(-6 * scale, -26 * scale, 6 * scale, 0);
+trunkGrad.addColorStop(0, '#92400e');
+trunkGrad.addColorStop(0.55, '#78350f');
+trunkGrad.addColorStop(1, '#451a03');
+ctx.fillStyle = trunkGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.5 * scale;
+ctx.beginPath();
+ctx.moveTo(-6 * scale, 0);
+ctx.lineTo(-4 * scale, -28 * scale);
+ctx.lineTo(4 * scale, -28 * scale);
+ctx.lineTo(6 * scale, 0);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+
+const sway = Math.sin(t * 1.4) * 2 * scale;
+for (const [yTop, wHalf, yBase, cDark, cLight] of [
+  [-58, 24, -22, '#14532d', '#22c55e'],
+  [-74, 18, -40, '#166534', '#4ade80'],
+  [-88, 12, -56, '#15803d', '#86efac'],
+]) {
+  const tierGrad = ctx.createLinearGradient(-wHalf * scale, yTop * scale, wHalf * scale, yBase * scale);
+  tierGrad.addColorStop(0, cLight);
+  tierGrad.addColorStop(0.55, cDark);
+  tierGrad.addColorStop(1, '#052e16');
+  ctx.fillStyle = tierGrad;
+  ctx.beginPath();
+  ctx.moveTo(sway, yTop * scale);
+  ctx.lineTo(wHalf * scale + sway * 0.3, yBase * scale);
+  ctx.lineTo(0, (yBase + 3) * scale);
+  ctx.lineTo(-wHalf * scale + sway * 0.3, yBase * scale);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+}
+ctx.restore();`
+        : `// Forged 2.5D Stone Portal / Structure
+ctx.save();
+ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.beginPath();
+ctx.ellipse(0, 1.5 * scale, 24 * scale, 5.5 * scale, 0, 0, Math.PI * 2);
+ctx.fill();
+const stoneGrad = ctx.createLinearGradient(-22 * scale, -56 * scale, 22 * scale, 0);
+stoneGrad.addColorStop(0, '#64748b');
+stoneGrad.addColorStop(0.5, '#334155');
+stoneGrad.addColorStop(1, '#1e293b');
+ctx.fillStyle = stoneGrad;
+ctx.strokeStyle = '#0f172a';
+ctx.lineWidth = 1.6 * scale;
+ctx.beginPath();
+ctx.roundRect(-22 * scale, -56 * scale, 44 * scale, 56 * scale, [20 * scale, 20 * scale, 0, 0]);
+ctx.fill();
+ctx.stroke();
+// Carved portal recess & glowing core
+const portalGlow = ctx.createRadialGradient(0, -24 * scale, 2 * scale, 0, -24 * scale, 18 * scale);
+portalGlow.addColorStop(0, '#bae6fd');
+portalGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.55)');
+portalGlow.addColorStop(1, '#0f172a');
+ctx.fillStyle = portalGlow;
+ctx.beginPath();
+ctx.roundRect(-12 * scale, -44 * scale, 24 * scale, 44 * scale, [12 * scale, 12 * scale, 0, 0]);
+ctx.fill();
+ctx.stroke();
+// Keystone & plinths
+ctx.fillStyle = '#f5ce4e';
+ctx.beginPath();
+ctx.arc(0, -50 * scale, 2.8 * scale, 0, Math.PI * 2);
+ctx.fill();
+ctx.fillStyle = '#475569';
+ctx.fillRect(-25 * scale, -5 * scale, 50 * scale, 5 * scale);
+ctx.strokeRect(-25 * scale, -5 * scale, 50 * scale, 5 * scale);
+ctx.restore();`,
     };
   } else {
     // Do NOT fake an unrelated crystal wand — return an honest error when Ollama is offline/timed out

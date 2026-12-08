@@ -2,9 +2,16 @@ import type { AnchorPointName, GripType, StudioAsset } from '../assets/assetRegi
 import type { MoodId } from '../state/moods.js';
 import type {
   ActionBeat,
+  MetaphorThemeId,
+  MusicStyleId,
   ProceduralSceneState,
+  SceneShot,
+  ShotCameraAngle,
+  SpeechBubbleCue,
+  StoryLayoutId,
   StoryTemplateId,
   TimedCaptionCue,
+  TimelapseCounterConfig,
 } from '../state/sceneState.js';
 
 export interface DirectorResult {
@@ -12,6 +19,12 @@ export interface DirectorResult {
   patch: Partial<ProceduralSceneState> & {
     addAssetIds?: string[];
     removeAssetIds?: string[];
+    sceneShotEdit?: {
+      scene?: number;
+      camera?: ShotCameraAngle | string;
+      action?: string;
+      captionText?: string;
+    };
   };
   reply: string;
   source: 'ollama' | 'fallback';
@@ -20,6 +33,16 @@ export interface DirectorResult {
 }
 
 export type SceneThemeId = 'forest' | 'arena' | 'cyber' | 'cosmic';
+
+export interface StoryIdeaItem {
+  title: string;
+  synopsis: string;
+  prompt: string;
+  sceneTheme: SceneThemeId;
+  template: StoryTemplateId;
+  fps: 24 | 30 | 60;
+  duration: number;
+}
 
 export interface StoryProposal {
   title: string;
@@ -34,6 +57,16 @@ export interface StoryProposal {
   suggestedAssetIds: string[];
   reply: string;
   source: 'ollama' | 'fallback';
+  model?: string;
+  error?: string;
+  storyIdeas?: StoryIdeaItem[];
+  storyLayout?: StoryLayoutId;
+  chiaroscuroMode?: boolean;
+  leftLabel?: string;
+  rightLabel?: string;
+  metaphorTheme?: MetaphorThemeId;
+  musicStyle?: MusicStyleId;
+  timelapseCounter?: TimelapseCounterConfig;
 }
 
 export interface StoryScriptPlan {
@@ -45,10 +78,22 @@ export interface StoryScriptPlan {
   orientation: '9:16' | '16:9';
   duration: number;
   assetIds: string[];
+  neededAssets?: Array<{ name: string; assetRole: ForgeAssetRole; visualPrompt: string }>;
   narrationScript: string;
   captions: TimedCaptionCue[];
+  scenes: SceneShot[];
   beats: ActionBeat[];
   source: 'ollama' | 'fallback';
+  model?: string;
+  error?: string;
+  storyLayout?: StoryLayoutId;
+  chiaroscuroMode?: boolean;
+  leftLabel?: string;
+  rightLabel?: string;
+  metaphorTheme?: MetaphorThemeId;
+  musicStyle?: MusicStyleId;
+  speechBubbles?: SpeechBubbleCue[];
+  timelapseCounter?: TimelapseCounterConfig;
 }
 
 export type ForgeAssetRole = 'equipment' | 'character' | 'background' | 'overlay';
@@ -64,8 +109,12 @@ export interface EquipmentBlueprint {
   description: string;
   drawCode: string;
   reasoning: string;
+  supportedActions?: string[];
+  detectedBlueprint?: Record<string, unknown>;
   compileError?: string;
   source: 'ollama' | 'fallback';
+  model?: string;
+  error?: string;
 }
 
 export function parsePromptLocally(
@@ -73,6 +122,10 @@ export function parsePromptLocally(
   currentState: ProceduralSceneState,
   assetCatalog?: StudioAsset[] | null
 ): DirectorResult;
+
+export function isStoryIdeasRequest(prompt: string): boolean;
+
+export function buildStoryIdeasLocally(prompt?: string): StoryIdeaItem[];
 
 export function buildStoryProposalLocally(
   prompt: string,
@@ -88,6 +141,9 @@ export function pickBestVoiceForStory(input?: {
   title?: string;
   narrationScript?: string;
 }): string;
+
+export function parseRequestedNewActions(promptText: string): string[];
+export function injectActionsIntoDrawCode(rawCode: string, requestedActions: string[]): string;
 
 export function buildEquipmentBlueprintLocally(
   prompt: string,

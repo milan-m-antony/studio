@@ -1,25 +1,25 @@
 # Studio
 
-A procedural 2D HTML5 Canvas animation studio with a 3-mode AI Director (**Story Studio**, **Edit**, and **Forge**), interactive **Stick-Man Action Sandbox**, **Folder/Subcategory Asset Library**, browser **WebCodecs `.MP4`** export, and **Edge-TTS / Web Speech** narration.
+A procedural 2.5D HTML5 Canvas animation studio with a 3-mode **Hybrid AI Director** (**Story Studio**, **Edit**, and **Forge** powered by Gemini + local Ollama with automatic cross-engine failover), interactive **Action & 2.5D/3D Sandbox**, **16-Category Folder Asset Library** (auto-split into `10`-asset sets with **Starred RAG** reference pinning), **CC0 Music & Foley Auto-Mixer**, browser **WebCodecs `.MP4`** export, and **Edge-TTS / Web Speech** narration.
 
 ---
 
 ## Features
 
-- **Procedural 2D Canvas Engine (`frontend/src/procedural/engine/`)**
-  - Layered parallax forest/mood environments (`forest_calm`, `horror`, `fantasy`) with volumetric moonbeams, wind-gust swaying pines/grass, foreground silhouettes, and radial-halo particles.
-  - Multi-template choreography (`rescue`, `chase`, `standoff`, `discovery`) scaling cleanly across `12s`, `30s`, `60s`, and `120s` timelines.
-  - Articulated stick-figure characters with far/near limb depth dimming, directional ground shadows, overlapping phase-lagged motion, idle breathing, blinking, and customizable hero/companion colors, scale, and poses.
-  - Procedural ambient music & foley SFX (`sfx.js`, `audioMixer.js`).
+- **Procedural 2.5D Canvas Engine (`frontend/src/procedural/engine/`)**
+  - Layered parallax environments (`forest_calm`, `horror`, `fantasy`, `workshop`, `market`, `arena`, `cyber`, `cosmic`, `mountain`) with volumetric moonbeams, central VFX (`fx.js`), and radial-halo particles.
+  - Multi-template choreography (`rescue`, `chase`, `standoff`, `discovery`) + custom character spotlighting across `12s`–`300s` timelines (with automatic short-script expansion for `30s+` videos).
+  - Automated CC0 music & acoustic foley mixer (`audioMixer.js`, `sfx.js`) with optional custom `.mp3`/`.wav` CC0 track auto-matching in **Settings → Engine**.
 
-- **3-Mode AI Studio (`frontend/src/components/AiSceneDirectorSidebar.tsx`)**
-  - **Story Studio**: Pitch a story concept (with target duration `12s / 30s / 60s / 120s`), review & edit timed narration cues, toggle voiceover/music/captions/title text, and generate the complete animated scene.
-  - **Edit**: Modify mood, orientation (`9:16` / `16:9`), camera zoom, playback speed, duration, assets, and hero/companion appearance via natural language or local Ollama models.
-  - **Forge**: Generate and iteratively modify custom `<canvas>` assets across **Gear (`equipment`)**, **Character**, **Backdrop (`background`)**, and **FX (`overlay`)** roles with syntax + mock-canvas runtime verification and a self-healing retry loop.
+- **3-Mode Hybrid AI Studio (`frontend/src/components/AiSceneDirectorSidebar.tsx`)**
+  - **Hybrid Routing & Live Telemetry**: Persisted `Auto Hybrid` / `Gemini Priority` / `Ollama Priority` modes with automatic failover, a live header status pill (`Gemini` / `Ollama` with hover breakdown), and an **Engine Monitor & Run History** panel in Settings.
+  - **Story Studio**: Pitch a story concept (`12s`–`300s`), auto-expand short scripts to match target duration, toggle voiceover/music/captions/title/bubbles, and generate & render the full scene.
+  - **Edit**: Modify mood, orientation (`9:16` / `16:9`), duration/story length, regenerate 2.5D backgrounds, camera zoom/speed, and assets with immediate live Stage re-rendering.
+  - **Forge**: Generate and iteratively refine custom `<canvas>` assets across **Equipment**, **Character**, **Background**, and **Overlay / FX** guided by **Starred Library RAG** references.
 
-- **Asset Library & Stick-Man Action Sandbox**
-  - Interactive folder & category browser with scroll-wheel stage selection (`SceneAssetsFolderPanel.tsx`, `AssetLibraryView.tsx`).
-  - Live pose dummy tester (`Idle`, `Walk`, `Trot`, `Aim`, `Fire / Recoil`) with direct `<canvas>` code editor, anchor alignment sliders, and custom folder/asset persistence (`AssetSandboxView.tsx`).
+- **16-Category Asset Library & Action Sandbox (`AssetLibraryView.tsx`, `AssetSandboxView.tsx`)**
+  - `16` separated categories (`Characters`, `NPCs`, `Animals`, `Companions`, `Mounts`, `Vehicles`, `Weapons`, `Tools`, `Costumes`, `Packs & Gear`, `Lighting`, `Props`, `Backgrounds`, `Worlds`, `Effects`, `Overlays`) auto-partitioned into `10`-asset sets (`#1`, `#2`, ...), with Starred RAG reference pinning.
+  - Sandbox **Detect from Code** (AI + heuristic metadata extraction), **Copy AI Format** templates, **Approve & Save / Discard** draft workflow, and in-place editing of both custom and built-in assets.
 
 - **Client-Side `.MP4` Export & Voice Narration**
   - Slide-to-commit **WebCodecs** H.264 `.MP4` export (`mp4Exporter.js`, `SlideCommitExport.tsx`) with burned-in captions, title overlay, and mixed audio track.

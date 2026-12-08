@@ -1,5 +1,9 @@
 import type { StudioAsset } from '../assets/assetRegistry.js';
-import type { ProceduralSceneState } from '../state/sceneState.js';
+import type {
+  CharacterEmotionState,
+  ProceduralSceneState,
+  SceneLightSource,
+} from '../state/sceneState.js';
 import type { ProceduralSfxEngine } from './sfx.js';
 
 export interface StageMetrics {
@@ -15,6 +19,8 @@ export function getStageMetrics(
   canvasWidth?: number | null,
   canvasHeight?: number | null
 ): StageMetrics;
+
+export function preloadHybridSceneAssets(state: ProceduralSceneState): Promise<void>;
 
 export function renderAt(
   ctx: CanvasRenderingContext2D,
@@ -35,7 +41,7 @@ export function renderSandboxDummy(
   opts?: {
     mood?: string;
     bgMode?: 'studio' | 'checker' | 'mood';
-    action?: 'idle' | 'walk' | 'trot' | 'aim' | 'fire';
+    action?: string;
     recoilPulse?: number;
     skinId?: string;
     showAnchors?: boolean;
@@ -45,5 +51,12 @@ export function renderSandboxDummy(
     hasScarf?: boolean;
     hasBackpack?: boolean;
     previewAsset?: StudioAsset | null;
+    emotion?: CharacterEmotionState | null;
+    silhouetteMode?: boolean;
+    accentColor?: string;
+    lightSource?: SceneLightSource | null;
+    rimLightEnabled?: boolean;
+    rimLightColor?: string;
+    yawDeg?: number;
   }
 ): { runtimeError: string };

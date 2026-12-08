@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, Film, FolderX, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { type ExportedVideoRecord } from '../utils/exportedGallery';
 import { HoldButton } from './HoldButton';
@@ -33,24 +33,31 @@ export function VideoGalleryView({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [renderingId, setRenderingId] = useState<string | null>(null);
   const [downloadOri, setDownloadOri] = useState<Record<string, '9:16' | '16:9'>>({});
-
-  const videoUrls = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const v of videos) {
-      const typedBlob =
-        v.blob.type === 'video/mp4' ? v.blob : new Blob([v.blob], { type: 'video/mp4' });
-      map.set(v.id, URL.createObjectURL(typedBlob));
-    }
-    return map;
-  }, [videos]);
+  const [videoUrls, setVideoUrls] = useState<Map<string, string>>(() => new Map());
 
   useEffect(() => {
+    const nextMap = new Map<string, string>();
+    for (const v of videos) {
+      const sourceBlob =
+        v.bytes && v.bytes.byteLength > 0
+          ? new Blob([v.bytes], { type: 'video/mp4' })
+          : v.blob instanceof Blob && v.blob.size > 0
+          ? v.blob.type === 'video/mp4'
+            ? v.blob
+            : new Blob([v.blob], { type: 'video/mp4' })
+          : null;
+      if (sourceBlob) {
+        nextMap.set(v.id, URL.createObjectURL(sourceBlob));
+      }
+    }
+    setVideoUrls(nextMap);
+
     return () => {
-      for (const url of videoUrls.values()) {
+      for (const url of nextMap.values()) {
         URL.revokeObjectURL(url);
       }
     };
-  }, [videoUrls]);
+  }, [videos]);
 
   const totalBytes = videos.reduce((acc, v) => acc + (v.sizeBytes || 0), 0);
 
@@ -126,14 +133,20 @@ export function VideoGalleryView({
                 className="flex flex-col rounded-3xl border border-zinc-200/80 dark:border-white/10 bg-white/85 dark:bg-[#161923]/90 overflow-hidden shadow-sm"
               >
                 <div className="relative bg-black aspect-video flex items-center justify-center overflow-hidden">
-                  <video
-                    key={v.id}
-                    src={url}
-                    controls
-                    playsInline
-                    preload="auto"
-                    className="h-full w-full object-contain"
-                  />
+                  {url ? (
+                    <video
+                      key={url}
+                      src={url}
+                      controls
+                      playsInline
+                      preload="auto"
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <div className="text-[11px] font-mono text-zinc-400">
+                      Loading video stream...
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
@@ -147,7 +160,7 @@ export function VideoGalleryView({
                       </span>
                     </div>
                     <div className="text-[10.5px] font-mono text-zinc-500">
-                      {v.mood} &bull; {v.duration.toFixed(1)}s &bull; {formatBytes(v.sizeBytes)}
+                      {v.mood} &bull; {v.duration.toFixed(1)}s &bull; {v.fps || v.sceneState?.fps || 30} FPS &bull; {formatBytes(v.sizeBytes)}
                     </div>
                     <div className="text-[10px] text-zinc-400">
                       {new Date(v.createdAt).toLocaleString()}
@@ -181,14 +194,14 @@ export function VideoGalleryView({
                   </div>
 
                   <div className="flex items-center gap-1.5 pt-1">
-                    <WarmTooltip content="Load this video's scene into Stage Edit mode to modify and re-export" side="top">
+                    <WarmTooltip content="Load this video's exact assets, timeline, and settings onto Stage" side="top">
                       <button
                         type="button"
                         onClick={() => onEditVideo(v)}
                         className="inline-flex items-center justify-center gap-1 rounded-full border border-zinc-200 dark:border-white/15 bg-[#F8FAFC] dark:bg-[#0D0F16] px-3 py-1.5 text-[11px] font-bold text-zinc-800 dark:text-zinc-100 hover:border-[#F5CE4E]"
                       >
                         <SlidersHorizontal className="h-3 w-3 text-[#F5CE4E]" />
-                        <span>Edit</span>
+                        <span>Load Scene</span>
                       </button>
                     </WarmTooltip>
                     {(downloadOri[v.id] ?? v.orientation) !== v.orientation && onRenderOrientation ? (

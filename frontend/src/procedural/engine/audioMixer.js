@@ -1,107 +1,628 @@
 /**
- * Browser-native royalty-free Procedural Music + Story SFX + Voiceover Audio Mixer.
- * Uses OfflineAudioContext so generated background music and timed chimes mix cleanly
- * with optional Edge-TTS voiceover for both live Stage playback and .MP4 muxing.
+ * 100% Copyright-Free (CC0) Procedural Cinema Music + Animation-Matched Foley SFX + Edge-TTS Mixer.
+ * Automatically picks instrumentation & foley sound effects from the active animation poses,
+ * spatial metaphor layout (`split_lr`, `split_tb`, `incline_climb`, `cutaway_roots`, `interior_comic`),
+ * speech bubbles, and mood, then renders deterministically via OfflineAudioContext for Stage & .MP4 export.
  */
 
-const MOOD_CHORDS = {
-  forest_calm: [220, 277.18, 329.63, 440], // A major / warm forest pad
-  horror: [146.83, 155.56, 207.65, 293.66], // D minor / tritone tension
-  fantasy: [261.63, 329.63, 392.0, 493.88], // Cmaj7 mystic shimmer
-};
+const CUSTOM_AUDIO_BANK_KEY = 'studio_cc0_audio_bank_v1';
+
+export function getCustomAudioBank() {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_AUDIO_BANK_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveCustomAudioTrack({ name, kind = 'music', tags = [], dataUrl }) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName || !String(dataUrl || '').startsWith('data:audio/')) {
+    throw new Error('Valid audio name and dataUrl required.');
+  }
+  const autoTags = cleanName
+    .toLowerCase()
+    .replace(/\.[^.]+$/, '')
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+  const mergedTags = Array.from(
+    new Set([
+      ...(Array.isArray(tags) ? tags.map((t) => String(t).trim().toLowerCase()).filter(Boolean) : []),
+      ...autoTags,
+    ])
+  );
+  const track = {
+    id: `cc0_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    kind: kind === 'sfx' ? 'sfx' : 'music',
+    tags: mergedTags,
+    dataUrl: String(dataUrl),
+    createdAt: Date.now(),
+  };
+  const next = [track, ...getCustomAudioBank()].slice(0, 24);
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(CUSTOM_AUDIO_BANK_KEY, JSON.stringify(next));
+  }
+  return track;
+}
+
+export function deleteCustomAudioTrack(trackId) {
+  const next = getCustomAudioBank().filter((t) => t.id !== trackId);
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(CUSTOM_AUDIO_BANK_KEY, JSON.stringify(next));
+  }
+  return next;
+}
+
+export function selectBestCustomAudioTrack(kind, contextText = '') {
+  const bank = getCustomAudioBank().filter((t) => t.kind === kind && t.dataUrl);
+  if (bank.length === 0) return null;
+  const ctxLower = String(contextText || '').toLowerCase();
+  let best = null;
+  let bestScore = 0;
+  for (const track of bank) {
+    let score = 0;
+    for (const tag of track.tags || []) {
+      if (tag && ctxLower.includes(tag)) score += 4;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = track;
+    }
+  }
+  return bestScore > 0 ? best : kind === 'music' ? bank[0] : null;
+}
+
+async function decodeDataUrlAudio(offline, dataUrl) {
+  if (!dataUrl || typeof atob === 'undefined') return null;
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx < 0) return null;
+    const b64 = dataUrl.slice(commaIdx + 1);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return await offline.decodeAudioData(bytes.buffer.slice(0));
+  } catch {
+    return null;
+  }
+}
+
+export const OPEN_CC0_AUDIO_PROFILES = Object.freeze({
+  minimal_piano: {
+    id: 'minimal_piano',
+    label: 'Minimalist Felt Piano (CC0)',
+    license: 'CC0 / Procedural Original',
+    tempoSec: 2.4,
+    chords: [
+      [220.0, 261.63, 329.63, 392.0], // Am7
+      [174.61, 220.0, 261.63, 349.23], // Fmaj7
+      [196.0, 246.94, 293.66, 392.0], // G6
+      [164.81, 196.0, 246.94, 329.63], // Em7
+    ],
+  },
+  dark_pulse: {
+    id: 'dark_pulse',
+    label: 'Dark Discipline Pulse (CC0)',
+    license: 'CC0 / Procedural Original',
+    tempoSec: 2.0,
+    chords: [
+      [146.83, 174.61, 220.0, 293.66], // Dm
+      [116.54, 146.83, 174.61, 233.08], // Bb
+      [130.81, 164.81, 196.0, 261.63], // C
+      [110.0, 146.83, 164.81, 220.0], // Asus4
+    ],
+  },
+  epic_drive: {
+    id: 'epic_drive',
+    label: 'Cinematic Rise Drive (CC0)',
+    license: 'CC0 / Procedural Original',
+    tempoSec: 1.8,
+    chords: [
+      [196.0, 246.94, 293.66, 392.0], // G
+      [146.83, 185.0, 220.0, 293.66], // D
+      [164.81, 196.0, 246.94, 329.63], // Em
+      [130.81, 164.81, 196.0, 261.63], // C
+    ],
+  },
+  lofi_warm: {
+    id: 'lofi_warm',
+    label: 'Warm Focus Rhodes (CC0)',
+    license: 'CC0 / Procedural Original',
+    tempoSec: 2.6,
+    chords: [
+      [261.63, 329.63, 392.0, 493.88], // Cmaj7
+      [220.0, 261.63, 329.63, 392.0], // Am7
+      [174.61, 220.0, 261.63, 329.63], // Fmaj7
+      [196.0, 246.94, 293.66, 349.23], // G7
+    ],
+  },
+  cosmic_pad: {
+    id: 'cosmic_pad',
+    label: 'Ethereal Ambient Swell (CC0)',
+    license: 'CC0 / Procedural Original',
+    tempoSec: 3.0,
+    chords: [
+      [220.0, 329.63, 440.0, 659.25], // A5
+      [196.0, 293.66, 392.0, 587.33], // G5
+      [174.61, 261.63, 349.23, 523.25], // F5
+      [164.81, 246.94, 329.63, 493.88], // Em
+    ],
+  },
+});
+
+/**
+ * Automatically selects the best copyright-free music profile based on animations, poses & layout.
+ */
+export function resolveMusicStyleForAnimation({
+  musicStyle = 'auto',
+  mood = 'forest_calm',
+  sceneTheme = 'forest',
+  template = 'discovery',
+  storyLayout = 'standard',
+  metaphorTheme = 'auto',
+  sceneShots = [],
+} = {}) {
+  if (musicStyle && musicStyle !== 'auto' && OPEN_CC0_AUDIO_PROFILES[musicStyle]) {
+    return musicStyle;
+  }
+  const shotBlob = Array.isArray(sceneShots)
+    ? sceneShots.map((s) => `${s?.action || ''} ${s?.visualCue || ''} ${s?.heroPose || ''} ${s?.camera || ''}`).join(' ').toLowerCase()
+    : '';
+  const combined = `${sceneTheme} ${template} ${mood} ${metaphorTheme} ${shotBlob}`.toLowerCase();
+  if (metaphorTheme === 'basketball' || /\b(shoot_hoop|arena|clash|chase|sprint|rope_pull|leap\s+strike)\b/.test(combined)) {
+    return 'epic_drive';
+  }
+  if (sceneTheme === 'workshop' || sceneTheme === 'market' || storyLayout === 'interior_comic' || metaphorTheme === 'classroom' || metaphorTheme === 'fishing' || mood === 'candlelit_room' || mood === 'sunset_isolation') {
+    return 'lofi_warm';
+  }
+  if (sceneTheme === 'cyber' || storyLayout === 'incline_climb' || storyLayout === 'split_tb' || /\b(push_boulder|climb_stair|horror|rainy_streetlamp|standoff)\b/.test(combined)) {
+    return 'dark_pulse';
+  }
+  if (sceneTheme === 'cosmic' || mood === 'fantasy' || /\b(cosmic|relic|magic)\b/.test(combined)) {
+    return 'cosmic_pad';
+  }
+  return 'minimal_piano';
+}
+
+function createSeededNoiseBuffer(offline, lengthSamples) {
+  const buf = offline.createBuffer(1, Math.max(1, lengthSamples), offline.sampleRate);
+  const data = buf.getChannelData(0);
+  let seed = 1337;
+  for (let i = 0; i < data.length; i++) {
+    seed = (seed * 16807) % 2147483647;
+    data[i] = ((seed - 1) / 2147483646) * 2 - 1;
+  }
+  return buf;
+}
+
+function scheduleWhoosh(offline, dest, noiseBuf, t, dur) {
+  if (t >= dur - 0.15) return;
+  const src = offline.createBufferSource();
+  src.buffer = noiseBuf;
+  const filter = offline.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.Q.value = 2.4;
+  filter.frequency.setValueAtTime(280, t);
+  filter.frequency.exponentialRampToValueAtTime(1950, Math.min(dur, t + 0.14));
+  filter.frequency.exponentialRampToValueAtTime(420, Math.min(dur, t + 0.36));
+
+  const env = offline.createGain();
+  env.gain.setValueAtTime(0.0001, t);
+  env.gain.linearRampToValueAtTime(0.18, t + 0.08);
+  env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.38));
+
+  src.connect(filter).connect(env).connect(dest);
+  src.start(t);
+  src.stop(Math.min(dur, t + 0.4));
+}
+
+function scheduleImpactBoom(offline, dest, noiseBuf, t, dur) {
+  if (t >= dur - 0.15) return;
+  const sub = offline.createOscillator();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(115, t);
+  sub.frequency.exponentialRampToValueAtTime(34, Math.min(dur, t + 0.36));
+
+  const subEnv = offline.createGain();
+  subEnv.gain.setValueAtTime(0.0001, t);
+  subEnv.gain.linearRampToValueAtTime(0.32, t + 0.012);
+  subEnv.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.48));
+  sub.connect(subEnv).connect(dest);
+  sub.start(t);
+  sub.stop(Math.min(dur, t + 0.5));
+
+  const src = offline.createBufferSource();
+  src.buffer = noiseBuf;
+  const hp = offline.createBiquadFilter();
+  hp.type = 'lowpass';
+  hp.frequency.setValueAtTime(2400, t);
+  hp.frequency.exponentialRampToValueAtTime(280, Math.min(dur, t + 0.24));
+
+  const nEnv = offline.createGain();
+  nEnv.gain.setValueAtTime(0.0001, t);
+  nEnv.gain.linearRampToValueAtTime(0.2, t + 0.008);
+  nEnv.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.28));
+  src.connect(hp).connect(nEnv).connect(dest);
+  src.start(t);
+  src.stop(Math.min(dur, t + 0.3));
+}
+
+function scheduleSoftFootstep(offline, dest, t, dur, pitchStart = 92) {
+  if (t >= dur - 0.1) return;
+  const osc = offline.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(pitchStart, t);
+  osc.frequency.exponentialRampToValueAtTime(38, Math.min(dur, t + 0.07));
+  const env = offline.createGain();
+  env.gain.setValueAtTime(0.0001, t);
+  env.gain.linearRampToValueAtTime(0.065, t + 0.01);
+  env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.085));
+  osc.connect(env).connect(dest);
+  osc.start(t);
+  osc.stop(Math.min(dur, t + 0.095));
+}
+
+function scheduleBubblePop(offline, dest, t, dur) {
+  if (t >= dur - 0.1) return;
+  const osc = offline.createOscillator();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(480, t);
+  osc.frequency.exponentialRampToValueAtTime(920, Math.min(dur, t + 0.06));
+  const env = offline.createGain();
+  env.gain.setValueAtTime(0.0001, t);
+  env.gain.linearRampToValueAtTime(0.11, t + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.09));
+  osc.connect(env).connect(dest);
+  osc.start(t);
+  osc.stop(Math.min(dur, t + 0.1));
+}
+
+function scheduleStoneGrind(offline, dest, noiseBuf, t, dur) {
+  if (t >= dur - 0.25) return;
+  const src = offline.createBufferSource();
+  src.buffer = noiseBuf;
+  const lp = offline.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(220, t);
+  const env = offline.createGain();
+  env.gain.setValueAtTime(0.0001, t);
+  env.gain.linearRampToValueAtTime(0.09, t + 0.08);
+  env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.42));
+  src.connect(lp).connect(env).connect(dest);
+  src.start(t);
+  src.stop(Math.min(dur, t + 0.45));
+}
+
+function scheduleClockTick(offline, dest, t, dur) {
+  if (t >= dur - 0.08) return;
+  const osc = offline.createOscillator();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(1400, t);
+  osc.frequency.exponentialRampToValueAtTime(420, Math.min(dur, t + 0.025));
+  const env = offline.createGain();
+  env.gain.setValueAtTime(0.0001, t);
+  env.gain.linearRampToValueAtTime(0.05, t + 0.004);
+  env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.032));
+  osc.connect(env).connect(dest);
+  osc.start(t);
+  osc.stop(Math.min(dur, t + 0.038));
+}
+
+function scheduleMetallicClash(offline, dest, noiseBuf, t, dur) {
+  if (t >= dur - 0.15) return;
+  [1240, 1870, 2690].forEach((freq, idx) => {
+    const osc = offline.createOscillator();
+    osc.type = idx === 0 ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.88, Math.min(dur, t + 0.34));
+    const env = offline.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.08 / (idx + 1), t + 0.006);
+    env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.36));
+    osc.connect(env).connect(dest);
+    osc.start(t);
+    osc.stop(Math.min(dur, t + 0.38));
+  });
+  const src = offline.createBufferSource();
+  src.buffer = noiseBuf;
+  const bp = offline.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 3200;
+  bp.Q.value = 1.8;
+  const nEnv = offline.createGain();
+  nEnv.gain.setValueAtTime(0.0001, t);
+  nEnv.gain.linearRampToValueAtTime(0.11, t + 0.004);
+  nEnv.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.14));
+  src.connect(bp).connect(nEnv).connect(dest);
+  src.start(t);
+  src.stop(Math.min(dur, t + 0.16));
+}
+
+function scheduleRainBed(offline, dest, dur) {
+  const rainBuf = createSeededNoiseBuffer(offline, Math.ceil(offline.sampleRate * Math.min(dur, 4)));
+  const src = offline.createBufferSource();
+  src.buffer = rainBuf;
+  src.loop = true;
+  const bp = offline.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = 1850;
+  bp.Q.value = 0.7;
+  const env = offline.createGain();
+  env.gain.setValueAtTime(0.0001, 0);
+  env.gain.linearRampToValueAtTime(0.065, Math.min(dur, 0.8));
+  env.gain.setValueAtTime(0.065, Math.max(0.8, dur - 0.8));
+  env.gain.exponentialRampToValueAtTime(0.0001, dur);
+  src.connect(bp).connect(env).connect(dest);
+  src.start(0);
+  src.stop(dur);
+}
 
 export async function renderMixedSceneAudio({
   duration = 12.0,
   mood = 'forest_calm',
+  sceneTheme = 'forest',
+  storyLayout = 'standard',
+  metaphorTheme = 'auto',
+  musicStyle = 'auto',
   includeMusic = true,
   includeSfx = true,
   ttsAudioBuffer = null,
+  ttsSegments = null,
+  sceneShots = [],
+  speechBubbles = [],
+  timelapseCounter = null,
+  enabledAssetIds = [],
 }) {
   if (typeof OfflineAudioContext === 'undefined') {
     return ttsAudioBuffer || null;
   }
 
-  const dur = Math.max(4, Math.min(180, Number(duration) || 12));
-  const sampleRate = ttsAudioBuffer?.sampleRate || 44100;
+  const dur = Math.max(4, Math.min(300, Number(duration) || 12));
+  const validSegments = Array.isArray(ttsSegments)
+    ? ttsSegments.filter((seg) => seg && seg.buffer && typeof seg.buffer.getChannelData === 'function')
+    : [];
+  const sampleRate = validSegments[0]?.buffer?.sampleRate || ttsAudioBuffer?.sampleRate || 44100;
   const totalSamples = Math.ceil(dur * sampleRate);
   const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
 
-  // 1. Optional Edge-TTS Narration Track (ducking music slightly when active)
-  const hasTts = Boolean(ttsAudioBuffer && typeof ttsAudioBuffer.getChannelData === 'function');
-  if (hasTts) {
+  const chosenStyleId = resolveMusicStyleForAnimation({
+    musicStyle,
+    mood,
+    sceneTheme,
+    storyLayout,
+    metaphorTheme,
+    sceneShots,
+  });
+  const profile = OPEN_CC0_AUDIO_PROFILES[chosenStyleId] || OPEN_CC0_AUDIO_PROFILES.minimal_piano;
+  const contextBlob = [
+    mood,
+    sceneTheme,
+    storyLayout,
+    metaphorTheme,
+    ...(Array.isArray(enabledAssetIds) ? enabledAssetIds : []),
+    ...(Array.isArray(sceneShots) ? sceneShots.map((s) => `${s?.action || ''} ${s?.visualCue || ''} ${s?.camera || ''}`) : []),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  // 1. Edge-TTS Narration Track (per-scene synced segments when available, else single buffer)
+  const hasSingleTts = Boolean(ttsAudioBuffer && typeof ttsAudioBuffer.getChannelData === 'function');
+  const hasTts = validSegments.length > 0 || hasSingleTts;
+  if (validSegments.length > 0) {
+    for (let i = 0; i < validSegments.length; i++) {
+      const seg = validSegments[i];
+      const startSec = Math.max(0, Math.min(dur - 0.1, Number(seg.start) || 0));
+      const nextStart = i + 1 < validSegments.length ? Number(validSegments[i + 1].start) || dur : dur;
+      const offsetSec = Math.max(0, Math.min(seg.buffer.duration - 0.1, Number(seg.trimStart) || 0));
+      const activeDur =
+        Number.isFinite(Number(seg.trimDur)) && Number(seg.trimDur) > 0.15
+          ? Math.min(seg.buffer.duration - offsetSec, Number(seg.trimDur))
+          : Math.max(0.15, seg.buffer.duration - offsetSec);
+      const maxPlayDur = Math.max(0.15, Math.min(activeDur, nextStart - startSec - 0.02));
+      const ttsSrc = offline.createBufferSource();
+      ttsSrc.buffer = seg.buffer;
+      const ttsGain = offline.createGain();
+      ttsGain.gain.setValueAtTime(0.96, startSec);
+      if (activeDur > maxPlayDur && startSec + maxPlayDur < dur) {
+        ttsGain.gain.setValueAtTime(0.96, Math.max(startSec, startSec + maxPlayDur - 0.06));
+        ttsGain.gain.linearRampToValueAtTime(0.001, startSec + maxPlayDur);
+      }
+      ttsSrc.connect(ttsGain).connect(offline.destination);
+      ttsSrc.start(startSec, offsetSec, maxPlayDur);
+    }
+  } else if (hasSingleTts) {
     const ttsSrc = offline.createBufferSource();
     ttsSrc.buffer = ttsAudioBuffer;
     const ttsGain = offline.createGain();
-    ttsGain.gain.value = 0.95;
+    ttsGain.gain.value = 0.96;
     ttsSrc.connect(ttsGain).connect(offline.destination);
     ttsSrc.start(0);
   }
 
-  // 2. Royalty-Free Procedural Ambient Music Track
+  // 2. Animation-Matched Copyright-Free (CC0) Music (Auto-selected Custom CC0 Pack OR Procedural Multi-Track)
   if (includeMusic) {
-    const notes = MOOD_CHORDS[mood] || MOOD_CHORDS.forest_calm;
+    const customMusicTrack =
+      !musicStyle || musicStyle === 'auto' ? selectBestCustomAudioTrack('music', contextBlob) : null;
+    const customMusicBuf = customMusicTrack ? await decodeDataUrlAudio(offline, customMusicTrack.dataUrl) : null;
+    if (customMusicBuf) {
+      const mSrc = offline.createBufferSource();
+      mSrc.buffer = customMusicBuf;
+      mSrc.loop = customMusicBuf.duration < dur;
+      const mGain = offline.createGain();
+      const targetVol = hasTts ? 0.2 : 0.38;
+      mGain.gain.setValueAtTime(0.0001, 0);
+      mGain.gain.linearRampToValueAtTime(targetVol, Math.min(dur, 0.7));
+      mGain.gain.setValueAtTime(targetVol, Math.max(0.7, dur - 0.8));
+      mGain.gain.exponentialRampToValueAtTime(0.0001, dur);
+      mSrc.connect(mGain).connect(offline.destination);
+      mSrc.start(0);
+      mSrc.stop(dur);
+    } else {
+      const prog = profile.chords;
+    const barDur = profile.tempoSec;
     const musicGain = offline.createGain();
-    musicGain.gain.value = hasTts ? 0.14 : 0.24;
+    musicGain.gain.value = hasTts ? 0.16 : 0.28;
     musicGain.connect(offline.destination);
 
-    // Warm sustaining ambient pad
-    notes.slice(0, 3).forEach((freq, idx) => {
-      const osc = offline.createOscillator();
-      osc.type = mood === 'horror' ? 'sawtooth' : 'sine';
-      osc.frequency.value = freq * (idx === 0 ? 0.5 : 1);
+    for (let barStart = 0, barIdx = 0; barStart < dur - 0.25; barStart += barDur, barIdx++) {
+      const chord = prog[barIdx % prog.length];
+      const barEnd = Math.min(dur, barStart + barDur + 0.15);
 
-      const filter = offline.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = mood === 'horror' ? 420 : 950;
+      chord.slice(0, 3).forEach((freq, vIdx) => {
+        const osc = offline.createOscillator();
+        osc.type =
+          chosenStyleId === 'dark_pulse' && vIdx === 0
+            ? 'triangle'
+            : chosenStyleId === 'epic_drive' && vIdx === 0
+            ? 'sawtooth'
+            : 'sine';
+        osc.frequency.setValueAtTime(vIdx === 0 ? freq * 0.5 : freq, barStart);
 
-      const padEnv = offline.createGain();
-      padEnv.gain.setValueAtTime(0.001, 0);
-      padEnv.gain.linearRampToValueAtTime(0.18, Math.min(1.5, dur * 0.2));
-      padEnv.gain.setValueAtTime(0.18, Math.max(0.5, dur - 1.5));
-      padEnv.gain.linearRampToValueAtTime(0.001, dur);
+        const lp = offline.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value =
+          chosenStyleId === 'dark_pulse' ? 480 : chosenStyleId === 'lofi_warm' ? 760 : 1250;
 
-      osc.connect(filter).connect(padEnv).connect(musicGain);
-      osc.start(0);
-      osc.stop(dur);
-    });
+        const padEnv = offline.createGain();
+        padEnv.gain.setValueAtTime(0.0001, barStart);
+        padEnv.gain.linearRampToValueAtTime(0.14, Math.min(barEnd, barStart + 0.35));
+        padEnv.gain.setValueAtTime(0.11, Math.max(barStart + 0.35, barEnd - 0.35));
+        padEnv.gain.exponentialRampToValueAtTime(0.0001, barEnd);
 
-    // Gentle rhythmic arpeggio chimes across the timeline
-    const stepSec = mood === 'horror' ? 2.4 : 1.5;
-    for (let t = 0.4, step = 0; t < dur - 0.6; t += stepSec, step++) {
-      const osc = offline.createOscillator();
-      osc.type = mood === 'fantasy' ? 'triangle' : 'sine';
-      osc.frequency.value = notes[step % notes.length] * (step % 4 === 3 ? 2 : 1);
+        osc.connect(lp).connect(padEnv).connect(musicGain);
+        osc.start(barStart);
+        osc.stop(barEnd);
+      });
 
-      const env = offline.createGain();
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(0.11, t + 0.04);
-      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 1.1));
+      const stepDur = barDur / 4;
+      for (let n = 0; n < 4; n++) {
+        const nt = barStart + n * stepDur;
+        if (nt >= dur - 0.2) break;
+        const pluck = offline.createOscillator();
+        pluck.type =
+          chosenStyleId === 'epic_drive'
+            ? 'triangle'
+            : chosenStyleId === 'cosmic_pad'
+            ? 'sine'
+            : 'triangle';
+        const noteFreq = chord[(n + barIdx) % chord.length] * (n === 3 ? 2 : 1);
+        pluck.frequency.setValueAtTime(noteFreq, nt);
 
-      osc.connect(env).connect(musicGain);
-      osc.start(t);
-      osc.stop(Math.min(dur, t + 1.15));
+        const pEnv = offline.createGain();
+        pEnv.gain.setValueAtTime(0.0001, nt);
+        pEnv.gain.linearRampToValueAtTime(chosenStyleId === 'minimal_piano' ? 0.11 : 0.08, nt + 0.015);
+        pEnv.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, nt + (chosenStyleId === 'minimal_piano' ? 0.95 : 0.65)));
+
+        pluck.connect(pEnv).connect(musicGain);
+        pluck.start(nt);
+        pluck.stop(Math.min(dur, nt + 1.0));
+
+        // Add subtle percussive kick on beat 0/2 for epic_drive & dark_pulse
+        if ((chosenStyleId === 'epic_drive' || chosenStyleId === 'dark_pulse') && (n === 0 || n === 2)) {
+          scheduleSoftFootstep(offline, musicGain, nt, dur, chosenStyleId === 'epic_drive' ? 118 : 82);
+        }
+      }
+    }
     }
   }
 
-  // 3. Story Beat Chime Accents
+  // 3. Layered Animation-Matched Foley & Sound Effects
   if (includeSfx) {
-    const sfxTimes = [dur * 0.32, dur * 0.52, dur * 0.84];
-    sfxTimes.forEach((t, idx) => {
-      if (t >= dur - 0.2) return;
-      const osc = offline.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(idx === 2 ? 660 : 520, t);
-      osc.frequency.exponentialRampToValueAtTime(idx === 2 ? 880 : 620, Math.min(dur, t + 0.22));
+    const noiseBuf = createSeededNoiseBuffer(offline, Math.ceil(sampleRate * 0.6));
+    const sfxMaster = offline.createGain();
+    sfxMaster.gain.value = hasTts ? 0.52 : 0.78;
+    sfxMaster.connect(offline.destination);
 
-      const env = offline.createGain();
-      env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(0.12, t + 0.02);
-      env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, t + 0.38));
+    // Speech bubble pop cues
+    if (Array.isArray(speechBubbles)) {
+      for (const b of speechBubbles) {
+        scheduleBubblePop(offline, sfxMaster, Math.max(0.04, Number(b.start || 0)), dur);
+      }
+    }
 
-      osc.connect(env).connect(offline.destination);
-      osc.start(t);
-      osc.stop(Math.min(dur, t + 0.4));
-    });
+    // Metaphor-specific ambient foley patterns
+    if (storyLayout === 'incline_climb') {
+      if (metaphorTheme === 'stairs') {
+        for (let st = 0.25; st < dur - 0.2; st += 0.65) {
+          scheduleSoftFootstep(offline, sfxMaster, st, dur, 118);
+        }
+      } else {
+        for (let st = 0.2; st < dur * 0.85; st += 1.1) {
+          scheduleStoneGrind(offline, sfxMaster, noiseBuf, st, dur);
+        }
+      }
+    } else if (storyLayout === 'cutaway_roots' || timelapseCounter?.enabled) {
+      for (let ct = 0.5; ct < dur * 0.82; ct += 0.55) {
+        scheduleClockTick(offline, sfxMaster, ct, dur);
+      }
+    } else if (storyLayout === 'standard') {
+      for (let st = 0.35; st < Math.min(dur * 0.25, 3.6); st += 0.48) {
+        scheduleSoftFootstep(offline, sfxMaster, st, dur);
+      }
+    }
+
+    const shots = Array.isArray(sceneShots) && sceneShots.length > 0 ? sceneShots : [];
+    // Auto-select environmental ambient foley from active scene assets & mood
+    if (/\b(fx_rain|rain|storm|downpour)\b/.test(contextBlob)) {
+      scheduleRainBed(offline, sfxMaster, dur);
+    }
+    if (/\b(horse|trot|gallop|ride|steed)\b/.test(contextBlob)) {
+      for (let ht = 0.3; ht < dur - 0.4; ht += 0.42) {
+        scheduleSoftFootstep(offline, sfxMaster, ht, dur, 138);
+      }
+    }
+    const customSfxTrack = selectBestCustomAudioTrack('sfx', contextBlob);
+    const customSfxBuf = customSfxTrack ? await decodeDataUrlAudio(offline, customSfxTrack.dataUrl) : null;
+
+    if (shots.length > 0) {
+      for (const shot of shots) {
+        const st = Math.max(0.05, Number(shot.start || 0));
+        const span = Math.max(0.5, Number(shot.end || st + 3) - st);
+        const shotText = `${shot.action || ''} ${shot.visualCue || ''} ${shot.camera || ''}`.toLowerCase();
+        if (shot.speechBubble) {
+          scheduleBubblePop(offline, sfxMaster, st + 0.08, dur);
+        }
+        if (/\b(sword|blade|clash|slash|strike|axe|weapon)\b/.test(shotText)) {
+          scheduleMetallicClash(offline, sfxMaster, noiseBuf, st + Math.min(0.28, span * 0.2), dur);
+        } else if (shot.camera === 'action_tracking' || shot.heroPose === 'shoot_hoop') {
+          scheduleWhoosh(offline, sfxMaster, noiseBuf, st + span * 0.5, dur);
+        } else if (shot.camera === 'impact_closeup') {
+          scheduleImpactBoom(offline, sfxMaster, noiseBuf, st + Math.min(0.25, span * 0.14), dur);
+          if (customSfxBuf && st + 0.2 < dur) {
+            const sSrc = offline.createBufferSource();
+            sSrc.buffer = customSfxBuf;
+            sSrc.connect(sfxMaster);
+            sSrc.start(st + 0.12, 0, Math.min(customSfxBuf.duration, Math.max(0.2, dur - st - 0.12)));
+          }
+        } else if (shot.camera === 'victory_wide') {
+          const chord = profile.chords[0];
+          chord.slice(0, 3).forEach((f, idx) => {
+            const ct = st + idx * 0.12;
+            if (ct >= dur - 0.15) return;
+            const osc = offline.createOscillator();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(f * 2, ct);
+            const env = offline.createGain();
+            env.gain.setValueAtTime(0.0001, ct);
+            env.gain.linearRampToValueAtTime(0.09, ct + 0.03);
+            env.gain.exponentialRampToValueAtTime(0.0001, Math.min(dur, ct + 0.95));
+            osc.connect(env).connect(sfxMaster);
+            osc.start(ct);
+            osc.stop(Math.min(dur, ct + 1.0));
+          });
+        } else if (shot.camera === 'opponent_closeup') {
+          scheduleWhoosh(offline, sfxMaster, noiseBuf, st + 0.15, dur);
+        }
+      }
+    } else {
+      scheduleWhoosh(offline, sfxMaster, noiseBuf, dur * 0.5, dur);
+      scheduleImpactBoom(offline, sfxMaster, noiseBuf, dur * 0.68, dur);
+    }
   }
 
   return await offline.startRendering();

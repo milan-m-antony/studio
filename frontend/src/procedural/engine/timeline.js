@@ -1,25 +1,446 @@
-import { getAssetCatalog } from '../assets/assetRegistry.js';
+import { extractActionsFromDrawCode, getAssetCatalog } from '../assets/assetRegistry.js';
 import { getMoodPreset } from '../state/moods.js';
-import { clampNumber } from '../state/sceneState.js';
 import {
+  clampNumber,
+  getActiveShotAtTime,
+  getEffectiveLightSourceAtTime,
+  getInterpolatedEmotionAtTime,
+  MAX_SCENE_DURATION,
+} from '../state/sceneState.js';
+import {
+  drawArrowProjectile,
+  drawBackpack,
   drawDogCompanion,
   drawDroppedGear,
   drawExplorerScarf,
   drawHorse,
   drawLantern,
+  drawLongbow,
   drawRangerHat,
   drawShotgun,
   renderCustomAssetAtAnchor,
   renderCustomSceneLayer,
 } from './assets.js';
-import { drawFallenStickMan, drawHelperStickMan } from './characters.js';
+import {
+  drawBeastCreature,
+  drawFallenStickMan,
+  drawHelperStickMan,
+  drawSpectralGhost,
+} from './characters.js';
+import {
+  drawDashAfterimage,
+  drawDustPlume,
+  drawHitSplatter,
+  drawImpactBurstFX,
+  drawImpactCracks,
+  drawJumpMotionTrail,
+  drawSlashArc,
+} from './fx.js';
 import {
   drawEnvironmentBackdrop,
   drawEnvironmentForeground,
+  drawProgressiveBike,
   easeInOutCubic,
   lerp,
   smoothstep,
 } from './environment.js';
+import { drawKineticSpeedLines, interpolate, noise1D, spring, springOvershoot, squashStretch } from './motionHelpers.js';
+import { drawComicSpeechBubble, drawVolumetricSpotlightCone, renderMetaphorStoryLayout } from './metaphorLayouts.js';
+import { getTheatreValuesAtTime } from './theatreBridge.js';
+
+let cachedGlowCanvas = null;
+let cachedGlowCtx = null;
+
+function getGlowBuffer(W, H) {
+  if (typeof document === 'undefined') return { glowCanvas: null, glowCtx: null };
+  const iw = Math.max(2, Math.round(W));
+  const ih = Math.max(2, Math.round(H));
+  if (!cachedGlowCanvas) {
+    cachedGlowCanvas = document.createElement('canvas');
+    cachedGlowCanvas.width = iw;
+    cachedGlowCanvas.height = ih;
+    cachedGlowCtx = cachedGlowCanvas.getContext('2d');
+  } else if (cachedGlowCanvas.width !== iw || cachedGlowCanvas.height !== ih) {
+    cachedGlowCanvas.width = iw;
+    cachedGlowCanvas.height = ih;
+  }
+  if (cachedGlowCtx) {
+    cachedGlowCtx.setTransform(1, 0, 0, 1, 0, 0);
+    cachedGlowCtx.clearRect(0, 0, iw, ih);
+  }
+  return { glowCanvas: cachedGlowCanvas, glowCtx: cachedGlowCtx };
+}
+
+const backdropImageCache = new Map();
+const depthGridCache = new Map();
+const DEPTH_GRID_W = 48;
+const DEPTH_GRID_H = 32;
+
+function getLoadedBackdropImage(url) {
+  if (!url || typeof url !== 'string' || typeof Image === 'undefined') return null;
+  let entry = backdropImageCache.get(url);
+  if (!entry) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    entry = { img, ready: false, error: false, promise: null };
+    entry.promise = new Promise((resolve) => {
+      img.onload = () => {
+        entry.ready = img.naturalWidth > 0 && img.naturalHeight > 0;
+        resolve(entry.ready ? img : null);
+      };
+      img.onerror = () => {
+        entry.error = true;
+        resolve(null);
+      };
+    });
+    img.src = url;
+    backdropImageCache.set(url, entry);
+  }
+  if (entry.ready && !entry.error && entry.img.naturalWidth > 0) {
+    return entry.img;
+  }
+  return null;
+}
+
+function getDepthGridForImage(depthUrl) {
+  if (!depthUrl || typeof depthUrl !== 'string' || typeof document === 'undefined') return null;
+  if (depthGridCache.has(depthUrl)) return depthGridCache.get(depthUrl);
+  const depthImg = getLoadedBackdropImage(depthUrl);
+  if (!depthImg) return null;
+  try {
+    const c = document.createElement('canvas');
+    c.width = DEPTH_GRID_W;
+    c.height = DEPTH_GRID_H;
+    const gctx = c.getContext('2d');
+    if (!gctx) return null;
+    gctx.drawImage(depthImg, 0, 0, DEPTH_GRID_W, DEPTH_GRID_H);
+    const data = gctx.getImageData(0, 0, DEPTH_GRID_W, DEPTH_GRID_H).data;
+    const grid = new Float32Array(DEPTH_GRID_W * DEPTH_GRID_H);
+    for (let i = 0; i < DEPTH_GRID_W * DEPTH_GRID_H; i++) {
+      grid[i] = data[i * 4] / 255;
+    }
+    depthGridCache.set(depthUrl, grid);
+    return grid;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Preloads and decodes all backdrop and multi-layer 2.5D PNG/JPG + depth-map images
+ * before headless .MP4 frame encoding begins so frame 0+ never render unloaded layers.
+ */
+export async function preloadHybridSceneAssets(state) {
+  if (!state || typeof Image === 'undefined') return;
+  const urls = new Set();
+  if (typeof state.backdropImageUrl === 'string' && state.backdropImageUrl.trim()) {
+    urls.add(state.backdropImageUrl.trim());
+  }
+  if (Array.isArray(state.imageLayers)) {
+    for (const layer of state.imageLayers) {
+      if (layer?.imageUrl) urls.add(String(layer.imageUrl).trim());
+      if (layer?.depthMapUrl) urls.add(String(layer.depthMapUrl).trim());
+    }
+  }
+  if (urls.size === 0) return;
+
+  await Promise.all(
+    Array.from(urls).map(async (url) => {
+      const img = getLoadedBackdropImage(url);
+      const entry = backdropImageCache.get(url);
+      if (entry?.promise) await entry.promise;
+      if (entry?.img && typeof entry.img.decode === 'function') {
+        try {
+          await entry.img.decode();
+        } catch {
+          // Safe fallback to onload readiness
+        }
+      }
+      if (entry?.img) {
+        const gCache = globalThis.__studioImgCache || (globalThis.__studioImgCache = new Map());
+        gCache.set(url, entry.img);
+      } else if (img) {
+        const gCache = globalThis.__studioImgCache || (globalThis.__studioImgCache = new Map());
+        gCache.set(url, img);
+      }
+    })
+  );
+
+  if (Array.isArray(state.imageLayers)) {
+    for (const layer of state.imageLayers) {
+      if (layer?.depthMapUrl) getDepthGridForImage(layer.depthMapUrl);
+    }
+  }
+}
+
+function drawHybridImageLayersPass(ctx, layers, zFilter, metrics, t, panOffsetX, panOffsetY, camX, zoomDelta) {
+  if (!Array.isArray(layers) || layers.length === 0) return;
+  const { width: W, height: H, scale } = metrics;
+
+  for (const layer of layers) {
+    if (!layer || layer.zOrder !== zFilter) continue;
+    const img = getLoadedBackdropImage(layer.imageUrl);
+    if (!img) continue;
+
+    const iw = img.naturalWidth || W;
+    const ih = img.naturalHeight || H;
+    const baseFit =
+      zFilter === 'background'
+        ? Math.max((W * 1.12) / iw, (H * 1.12) / ih)
+        : Math.min((W * 0.58) / iw, (H * 0.58) / ih);
+    const layerScale = baseFit * clampNumber(layer.scale, 0.2, 3.0, 1.0);
+    const drawW = iw * layerScale;
+    const drawH = ih * layerScale;
+
+    const pDepth = clampNumber(layer.parallaxDepth, 0.2, 1.5, 0.4);
+    const parallaxX = -panOffsetX * pDepth - camX * 0.08 * pDepth;
+    const parallaxY = -panOffsetY * pDepth;
+
+    let animX = 0;
+    let animY = 0;
+    let animRot = 0;
+    let animScaleMul = 1;
+    if (layer.motion === 'breathe') {
+      animY = Math.sin(t * 1.6) * 3.5 * scale;
+      animScaleMul = 1 + Math.sin(t * 1.6) * 0.014;
+    } else if (layer.motion === 'drift') {
+      animX = Math.sin(t * 0.75) * 14 * scale + (noise1D(t * 0.4, 3) - 0.5) * 8 * scale;
+      animY = Math.cos(t * 0.6) * 3 * scale;
+    } else if (layer.motion === 'gallopBounce') {
+      animY = -Math.abs(Math.sin(t * 6.4)) * 9 * scale;
+      animRot = Math.sin(t * 6.4 - 0.4) * 0.045;
+      animX = Math.sin(t * 1.2) * 6 * scale;
+    }
+
+    const cx = W * 0.5 + (Number(layer.offsetX) || 0) * W + parallaxX + animX;
+    const cy = H * 0.5 + (Number(layer.offsetY) || 0) * H + parallaxY + animY;
+    const finalW = drawW * animScaleMul;
+    const finalH = drawH * animScaleMul;
+
+    const depthGrid = layer.depthMapUrl ? getDepthGridForImage(layer.depthMapUrl) : null;
+    const disp = clampNumber(layer.depthDisplacement, 0, 40, 18);
+
+    ctx.save();
+    ctx.globalAlpha = clampNumber(layer.opacity, 0.05, 1.0, 1.0);
+    ctx.translate(cx, cy);
+    if (Math.abs(animRot) > 0.0005) ctx.rotate(animRot);
+
+    if (depthGrid && disp > 0.5) {
+      // Smooth 2.5D strip displacement along Y rows driven by horizontal parallax + zoom tilt
+      const tiltX = (Math.sin(t * 0.65) * 0.35 + clampNumber(panOffsetX / Math.max(1, W), -0.5, 0.5, 0) + zoomDelta * 0.3) * disp * scale;
+      const tiltY = (Math.cos(t * 0.55) * 0.18 + clampNumber(panOffsetY / Math.max(1, H), -0.5, 0.5, 0)) * disp * 0.5 * scale;
+      const sliceH = finalH / DEPTH_GRID_H;
+      const srcSliceH = ih / DEPTH_GRID_H;
+      for (let row = 0; row < DEPTH_GRID_H; row++) {
+        // Average center band depth for crisp horizontal strip warp without tearing
+        let rowDepth = 0;
+        for (let col = 0; col < DEPTH_GRID_W; col++) {
+          rowDepth += depthGrid[row * DEPTH_GRID_W + col];
+        }
+        rowDepth /= DEPTH_GRID_W;
+        const shiftX = (rowDepth - 0.5) * tiltX;
+        const shiftY = (rowDepth - 0.5) * tiltY;
+        const dx = -finalW * 0.5 + shiftX;
+        const dy = -finalH * 0.5 + row * sliceH + shiftY;
+        ctx.drawImage(
+          img,
+          0,
+          row * srcSliceH,
+          iw,
+          srcSliceH + 0.5,
+          dx,
+          dy,
+          finalW,
+          sliceH + 0.8
+        );
+      }
+    } else {
+      ctx.drawImage(img, -finalW * 0.5, -finalH * 0.5, finalW, finalH);
+    }
+    ctx.restore();
+  }
+}
+
+function drawHybridCampfire(ctx, glowCtx, W, H, scale, t, camp) {
+  if (!camp || !camp.enabled) return;
+  const fx = clampNumber(camp.xPct, 0.05, 0.95, 0.52) * W;
+  const fy = clampNumber(camp.yPct, 0.15, 0.95, 0.74) * H;
+  const cs = scale * clampNumber(camp.scale, 0.4, 2.5, 1.0);
+  const intensity = clampNumber(camp.intensity, 0.2, 2.0, 1.0);
+  const flick = 1 + (noise1D(t * 8.5, 11) - 0.5) * 0.18 + Math.sin(t * 14.3) * 0.05;
+
+  // Warm ambient & bloom glow on both ctx and glowCtx so nearby image layers are lit
+  for (const targetCtx of glowCtx ? [ctx, glowCtx] : [ctx]) {
+    const isGlowPass = targetCtx === glowCtx;
+    targetCtx.save();
+    targetCtx.globalCompositeOperation = 'screen';
+    const r = (isGlowPass ? 165 : 135) * cs * flick;
+    const g = targetCtx.createRadialGradient(fx, fy - 18 * cs, 4 * cs, fx, fy - 16 * cs, r);
+    g.addColorStop(0, `rgba(254, 240, 138, ${(0.55 * intensity).toFixed(3)})`);
+    g.addColorStop(0.35, `rgba(249, 115, 22, ${(0.32 * intensity).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    targetCtx.fillStyle = g;
+    targetCtx.beginPath();
+    targetCtx.arc(fx, fy - 16 * cs, r, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.restore();
+  }
+
+  ctx.save();
+  // Charred crossed firewood logs + stones
+  ctx.fillStyle = '#1c1917';
+  ctx.strokeStyle = '#09090b';
+  ctx.lineWidth = 1.4 * cs;
+  for (const ang of [-0.36, 0.34]) {
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.rotate(ang);
+    ctx.beginPath();
+    ctx.roundRect(-22 * cs, -4 * cs, 44 * cs, 7 * cs, 3 * cs);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#44403c';
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.ellipse(fx + i * 9 * cs, fy + 4 * cs, 5.2 * cs, 3.2 * cs, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Animated multi-layered flame tongues + bright core on glowCtx
+  const drawFlames = (targetCtx, passMul) => {
+    const layers = [
+      { col: 'rgba(234, 88, 12, 0.88)', w: 17, h: 42 },
+      { col: 'rgba(251, 146, 60, 0.92)', w: 12, h: 32 },
+      { col: 'rgba(254, 249, 195, 0.96)', w: 6.5, h: 19 },
+    ];
+    for (let li = 0; li < layers.length; li++) {
+      const fl = layers[li];
+      const sway = (noise1D(t * 6.5 + li * 4, li + 1) - 0.5) * 11 * cs;
+      const fh = fl.h * cs * flick * passMul;
+      const fw = fl.w * cs * passMul;
+      targetCtx.fillStyle = fl.col;
+      targetCtx.beginPath();
+      targetCtx.moveTo(fx - fw, fy - 2 * cs);
+      targetCtx.quadraticCurveTo(fx - fw * 0.7, fy - fh * 0.55, fx + sway, fy - fh);
+      targetCtx.quadraticCurveTo(fx + fw * 0.7, fy - fh * 0.55, fx + fw, fy - 2 * cs);
+      targetCtx.closePath();
+      targetCtx.fill();
+    }
+  };
+  drawFlames(ctx, 1);
+  if (glowCtx) {
+    glowCtx.save();
+    drawFlames(glowCtx, 1.08);
+    glowCtx.restore();
+  }
+
+  // Soft rising smoke wisps
+  for (let i = 0; i < 6; i++) {
+    const prog = (t * 0.34 + i / 6) % 1;
+    const sx = fx + Math.sin(t * 1.4 + i * 2.1) * (8 + prog * 18) * cs;
+    const sy = fy - (28 + prog * 95) * cs;
+    ctx.fillStyle = `rgba(148, 163, 184, ${((1 - prog) * 0.14).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx, sy, (5 + prog * 14) * cs, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Rising glowing ember sparks on both ctx and glowCtx
+  for (let i = 0; i < 16; i++) {
+    const prog = (t * 0.55 + i * 0.21) % 1;
+    const ex = fx + Math.sin(t * 3.1 + i * 1.7) * (10 + prog * 26) * cs + (i % 3 - 1) * 7 * cs;
+    const ey = fy - (12 + prog * 115) * cs;
+    const alpha = Math.sin(prog * Math.PI) * 0.92;
+    const er = (1.1 + (1 - prog) * 1.6) * cs;
+    ctx.fillStyle = i % 2 === 0 ? '#fde047' : '#fb923c';
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(ex, ey, er, 0, Math.PI * 2);
+    ctx.fill();
+    if (glowCtx) {
+      glowCtx.save();
+      glowCtx.fillStyle = '#fb923c';
+      glowCtx.globalAlpha = alpha * 0.9;
+      glowCtx.beginPath();
+      glowCtx.arc(ex, ey, er * 1.8, 0, Math.PI * 2);
+      glowCtx.fill();
+      glowCtx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawHybridEnvironmentalFx(ctx, glowCtx, metrics, t, hybridFx, activeLightSource) {
+  if (!hybridFx || typeof hybridFx !== 'object') return;
+  const { width: W, height: H, scale, groundY } = metrics;
+
+  if (hybridFx.sunbeams) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    for (let i = 0; i < 4; i++) {
+      const topX = W * (0.14 + i * 0.22) + Math.sin(t * 0.4 + i) * 16 * scale;
+      const beamW = (42 + (i % 2) * 28) * scale;
+      const beamGrad = ctx.createLinearGradient(topX, 0, topX + W * 0.16, groundY);
+      beamGrad.addColorStop(0, 'rgba(253, 230, 138, 0.22)');
+      beamGrad.addColorStop(0.65, 'rgba(251, 191, 36, 0.08)');
+      beamGrad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.moveTo(topX - beamW * 0.5, -20);
+      ctx.lineTo(topX + beamW * 0.5, -20);
+      ctx.lineTo(topX + W * 0.24 + beamW, H * 0.92);
+      ctx.lineTo(topX + W * 0.12 - beamW * 0.6, H * 0.92);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  if (hybridFx.mist) {
+    ctx.save();
+    for (let i = 0; i < 5; i++) {
+      const mx = ((t * (12 + i * 3) + i * 190) % (W + 260)) - 130;
+      const my = groundY - 8 * scale + (i % 3) * 12 * scale;
+      const mw = (190 + (i % 2) * 90) * scale;
+      const mistG = ctx.createRadialGradient(mx, my, 4, mx, my, mw * 0.5);
+      mistG.addColorStop(0, 'rgba(226, 232, 240, 0.16)');
+      mistG.addColorStop(1, 'rgba(226, 232, 240, 0)');
+      ctx.fillStyle = mistG;
+      ctx.beginPath();
+      ctx.ellipse(mx, my, mw * 0.5, 28 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  drawHybridCampfire(ctx, glowCtx, W, H, scale, t, hybridFx.campfire);
+
+  if (hybridFx.dustMotes) {
+    drawAmbientParticles(ctx, W, H, scale, t, 'dust', 1.15, activeLightSource);
+  }
+  if (hybridFx.rainStreaks) {
+    drawAmbientParticles(ctx, W, H, scale, t, 'rain', 1.15, activeLightSource);
+  }
+}
+
+function drawCoverBackdropImage(ctx, img, W, H, opacity = 0.72, camX = 0) {
+  const iw = img.naturalWidth || W;
+  const ih = img.naturalHeight || H;
+  const scaleCover = Math.max((W * 1.16) / iw, (H * 1.16) / ih);
+  const drawW = iw * scaleCover;
+  const drawH = ih * scaleCover;
+  const parallaxShift = clampNumber(-camX * 0.08, -W * 0.06, W * 0.06, 0);
+  const dx = (W - drawW) * 0.5 + parallaxShift;
+  const dy = (H - drawH) * 0.5;
+  ctx.save();
+  ctx.globalAlpha = clampNumber(opacity, 0.05, 1.0, 0.72);
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+  ctx.fillStyle = 'rgba(5, 7, 13, 0.34)';
+  ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+  ctx.restore();
+}
 
 export function getStageMetrics(orientation, canvasWidth = null, canvasHeight = null) {
   const isPortrait = orientation !== '16:9';
@@ -28,7 +449,7 @@ export function getStageMetrics(orientation, canvasWidth = null, canvasHeight = 
   const width = Number.isFinite(canvasWidth) && canvasWidth > 0 ? canvasWidth : defaultW;
   const height = Number.isFinite(canvasHeight) && canvasHeight > 0 ? canvasHeight : defaultH;
   const scale = isPortrait ? width / 540 : (height / 540) * 0.92;
-  const groundY = height * 0.78;
+  const groundY = isPortrait ? height * 0.72 : height * 0.74;
   return {
     width,
     height,
@@ -67,6 +488,120 @@ function drawAnchorGizmos(ctx, anchors, scale) {
     ctx.fill();
     ctx.fillText(label, lx + (ox >= 0 ? 3 : -2) * scale, ly + 3 * scale);
   }
+  ctx.restore();
+}
+
+function drawMotivatedLightSource(ctx, W, H, t, lightSource) {
+  if (!lightSource || !lightSource.enabled) return;
+  const flickerMul = lightSource.flicker
+    ? 1 + Math.sin(t * 11.3) * 0.045 + Math.cos(t * 17.7) * 0.025
+    : 1;
+  const lx = clampNumber(lightSource.xPct, 0, 1, 0.72) * W;
+  const ly = clampNumber(lightSource.yPct, 0, 1, 0.38) * H;
+  const baseRadius = Math.max(W, H) * clampNumber(lightSource.radius, 0.1, 1.2, 0.42) * flickerMul;
+  const intensity = clampNumber(lightSource.intensity, 0, 1.5, 0.78);
+  const hex = String(lightSource.color || '#fbbf24').trim();
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const grad = ctx.createRadialGradient(lx, ly, 2, lx, ly, baseRadius);
+  grad.addColorStop(0, hex);
+  grad.addColorStop(0.35, hex);
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.globalAlpha = Math.min(0.42, 0.24 * intensity);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(lx, ly, baseRadius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle warm inner core (never washes out characters)
+  const coreRadius = baseRadius * 0.2;
+  const core = ctx.createRadialGradient(lx, ly, 1, lx, ly, coreRadius);
+  core.addColorStop(0, '#fffbeb');
+  core.addColorStop(1, 'rgba(255, 251, 235, 0)');
+  ctx.globalAlpha = Math.min(0.28, 0.14 * intensity * flickerMul);
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(lx, ly, coreRadius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawAmbientParticles(ctx, W, H, scale, t, mode, density = 1.0, lightSource = null) {
+  if (!mode || mode === 'none' || mode === 'preset') return;
+  const count = Math.max(8, Math.round(36 * clampNumber(density, 0.2, 2.5, 1.0)));
+  ctx.save();
+  if (mode === 'rain') {
+    const rainCount = Math.round(count * 1.4);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < rainCount; i++) {
+      const depth = i % 3 === 0 ? 1.0 : i % 3 === 1 ? 0.65 : 0.4;
+      const speedY = 460 + depth * 220;
+      const speedX = 110 + depth * 55;
+      const rx = ((i * 83.7 - t * speedX) % (W + 60) + (W + 60)) % (W + 60) - 30;
+      const ry = ((i * 59.3 + t * speedY) % (H + 40)) - 20;
+      const len = (10 + depth * 12) * scale;
+      ctx.strokeStyle = `rgba(186, 230, 253, ${(0.14 + depth * 0.2).toFixed(2)})`;
+      ctx.lineWidth = Math.max(0.7, (0.7 + depth * 0.55) * scale);
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - len * 0.24, ry + len);
+      ctx.stroke();
+    }
+  } else if (mode === 'embers') {
+    for (let i = 0; i < count; i++) {
+      const ex = ((i * 89.7 + Math.sin(t * 1.4 + i) * 22 * scale) % (W + 20) + W + 20) % (W + 20) - 10;
+      const ey = H - ((i * 53.9 + t * (28 + (i % 5) * 9)) % (H + 20));
+      const pulse = 0.45 + 0.55 * Math.sin(t * 4.2 + i * 1.9);
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(253, 224, 71, 0.85)' : 'rgba(251, 146, 60, 0.78)';
+      ctx.globalAlpha = pulse * 0.82;
+      ctx.beginPath();
+      ctx.arc(ex, ey, (1.2 + (i % 3) * 0.65) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (mode === 'dust') {
+    const lx = lightSource?.enabled ? lightSource.xPct * W : W * 0.5;
+    const ly = lightSource?.enabled ? lightSource.yPct * H : H * 0.45;
+    for (let i = 0; i < count; i++) {
+      const dx = ((i * 97.3 + t * (6 + (i % 4) * 3) + Math.sin(t * 0.8 + i) * 14) % (W + 20) + W + 20) % (W + 20) - 10;
+      const dy = ((i * 61.1 + Math.cos(t * 0.65 + i * 1.3) * 18) % (H + 20) + H + 20) % (H + 20) - 10;
+      const dist = Math.hypot(dx - lx, dy - ly);
+      const nearLight = lightSource?.enabled ? Math.max(0.18, 1 - dist / (Math.max(W, H) * 0.48)) : 0.48;
+      const shimmer = 0.55 + 0.45 * Math.sin(t * 2.1 + i * 2.3);
+      ctx.fillStyle = lightSource?.enabled ? (lightSource.color || '#fde68a') : 'rgba(226, 232, 240, 0.75)';
+      ctx.globalAlpha = nearLight * shimmer * 0.65;
+      ctx.beginPath();
+      ctx.arc(dx, dy, (1.0 + (i % 3) * 0.55) * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawDynamicVignette(ctx, W, H, strength = 0.55) {
+  const s = clampNumber(strength, 0, 1.0, 0.55);
+  if (s <= 0.01) return;
+  ctx.save();
+  const rInner = Math.min(W, H) * 0.28;
+  const rOuter = Math.hypot(W, H) * 0.56;
+  const vig = ctx.createRadialGradient(W * 0.5, H * 0.48, rInner, W * 0.5, H * 0.5, rOuter);
+  vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vig.addColorStop(0.65, `rgba(2, 4, 10, ${(s * 0.35).toFixed(3)})`);
+  vig.addColorStop(1, `rgba(2, 4, 10, ${(s * 0.88).toFixed(3)})`);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+function drawLetterboxBars(ctx, W, H, enabled, amount = 0.11, isPortrait = false) {
+  if (!enabled) return;
+  const safeAmt = clampNumber(amount, 0.04, isPortrait ? 0.12 : 0.18, 0.11);
+  const barH = Math.round(H * safeAmt);
+  if (barH <= 0) return;
+  ctx.save();
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, W, barH);
+  ctx.fillRect(0, H - barH, W, barH);
   ctx.restore();
 }
 
@@ -201,85 +736,215 @@ function wrapCaptionLines(ctx, text, maxWidth) {
     }
   }
   lines.push(line);
-  return lines.slice(0, 3);
+  return lines.slice(0, 4);
+}
+
+function resolveCustomAssetAction(asset, shotText, shotAction, defaultAction, mood = '') {
+  if (!asset) return defaultAction;
+  const cachedActs = Array.isArray(asset.supportedActions) && asset.supportedActions.length > 0
+    ? asset.supportedActions
+    : extractActionsFromDrawCode(asset.drawCode || '');
+  const actions = cachedActs.map((a) => String(a || '').trim()).filter((a) => a && !/^none$/i.test(a));
+  if (actions.length === 0) return defaultAction;
+
+  const lowerMap = new Map(actions.map((a) => [a.toLowerCase(), a]));
+  const hay = `${shotText || ''} ${shotAction || ''} ${mood || ''}`.toLowerCase();
+
+  // Direct substring match against supported action names
+  for (const [low, orig] of lowerMap.entries()) {
+    if (low.length >= 3 && hay.includes(low)) return orig.toLowerCase();
+  }
+
+  const pick = (patterns) => {
+    for (const pat of patterns) {
+      const found = actions.find((a) => pat.test(a.toLowerCase()));
+      if (found) return found.toLowerCase();
+    }
+    return null;
+  };
+
+  const role = asset.assetRole || 'equipment';
+  if (role === 'background') {
+    if (/\b(storm|thunder|lightning|tempest)\b/.test(hay)) {
+      const m = pick([/storm/, /night/, /pan/]);
+      if (m) return m;
+    }
+    if (/\b(night|midnight|dark|horror|moon)\b/.test(hay)) {
+      const m = pick([/night/, /storm/, /pan/]);
+      if (m) return m;
+    }
+    if (/\b(sunset|dusk|orange|gold)\b/.test(hay)) {
+      const m = pick([/sunset/, /dawn/, /pan/]);
+      if (m) return m;
+    }
+    if (/\b(pan|travel|walk|run|chase)\b/.test(hay)) {
+      const m = pick([/pan/, /day/, /dawn/]);
+      if (m) return m;
+    }
+    return (pick([/pan/, /day/, /night/, /static/]) || actions[0]).toLowerCase();
+  }
+
+  if (role === 'overlay') {
+    if (/\b(storm|heavy|clash|impact|burst|intense|rage)\b/.test(hay)) {
+      return (pick([/heavy/, /storm/, /burst/, /medium/]) || actions[0]).toLowerCase();
+    }
+    if (/\b(calm|quiet|gentle|soft|light|whisper)\b/.test(hay)) {
+      return (pick([/light/, /soft/, /medium/]) || actions[0]).toLowerCase();
+    }
+    return (pick([/medium/, /heavy/, /light/]) || actions[0]).toLowerCase();
+  }
+
+  if (/\b(run|sprint|gallop|scamper|chase|dash|rush|flee|race)\b/.test(hay)) {
+    const m = pick([/gallop/, /scamper/, /run/, /hop/, /fly/, /trot/, /walk/]);
+    if (m) return m;
+  }
+  if (/\b(jump|leap|hop|pounce|bound|bounce)\b/.test(hay)) {
+    const m = pick([/hop/, /jump/, /rear/, /fly/, /run/]);
+    if (m) return m;
+  }
+  if (/\b(attack|strike|slash|fire|shoot|roar|bite|clash|impact|alarm|beam)\b/.test(hay)) {
+    const m = pick([/attack/, /fire/, /slash/, /roar/, /beam/, /alarm/, /glow/, /pulse/]);
+    if (m) return m;
+  }
+  if (/\b(sniff|eat|chew|graze|search|inspect|examine|sense|uncover)\b/.test(hay)) {
+    const m = pick([/sniff/, /graze/, /chew/, /whisker/, /glow/, /scan/, /peck/]);
+    if (m) return m;
+  }
+  if (/\b(celebrate|victory|happy|wag|cheer|wave|dance|croak|pulse|glow)\b/.test(hay)) {
+    const m = pick([/wag/, /wave/, /croak/, /glow/, /pulse/, /celebrat/, /rear/]);
+    if (m) return m;
+  }
+  if (/\b(walk|travel|approach|roam|stalk|march)\b/.test(hay)) {
+    const m = pick([/walk/, /trot/, /glide/, /swim/, /cruise/, /scamper/]);
+    if (m) return m;
+  }
+  if (/\b(sit|rest|crouch|hide|wait|perch)\b/.test(hay)) {
+    const m = pick([/sit/, /crouch/, /perch/, /hover/, /idle/]);
+    if (m) return m;
+  }
+
+  // Prefer dynamic movement over flat idle if defaultAction implies motion
+  if (defaultAction && lowerMap.has(defaultAction.toLowerCase())) {
+    return defaultAction.toLowerCase();
+  }
+  return (pick([/walk/, /trot/, /hover/, /glow/, /idle/]) || actions[0]).toLowerCase();
 }
 
 function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   if (!state.captionEnabled || !Array.isArray(state.captions) || state.captions.length === 0) {
     return;
   }
-  const activeCue = state.captions.find((c) => t >= c.start && t <= c.end);
+  const activeIdx = state.captions.findIndex((c) => t >= c.start && t <= c.end);
+  const activeCue = activeIdx >= 0 ? state.captions[activeIdx] : null;
   if (!activeCue || !activeCue.text) return;
 
   const style = state.captionStyle || 'bottom';
   const cueDur = Math.max(0.25, activeCue.end - activeCue.start);
   const cueProg = clampNumber((t - activeCue.start) / cueDur, 0, 1, 0);
-  const fade = smoothstep(0, 0.14, cueProg) * (1 - smoothstep(0.86, 1.0, cueProg));
+  // Frame-0 instant hook readability: first cue starts crisp at alpha=1, subsequent cues pop quickly over 6%
+  const fadeIn = activeIdx === 0 ? 1.0 : smoothstep(0, 0.06, cueProg);
+  const fadeOut = 1 - smoothstep(0.92, 1.0, cueProg);
+  const fade = Math.max(0, Math.min(1, fadeIn * fadeOut));
+
+  // Split cue into punchy 4-5 word kinetic chunks so viewers stay glued without scanning a wall of text
+  const allWords = String(activeCue.text || '').trim().split(/\s+/).filter(Boolean);
+  if (allWords.length === 0) return;
+  const wordsPerChunk = isPortrait ? 4 : 6;
+  const chunkCount = Math.max(1, Math.ceil(allWords.length / wordsPerChunk));
+  const chunkIdx = Math.min(chunkCount - 1, Math.floor(cueProg * chunkCount));
+  const chunkWords = allWords.slice(chunkIdx * wordsPerChunk, (chunkIdx + 1) * wordsPerChunk);
+  const chunkLocalProg = clampNumber(cueProg * chunkCount - chunkIdx, 0, 0.999, 0);
+  const activeWordLocalIdx = Math.min(chunkWords.length - 1, Math.floor(chunkLocalProg * chunkWords.length));
+
+  // Subtle Remotion spring entrance per chunk so each new phrase has tactile snap
+  const springIn = spring(chunkLocalProg * 0.45, { stiffness: 360, damping: 16 });
+  const popScale = 0.94 + springIn * 0.06;
 
   ctx.save();
   ctx.globalAlpha = fade;
-  const fontSize = Math.round((isPortrait ? 20 : 21) * scale * (style === 'bold' ? 1.15 : 1.0));
-  ctx.font = `700 ${fontSize}px Inter, system-ui, sans-serif`;
-  ctx.textAlign = 'center';
+  const baseFont = isPortrait ? 19.5 : 21;
+  const fontSize = Math.round(baseFont * scale * (style === 'bold' ? 1.12 : 1.04) * popScale);
+  ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
 
-  const maxBoxW = W * (isPortrait ? 0.84 : 0.76);
-  const lines = wrapCaptionLines(ctx, activeCue.text, maxBoxW - 28 * scale);
+  const maxBoxW = W * (isPortrait ? 0.90 : 0.84);
+  const chunkText = chunkWords.join(' ');
+  const lines = wrapCaptionLines(ctx, chunkText, maxBoxW - 28 * scale);
   if (lines.length === 0) {
     ctx.restore();
     return;
   }
 
-  const lineH = fontSize * 1.28;
+  const lineH = fontSize * 1.26;
   const textBlockH = lines.length * lineH;
   const padX = 18 * scale;
-  const padY = 10 * scale;
+  const padY = 9 * scale;
 
   let longestLineW = 0;
   for (const ln of lines) {
-    const w = typeof ctx.measureText === 'function' ? ctx.measureText(ln).width : ln.length * fontSize * 0.55;
+    const w = typeof ctx.measureText === 'function' ? ctx.measureText(ln).width : ln.length * fontSize * 0.56;
     if (w > longestLineW) longestLineW = w;
   }
   const boxW = Math.min(maxBoxW, longestLineW + padX * 2);
   const boxH = textBlockH + padY * 2;
+  const inMetaphorShortsSafeZone = Boolean(
+    isPortrait && (state.chiaroscuroMode || (state.storyLayout && state.storyLayout !== 'standard'))
+  );
   const centerY =
-    style === 'center' ? H * 0.50 : style === 'bold' ? H * 0.82 : H * 0.89;
+    style === 'center'
+      ? H * 0.48
+      : inMetaphorShortsSafeZone
+      ? H * 0.755
+      : style === 'bold'
+      ? H * 0.855
+      : H * 0.875;
 
-  if (style === 'bold') {
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(3, 5 * scale);
-    ctx.strokeStyle = 'rgba(7, 8, 13, 0.92)';
-    for (let i = 0; i < lines.length; i++) {
-      const ly = centerY - textBlockH / 2 + lineH * (i + 0.5);
-      if (typeof ctx.strokeText === 'function') {
-        ctx.strokeText(lines[i], W / 2, ly);
-      }
-      ctx.fillStyle = i === lines.length - 1 ? '#F5CE4E' : '#FFFFFF';
-      ctx.fillText(lines[i], W / 2, ly);
-    }
-  } else {
+  if (style !== 'bold') {
     const bx = W / 2 - boxW / 2;
     const by = centerY - boxH / 2;
-    ctx.fillStyle = 'rgba(8, 11, 18, 0.82)';
-    ctx.strokeStyle = 'rgba(245, 206, 78, 0.35)';
-    ctx.lineWidth = 1.4 * scale;
+    ctx.fillStyle = 'rgba(6, 9, 16, 0.80)';
+    ctx.strokeStyle = 'rgba(245, 206, 78, 0.32)';
+    ctx.lineWidth = Math.max(1, 1.2 * scale);
     ctx.beginPath();
     if (typeof ctx.roundRect === 'function') {
-      ctx.roundRect(bx, by, boxW, boxH, 14 * scale);
+      ctx.roundRect(bx, by, boxW, boxH, 12 * scale);
     } else {
       ctx.rect(bx, by, boxW, boxH);
     }
     ctx.fill();
     ctx.stroke();
+  }
 
-    // Subtle progress accent along bottom edge
-    ctx.fillStyle = '#F5CE4E';
-    ctx.fillRect(bx + 12 * scale, by + boxH - 2.5 * scale, Math.max(0, (boxW - 24 * scale) * cueProg), 2 * scale);
+  // Render line word-by-word so the active spoken word pops in Studio Gold (#F5CE4E)
+  const spaceW = typeof ctx.measureText === 'function' ? ctx.measureText(' ').width : fontSize * 0.28;
+  let globalWordCursor = 0;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(3, 5.2 * scale);
+  ctx.strokeStyle = 'rgba(5, 7, 12, 0.94)';
+  ctx.textAlign = 'left';
 
-    ctx.fillStyle = '#F8FAFC';
-    for (let i = 0; i < lines.length; i++) {
-      const ly = by + padY + lineH * (i + 0.5);
-      ctx.fillText(lines[i], W / 2, ly);
+  for (let li = 0; li < lines.length; li++) {
+    const ly = centerY - textBlockH / 2 + lineH * (li + 0.5);
+    const lineWords = lines[li].split(/\s+/).filter(Boolean);
+    const lineWidths = lineWords.map((w) =>
+      typeof ctx.measureText === 'function' ? ctx.measureText(w).width : w.length * fontSize * 0.56
+    );
+    const totalLineW =
+      lineWidths.reduce((acc, w) => acc + w, 0) + spaceW * Math.max(0, lineWords.length - 1);
+    let cursorX = W / 2 - totalLineW / 2;
+
+    for (let wi = 0; wi < lineWords.length; wi++) {
+      const word = lineWords[wi];
+      const wWidth = lineWidths[wi];
+      const isActiveWord = globalWordCursor === activeWordLocalIdx;
+      const isPastWord = globalWordCursor < activeWordLocalIdx;
+      if (style === 'bold' && typeof ctx.strokeText === 'function') {
+        ctx.strokeText(word, cursorX, ly);
+      }
+      ctx.fillStyle = isActiveWord ? '#F5CE4E' : isPastWord ? '#F8FAFC' : 'rgba(226, 232, 240, 0.88)';
+      ctx.fillText(word, cursorX, ly);
+      cursorX += wWidth + spaceW;
+      globalWordCursor++;
     }
   }
   ctx.restore();
@@ -302,13 +967,67 @@ export function renderAt(
 ) {
   if (!ctx || !state) return;
 
-  const duration = clampNumber(state.duration, 4.0, 180.0, 12.0);
+  const duration = clampNumber(state.duration, 4.0, MAX_SCENE_DURATION, 12.0);
   const t = clampNumber(seconds, 0, duration, 0);
   // Normalized 0..12s choreography timeline so templates scale cleanly across any duration
   const u = (t / duration) * 12.0;
 
+  const theatreVals = state.cinemaKeyframesEnabled ? getTheatreValuesAtTime(t, state) : null;
+  const activeEmotion = theatreVals?.emotion
+    ? {
+        eyebrowTilt: theatreVals.emotion.eyebrowTilt,
+        headDroop: theatreVals.emotion.headDroop,
+        shoulderSlump: theatreVals.emotion.shoulderSlump,
+        breathingPace: theatreVals.emotion.breathingPace,
+      }
+    : getInterpolatedEmotionAtTime(state, t, 0.4);
+  const baseLightSource = getEffectiveLightSourceAtTime(state, t);
+  const activeLightSource = theatreVals?.lighting
+    ? {
+        ...baseLightSource,
+        enabled: theatreVals.lighting.enabled,
+        xPct: theatreVals.lighting.xPct,
+        yPct: theatreVals.lighting.yPct,
+        color: theatreVals.lighting.color,
+        radius: theatreVals.lighting.radius,
+        intensity: theatreVals.lighting.intensity,
+        flicker: theatreVals.lighting.flicker,
+      }
+    : baseLightSource;
+  const autoDramaticMood =
+    state.mood === 'candlelit_room' ||
+    state.mood === 'rainy_streetlamp' ||
+    state.mood === 'sunset_isolation' ||
+    state.mood === 'horror';
+  const effectiveRimLightEnabled = Boolean(
+    theatreVals?.lighting ? theatreVals.lighting.rimLight : (state.rimLightEnabled || autoDramaticMood || activeLightSource.enabled)
+  );
+  const effectiveRimLightColor = state.rimLightColor || activeLightSource.color || '#fde68a';
+  const effectiveVignetteStrength = theatreVals?.lighting
+    ? theatreVals.lighting.vignette
+    : (state.vignetteStrength ?? 0.55);
+  const effectiveSilhouetteMode = theatreVals?.emotion
+    ? theatreVals.emotion.silhouetteMode
+    : Boolean(state.silhouetteMode);
+  const effectiveAccentColor = theatreVals?.emotion
+    ? theatreVals.emotion.accentColor
+    : (state.accentColor || '#ef4444');
+  const effectiveLetterboxEnabled = theatreVals?.camera
+    ? theatreVals.camera.letterbox
+    : typeof state.letterboxEnabled === 'boolean' && state.letterboxEnabled
+    ? true
+    : state.orientation === '16:9' && (autoDramaticMood || Boolean(state.silhouetteMode));
+  const assetState = {
+    ...state,
+    silhouetteMode: effectiveSilhouetteMode,
+    accentColor: effectiveAccentColor,
+    emotion: activeEmotion,
+    lightSource: activeLightSource,
+  };
+
   const metrics = getStageMetrics(state.orientation, canvasWidth, canvasHeight);
   const { width: W, height: H, isPortrait, scale, groundY } = metrics;
+  const { glowCanvas, glowCtx } = state.bloomEnabled !== false ? getGlowBuffer(W, H) : { glowCanvas: null, glowCtx: null };
   const palette = getMoodPreset(state.mood);
   const catalog = Array.isArray(assetCatalog) ? assetCatalog : getAssetCatalog();
   const enabledSet = new Set(state.enabledAssetIds || []);
@@ -316,132 +1035,817 @@ export function renderAt(
   const template = state.storyTemplate || 'rescue';
   const zoom = clampNumber(state.cameraZoom, 0.85, 1.35, 1.0);
 
-  const hasHorse = Boolean(state.hasHorse || enabledSet.has('horse'));
-  const hasDog = Boolean(state.hasDog || enabledSet.has('dog_companion'));
-  const hasLantern = Boolean(state.hasLantern || enabledSet.has('lantern'));
-  const hasBackpack = Boolean(state.hasBackpack || enabledSet.has('backpack'));
-  const hasDroppedGear = Boolean(state.hasDroppedGear || enabledSet.has('dropped_gear'));
-  const hasShotgun = enabledSet.has('field_shotgun');
-  const hasHat = enabledSet.has('ranger_hat');
-  const hasScarf = enabledSet.has('explorer_scarf');
+  const shotsList = Array.isArray(state.sceneShots) ? state.sceneShots : [];
+  const imageLayers = Array.isArray(state.imageLayers) ? state.imageLayers : [];
+  const hybridFx = state.hybridFx || null;
+  const hasHybridContent =
+    imageLayers.length > 0 ||
+    Boolean(
+      hybridFx &&
+        (hybridFx.campfire?.enabled ||
+          hybridFx.sunbeams ||
+          hybridFx.mist ||
+          hybridFx.dustMotes ||
+          hybridFx.rainStreaks)
+    );
+  const backdropUrl = String(state.backdropImageUrl || '').trim();
+  const hasMetaphorLayout = Boolean(state.storyLayout && state.storyLayout !== 'standard');
+  const isBlankStage =
+    !hasMetaphorLayout &&
+    !String(state.storyTitle || '').trim() &&
+    enabledSet.size === 0 &&
+    !state.hasHorse &&
+    !state.hasDog &&
+    !state.hasLantern &&
+    !state.hasBackpack &&
+    !state.hasDroppedGear &&
+    shotsList.length === 0 &&
+    (!Array.isArray(state.captions) || state.captions.length === 0) &&
+    (!state.creatureType || state.creatureType === 'auto') &&
+    !state.twoFriendsMode;
 
-  const fallenWorldX = isPortrait ? W * 0.80 : W * 0.74;
-  const startWorldX = isPortrait ? W * 0.14 : W * 0.08;
-  const maxCamX =
-    template === 'chase'
-      ? isPortrait
-        ? W * 0.42
-        : W * 0.28
-      : isPortrait
-      ? W * 0.26
-      : W * 0.13;
-  const camX =
-    template === 'chase'
-      ? smoothstep(0.0, 9.6, u) * maxCamX
-      : easeInOutCubic(smoothstep(0.0, 5.6, u)) * maxCamX;
+  if (isBlankStage && !hasHybridContent) {
+    // Pure obsidian base — no hardcoded preview template; Refine Frame owns the stage viewport cleanly
+    ctx.fillStyle = '#05060b';
+    ctx.fillRect(0, 0, W, H);
+    const soloBackdropImg = getLoadedBackdropImage(backdropUrl);
+    if (soloBackdropImg) {
+      drawCoverBackdropImage(ctx, soloBackdropImg, W, H, state.backdropOpacity ?? 0.92, 0);
+    }
+    return;
+  }
+
+  if (isBlankStage && hasHybridContent) {
+    // Standalone Image-to-2.5D Hybrid Scene Mode (render uploaded PNG/JPG layers + live environmental FX without template actors)
+    const pDepth = clampNumber(state.parallaxDepth, 0, 1.5, 0.35);
+    const swayX = Math.sin(t * 0.55) * W * 0.025 * pDepth;
+    const swayY = Math.cos(t * 0.42) * H * 0.015 * pDepth;
+    ctx.fillStyle = '#05060b';
+    ctx.fillRect(0, 0, W, H);
+    const soloBackdropImg = getLoadedBackdropImage(backdropUrl);
+    if (soloBackdropImg) {
+      drawCoverBackdropImage(ctx, soloBackdropImg, W, H, state.backdropOpacity ?? 0.92, 0);
+    }
+    ctx.save();
+    if (Math.abs(zoom - 1.0) > 0.005) {
+      ctx.translate(W * 0.5, H * 0.5);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-W * 0.5, -H * 0.5);
+    }
+    drawHybridImageLayersPass(ctx, imageLayers, 'background', metrics, t, swayX, swayY, 0, zoom - 1);
+    drawHybridImageLayersPass(ctx, imageLayers, 'midground', metrics, t, swayX, swayY, 0, zoom - 1);
+    drawHybridEnvironmentalFx(ctx, glowCtx, metrics, t, hybridFx, activeLightSource);
+    drawHybridImageLayersPass(ctx, imageLayers, 'foreground', metrics, t, swayX, swayY, 0, zoom - 1);
+    ctx.restore();
+    if (glowCanvas && glowCtx && state.bloomEnabled !== false) {
+      const bloomAlpha = clampNumber(state.bloomIntensity, 0, 1.5, 0.65) * 0.68;
+      if (bloomAlpha > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = Math.min(0.9, bloomAlpha);
+        if ('filter' in ctx) ctx.filter = 'blur(10px)';
+        ctx.drawImage(glowCanvas, 0, 0, W, H);
+        ctx.restore();
+      }
+    }
+    drawDynamicVignette(ctx, W, H, effectiveVignetteStrength);
+    drawLetterboxBars(ctx, W, H, effectiveLetterboxEnabled, state.letterboxAmount ?? 0.09, isPortrait);
+    return;
+  }
+
+  const activeShot = getActiveShotAtTime(state, t);
+  const hasDiscreteShots = shotsList.length >= 2 && Boolean(activeShot);
+  const shotIndex = activeShot ? Math.max(0, shotsList.findIndex((s) => s === activeShot)) : 0;
+  const prevShot = hasDiscreteShots && shotIndex > 0 ? shotsList[shotIndex - 1] : null;
+  const shotSpan = activeShot ? Math.max(0.25, (activeShot.end ?? duration) - (activeShot.start ?? 0)) : duration;
+  const shotProg = activeShot ? clampNumber((t - (activeShot.start ?? 0)) / shotSpan, 0, 1, 0) : u / 12.0;
+
+  // Per-scene asset visibility window: when discrete shots carry `activeAssetIds`, only show assets bound to this scene
+  const hasPerSceneBindings = hasDiscreteShots && Array.isArray(activeShot?.activeAssetIds);
+  const sceneEnabledSet = hasPerSceneBindings
+    ? new Set(activeShot.activeAssetIds)
+    : enabledSet;
+
+  const hasHorse = hasPerSceneBindings ? sceneEnabledSet.has('horse') : Boolean(state.hasHorse || sceneEnabledSet.has('horse'));
+  const hasDog = hasPerSceneBindings ? sceneEnabledSet.has('dog_companion') : Boolean(state.hasDog || sceneEnabledSet.has('dog_companion'));
+  const hasLantern = hasPerSceneBindings ? sceneEnabledSet.has('lantern') : Boolean(state.hasLantern || sceneEnabledSet.has('lantern'));
+  const hasBackpack = hasPerSceneBindings ? sceneEnabledSet.has('backpack') : Boolean(state.hasBackpack || sceneEnabledSet.has('backpack'));
+  const hasDroppedGear = hasPerSceneBindings ? sceneEnabledSet.has('dropped_gear') : Boolean(state.hasDroppedGear || sceneEnabledSet.has('dropped_gear'));
+  const hasShotgun = sceneEnabledSet.has('field_shotgun');
+  const hasLongbow = sceneEnabledSet.has('longbow');
+  const hasHat = sceneEnabledSet.has('ranger_hat');
+  const hasScarf = sceneEnabledSet.has('explorer_scarf');
+
+  const shotText = `${activeShot?.action || ''} ${activeShot?.visualCue || ''} ${activeShot?.captionText || ''}`.toLowerCase();
+  const storyContext = [
+    state.storyTitle || '',
+    state.ttsText || '',
+    ...shotsList.map((s) => `${s.action || ''} ${s.visualCue || ''} ${s.captionText || ''}`),
+  ]
+    .join(' ')
+    .toLowerCase();
 
   const customBgs = [];
   const customChars = [];
+  const customOpponentCharsRaw = [];
+  let heroOverrideChar = null;
+  const isWorkshopScene =
+    state.sceneTheme === 'workshop' ||
+    activeShot?.bgTheme === 'workshop' ||
+    /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike|assemble.*bike)\b/.test(storyContext);
+  const isWorkshopWorking =
+    isWorkshopScene &&
+    /\b(build|work|wrench|weld|assemble|repair|craft|grind|fix|tune|polish|hammer)\b/.test(shotText);
+  const workshopExteriorAlpha =
+    isWorkshopScene && (!hasDiscreteShots ? smoothstep(0.0, 0.3, 1 - u / 3.5) : shotIndex === 0 ? 1 - smoothstep(0.15, 0.72, shotProg) : 0);
+  const workshopZoomBoost =
+    isWorkshopScene && hasDiscreteShots && shotIndex === 0
+      ? lerp(0.88, 1.18, easeInOutCubic(smoothstep(0.0, 0.82, shotProg)))
+      : 1.0;
+
+  let customMountAsset = null;
+  const customStageProps = [];
   const customEquip = [];
   const customOverlays = [];
   for (const asset of catalog) {
-    if (!asset.isCustom || !enabledSet.has(asset.id)) continue;
+    if ((!asset.isCustom && !asset.drawCode) || !sceneEnabledSet.has(asset.id)) continue;
     const role = asset.assetRole || 'equipment';
-    if (role === 'background') customBgs.push(asset);
-    else if (role === 'character') customChars.push(asset);
-    else if (role === 'overlay') customOverlays.push(asset);
-    else customEquip.push(asset);
-  }
-
-  ctx.save();
-  if (Math.abs(zoom - 1.0) > 0.005) {
-    const pivotX = W * 0.5;
-    const pivotY = groundY - 52 * scale;
-    ctx.translate(pivotX, pivotY);
-    ctx.scale(zoom, zoom);
-    ctx.translate(-pivotX, -pivotY);
-  }
-
-  if (customBgs.length > 0) {
-    ctx.fillStyle = palette.skyTop || '#07080d';
-    ctx.fillRect(0, 0, W, H);
-    for (const bgAsset of customBgs) {
-      renderCustomSceneLayer(ctx, bgAsset, {
-        width: W,
-        height: H,
-        groundY,
-        camX,
-        t: u,
-        scale,
-        state,
-        palette,
-      });
+    const assetLabel = `${asset.name || ''} ${(asset.tags || []).join(' ')} ${asset.subCategory || ''}`.toLowerCase();
+    const isMountCandidate =
+      !customMountAsset &&
+      asset.id !== 'horse' &&
+      (asset.gripType === 'mount' ||
+        (/\b(donkey|horse|mule|pony|camel|elephant|bike|bicycle|motorcycle|car|vehicle|sleigh|wagon|boat)\b/.test(assetLabel) &&
+          role !== 'background' &&
+          role !== 'overlay'));
+    if (isMountCandidate) {
+      customMountAsset = asset;
+    } else if (role === 'background') customBgs.push(asset);
+    else if (role === 'character') {
+      const charText = assetLabel;
+      const isHeroOverride =
+        !heroOverrideChar &&
+        (asset.heroOverride === true ||
+          asset.gripType === 'hero_override' ||
+          /\/\/\s*@role\s*:\s*hero\b/i.test(String(asset.drawCode || '')) ||
+          (asset.subCategory === 'Heroes' && asset.id !== 'forest_ranger'));
+      const isOppChar =
+        !isHeroOverride &&
+        (asset.gripType === 'opponent' ||
+          /\b(monster|beast|dragon|wyvern|drake|ghost|demon|villain|enemy|rival|boss|giant|creature)\b/.test(charText));
+      if (isHeroOverride) heroOverrideChar = asset;
+      else if (isOppChar) customOpponentCharsRaw.push(asset);
+      else customChars.push(asset);
+    } else if (role === 'overlay') customOverlays.push(asset);
+    else if (
+      asset.gripType === 'ground_prop' ||
+      asset.subCategory === 'Structures' ||
+      asset.subCategory === 'Ground Props'
+    ) {
+      customStageProps.push(asset);
+    } else {
+      customEquip.push(asset);
     }
-  } else {
-    drawEnvironmentBackdrop(ctx, metrics, t, camX, palette, state.mood, state.sceneTheme || 'forest');
+  }
+  // Never render duplicate stacked dragons/bosses on the same opponent coordinate; keep the highest-detail opponent
+  const customOpponentChars = customOpponentCharsRaw
+    .slice()
+    .sort((a, b) => String(b.drawCode || '').length - String(a.drawCode || '').length)
+    .slice(0, 1);
+
+  // Spotlight custom characters in stories instead of falling back to the hardcoded Forest Ranger rig
+  const explicitlyWantsBuiltInRanger = (state.enabledAssetIds || []).includes('forest_ranger');
+  if (
+    !heroOverrideChar &&
+    customChars.length > 0 &&
+    !explicitlyWantsBuiltInRanger
+  ) {
+    heroOverrideChar = customChars.shift();
   }
 
-  // Target figure / relic positioning per template
+  if (hasMetaphorLayout) {
+    renderMetaphorStoryLayout({
+      ctx,
+      metrics,
+      t,
+      duration,
+      state,
+      palette,
+      activeShot,
+      drawCaptionsOverlay,
+      sceneAssets: {
+        customBgs,
+        heroOverrideChar,
+        customChars,
+        customOpponentChars,
+        customStageProps,
+        customEquip,
+        customOverlays,
+        hasHorse,
+        hasDog,
+        hasLantern,
+        hasBackpack,
+        hasShotgun,
+        hasLongbow,
+        hasHat,
+        hasScarf,
+      },
+      assetState,
+      shotText,
+      glowCtx,
+      resolveCustomAssetAction,
+    });
+    if (allowAudio && sfxEngine) {
+      sfxEngine.syncPlayback(t, state, true);
+    }
+    return;
+  }
+
+  const isMeleeClashScene =
+    hasDiscreteShots &&
+    /\b(collide|blade|sword|axe|clash|strike|steel|duel|punch|kick|melee|hand-to-hand)\b/.test(shotText);
+
+  const hasRangedBowCue =
+    hasDiscreteShots &&
+    /\b(crossbow|longbow|bowstring|bow|bolt|arrow)\b/.test(shotText);
+  const weaponMode = state.weaponMode || 'auto';
+  const useLongbow =
+    weaponMode === 'unarmed' || isMeleeClashScene
+      ? false
+      : weaponMode === 'longbow'
+      ? true
+      : weaponMode === 'shotgun'
+      ? false
+      : hasLongbow || hasRangedBowCue;
+  const effectiveShotgun =
+    weaponMode === 'unarmed' || isMeleeClashScene
+      ? false
+      : weaponMode === 'shotgun'
+      ? true
+      : weaponMode === 'longbow'
+      ? false
+      : hasShotgun;
+
+  const creatureType = state.creatureType || 'auto';
+  const isBeastStory =
+    creatureType === 'beast' ||
+    (creatureType === 'auto' && !hasPerSceneBindings && /\b(beast|monster|dragon|demon|predator)\b/.test(storyContext));
+  const isGhostStory =
+    creatureType === 'ghost' ||
+    (creatureType === 'auto' && !hasPerSceneBindings && /\b(ghost|phantom|specter|wraith)\b/.test(storyContext));
+
+  const animalEntMode = state.animalEntrance || 'auto';
+  const animalJumpDur = hasDiscreteShots ? Math.min(3.6, Math.max(1.8, shotSpan * 0.72)) : 3.2;
+  const animalJumpingIn = (animalEntMode === 'jump_in' || animalEntMode === 'ambush_leap') && t <= animalJumpDur;
+  const animalJumpProg = animalJumpingIn ? clampNumber(t / animalJumpDur, 0, 1, 0) : 1;
+  const animalJumpArcY =
+    animalEntMode === 'jump_in' || animalEntMode === 'ambush_leap'
+      ? Math.sin(animalJumpProg * Math.PI) * (animalEntMode === 'ambush_leap' ? 76 : 62) * scale * (animalJumpProg < 1 ? 1 : 0)
+      : 0;
+  const animalJumpDustT =
+    (animalEntMode === 'jump_in' || animalEntMode === 'ambush_leap') && t >= animalJumpDur - 0.12 && t <= animalJumpDur + 0.55
+      ? clampNumber((t - (animalJumpDur - 0.12)) / 0.65, 0, 1, 0)
+      : 0;
+
+  const heroEntMode = state.heroEntrance || 'auto';
+  const heroJumpArcY =
+    heroEntMode === 'jump_in' && t <= animalJumpDur
+      ? Math.sin(clampNumber(t / animalJumpDur, 0, 1, 0) * Math.PI) * 54 * scale
+      : 0;
+
+  const fallenWorldX = isPortrait ? W * 0.76 : W * 0.70;
+  const startWorldX = isPortrait ? W * 0.22 : W * 0.22;
+  const maxCamX =
+    template === 'chase'
+      ? isPortrait
+        ? W * 0.36
+        : W * 0.24
+      : isPortrait
+      ? W * 0.20
+      : W * 0.11;
+  const camX =
+    template === 'chase'
+      ? smoothstep(0.0, 9.6, u) * maxCamX
+      : hasDiscreteShots
+      ? easeInOutCubic(smoothstep(0.0, duration * 0.55, t)) * maxCamX
+      : easeInOutCubic(smoothstep(0.0, 5.6, u)) * maxCamX;
+  // Continuous speed-matched background parallax scroll across all scenes (no sudden jumps on cuts)
+  let bgCamX = camX + t * (isPortrait ? 32 : 28) * scale;
+  if (hasDiscreteShots && shotsList.length > 0) {
+    const getShotScrollSpeed = (sh, shIdx) => {
+      // Viral Frame-1 Hook: keep Shot 0 background calm & atmospheric (no frantic scrolling) unless explicit tracking chase
+      if (shIdx === 0 && sh?.camera !== 'action_tracking') {
+        return 4 * scale;
+      }
+      const txt = `${sh?.action || ''} ${sh?.visualCue || ''}`.toLowerCase();
+      if (/\b(run|sprint|dash|gallop|chase|rush|ride|riding)\b/.test(txt) || sh?.camera === 'action_tracking') {
+        return (isPortrait ? 72 : 64) * scale;
+      }
+      if (/\b(walk|trot|travel|march|advance)\b/.test(txt) || sh?.camera === 'wide_establishing') {
+        return (isPortrait ? 36 : 32) * scale;
+      }
+      return 5 * scale;
+    };
+    let accScroll = 0;
+    for (let sIdx = 0; sIdx < shotsList.length; sIdx++) {
+      const sh = shotsList[sIdx];
+      const s0 = Number(sh.start ?? 0);
+      const s1 = Number(sh.end ?? s0 + 4);
+      if (t >= s1) {
+        accScroll += Math.max(0, s1 - s0) * getShotScrollSpeed(sh, sIdx);
+      } else if (t > s0) {
+        accScroll += (t - s0) * getShotScrollSpeed(sh, sIdx);
+        break;
+      } else {
+        break;
+      }
+    }
+    bgCamX = camX + accScroll;
+  }
+
+  const isArenaCombat = state.sceneTheme === 'arena';
+
+  // Target figure / beast / relic positioning
   let targetWorldX = fallenWorldX;
+  let oppIsTranslating = false;
   if (template === 'chase') {
-    const runnerEsc = lerp(W * 0.46, W * 0.94, easeInOutCubic(smoothstep(0.0, 8.8, u)));
+    const runnerEsc = lerp(W * 0.48, W * 0.84, easeInOutCubic(smoothstep(0.0, 8.8, u)));
     targetWorldX = runnerEsc;
+    oppIsTranslating = u < 8.8;
+  } else if (isArenaCombat || isBeastStory || isGhostStory || customOpponentChars.length > 0) {
+    const enterEnd = hasDiscreteShots ? duration * 0.45 : 2.8;
+    const oppAdvance = animalEntMode === 'jump_in' || animalEntMode === 'ambush_leap'
+      ? easeInOutCubic(animalJumpProg)
+      : easeInOutCubic(smoothstep(0.0, enterEnd, t));
+    oppIsTranslating = oppAdvance > 0.01 && oppAdvance < 0.99;
+    const oppKnockback = hasDiscreteShots
+      ? (activeShot?.camera === 'impact_closeup' || (activeShot?.camera === 'victory_wide' && /\b(dragon|beast)\b/.test(storyContext))
+        ? smoothstep(0.15, 0.75, shotProg) * 32 * scale
+        : 0)
+      : smoothstep(8.4, 9.6, u) * 32 * scale;
+    const oppStartX = animalEntMode === 'jump_in' || animalEntMode === 'ambush_leap' ? W * 1.12 : W * 0.88;
+    targetWorldX = lerp(oppStartX, W * (isPortrait ? 0.72 : 0.62), oppAdvance) + oppKnockback;
   }
   const targetScreenX = targetWorldX - camX;
 
-  if (hasDroppedGear && template === 'rescue') {
-    drawDroppedGear(ctx, targetScreenX, groundY, scale);
-  }
-
-  // Helper world motion per template
-  const stopGap = template === 'standoff' ? 128 * scale : template === 'chase' ? 54 * scale : 46 * scale;
+  // Hero world motion
+  const stopGap = isArenaCombat || isMeleeClashScene
+    ? 34 * scale
+    : isBeastStory || isGhostStory || useLongbow || template === 'standoff'
+    ? (isPortrait ? 128 : 168) * scale
+    : template === 'chase'
+    ? 54 * scale
+    : 46 * scale;
   const targetHelperX = targetWorldX - stopGap;
-  const horseStopX = targetWorldX - (template === 'standoff' ? 165 * scale : 105 * scale);
+  const horseStopX = targetWorldX - (template === 'standoff' || useLongbow ? 165 * scale : 105 * scale);
 
   let helperWorldX;
+  let heroIsTranslating = false;
   if (template === 'chase') {
     const chaseProg = easeInOutCubic(smoothstep(0.0, 8.6, u));
     helperWorldX = lerp(startWorldX, targetHelperX, chaseProg);
+    heroIsTranslating = chaseProg > 0.01 && chaseProg < 0.99;
+  } else if (isArenaCombat) {
+    const heroAdvance = easeInOutCubic(smoothstep(0.0, 2.8, u));
+    const clashDash = Math.sin(Math.max(0, u - 2.8) * 1.4) * smoothstep(2.8, 3.4, u) * (1 - smoothstep(9.2, 10.2, u)) * 8 * scale;
+    helperWorldX = lerp(startWorldX, W * 0.48, heroAdvance) + clashDash;
+    heroIsTranslating = heroAdvance > 0.01 && heroAdvance < 0.99;
+  } else if (hasDiscreteShots) {
+    const shot0Cam = shotsList[0]?.camera || 'hero_closeup';
+    const holdShot0Hook = shot0Cam === 'hero_closeup' || shot0Cam === 'opponent_closeup' || shot0Cam === 'impact_closeup';
+    const marchStart = holdShot0Hook ? Number(shotsList[0]?.end || 3.0) : 0;
+    const marchEnd = Math.max(marchStart + 2.2, Math.min(duration * 0.42, marchStart + 4.5));
+    const marchProg = easeInOutCubic(smoothstep(marchStart, marchEnd, t));
+    const trackDash = activeShot?.camera === 'action_tracking' ? Math.sin(shotProg * Math.PI) * 18 * scale : 0;
+    const meleeLunge = isMeleeClashScene ? Math.sin(smoothstep(0.08, 0.72, shotProg) * Math.PI) * 12 * scale : 0;
+    helperWorldX = lerp(startWorldX, targetHelperX, marchProg) + trackDash + meleeLunge;
+    heroIsTranslating =
+      (marchProg > 0.01 && marchProg < 0.99) ||
+      activeShot?.camera === 'action_tracking' ||
+      (isMeleeClashScene && shotProg > 0.08 && shotProg < 0.72);
   } else if (hasHorse) {
     const rideProg = easeInOutCubic(smoothstep(0.0, 4.7, u));
     const dismountApproach = easeInOutCubic(smoothstep(5.0, 6.1, u));
     helperWorldX =
       lerp(startWorldX, horseStopX, rideProg) +
       dismountApproach * (targetHelperX - horseStopX);
+    heroIsTranslating = dismountApproach > 0.01 && dismountApproach < 0.99;
   } else {
-    helperWorldX = lerp(startWorldX, targetHelperX, easeInOutCubic(smoothstep(0.0, 5.9, u)));
+    const walkProg = easeInOutCubic(smoothstep(0.0, 5.9, u));
+    helperWorldX = lerp(startWorldX, targetHelperX, walkProg);
+    heroIsTranslating = walkProg > 0.01 && walkProg < 0.99;
   }
   const helperScreenX = helperWorldX - camX;
 
+  const heroScaleMul = clampNumber(state.heroScale, 0.75, 1.45, 1.0);
+  const compScale = scale * clampNumber(state.companionScale, 0.75, 1.45, 1.0);
+  const dogWorldXPreview =
+    animalEntMode === 'jump_in' || animalEntMode === 'ambush_leap'
+      ? lerp(W * 1.08, Math.min(W * 0.66, targetHelperX + 52 * scale), easeInOutCubic(animalJumpProg))
+      : lerp(startWorldX + 48 * scale, targetWorldX - 72 * scale, easeInOutCubic(smoothstep(0.0, template === 'chase' ? 7.8 : 3.6, u))) +
+        easeInOutCubic(smoothstep(3.6, 5.8, u)) * 12 * scale;
+  const dogScreenXPreview = dogWorldXPreview - camX;
+  const companionScreenXPreview =
+    customChars.length > 0
+      ? helperScreenX - 46 * scale
+      : hasDog
+      ? dogScreenXPreview
+      : targetScreenX;
+
+  const computeShotCamera = (shotObj, prog) => {
+    const cam = shotObj?.camera || 'wide_establishing';
+    const focalHint = shotObj?.focalEntity || 'auto';
+    const focalTargetX =
+      focalHint === 'hero'
+        ? helperScreenX
+        : focalHint === 'companion'
+        ? companionScreenXPreview
+        : focalHint === 'prop'
+        ? targetScreenX
+        : customOpponentChars.length > 0 || isBeastStory || isGhostStory || isArenaCombat
+        ? targetScreenX
+        : hasDog && !hasDroppedGear && template !== 'rescue'
+        ? dogScreenXPreview
+        : targetScreenX;
+
+    let z = zoom;
+    let px = W * 0.5;
+    let py = groundY - 50 * scale;
+
+    switch (cam) {
+      case 'wide_isolation':
+        z = hasDiscreteShots ? lerp(0.94, 1.0, easeInOutCubic(prog)) : 0.95;
+        px = W * 0.5;
+        py = groundY - 56 * scale;
+        break;
+      case 'wide_establishing':
+        z = hasDiscreteShots
+          ? activeShot?.scene === 1
+            ? lerp(1.22, 1.08, easeInOutCubic(prog))
+            : lerp(1.04, 1.18, easeInOutCubic(prog))
+          : 1.02;
+        px = clampNumber(lerp(W * 0.5, lerp(helperScreenX, focalTargetX, 0.5), 0.45), W * 0.2, W * 0.8, W * 0.5);
+        py = groundY - 46 * scale;
+        break;
+      case 'hero_closeup':
+        z = hasDiscreteShots ? lerp(1.52, 1.72, smoothstep(0, 1, prog)) : 1.56;
+        px = clampNumber(helperScreenX + 6 * scale, W * 0.18, W * 0.82, W * 0.45);
+        py = groundY - 58 * heroScaleMul * scale;
+        break;
+      case 'opponent_closeup': {
+        z = hasDiscreteShots ? lerp(1.48, 1.68, smoothstep(0, 1, prog)) : 1.52;
+        px = clampNumber(focalTargetX - 4 * scale, W * 0.18, W * 0.82, W * 0.58);
+        const oppHeightOffset = focalHint === 'prop' ? 26 : focalHint === 'companion' ? 38 : 52;
+        py = groundY - oppHeightOffset * compScale;
+        break;
+      }
+      case 'action_tracking':
+        z = hasDiscreteShots ? lerp(1.22, 1.38, easeInOutCubic(prog)) : 1.24;
+        px = clampNumber(lerp(helperScreenX, focalTargetX, 0.44), W * 0.2, W * 0.8, W * 0.5);
+        py = groundY - 48 * scale;
+        break;
+      case 'impact_closeup':
+        z = hasDiscreteShots ? lerp(1.46, 1.64, smoothstep(0, 0.45, prog)) : 1.48;
+        px = clampNumber(lerp(helperScreenX, focalTargetX, 0.56), W * 0.2, W * 0.8, W * 0.5);
+        py = groundY - 46 * scale;
+        break;
+      case 'victory_wide':
+      default:
+        z = hasDiscreteShots && cam === 'victory_wide' ? lerp(1.08, 1.0, easeInOutCubic(prog)) : 1.0;
+        px = clampNumber(lerp(W * 0.5, lerp(helperScreenX, focalTargetX, 0.45), 0.3), W * 0.2, W * 0.8, W * 0.5);
+        py = groundY - 50 * scale;
+        break;
+    }
+
+    // Per-shot custom push-in / pull-out & pan target overrides
+    if (Number.isFinite(shotObj?.zoomStart) || Number.isFinite(shotObj?.zoomEnd)) {
+      const zs = Number.isFinite(shotObj?.zoomStart) ? shotObj.zoomStart : z;
+      const ze = Number.isFinite(shotObj?.zoomEnd) ? shotObj.zoomEnd : zs;
+      z = lerp(zs, ze, easeInOutCubic(prog));
+    }
+    if (cam === 'hero_closeup' || cam === 'opponent_closeup' || cam === 'impact_closeup') {
+      z = Math.max(1.62, z);
+    }
+    const panTgt = shotObj?.panTarget || 'auto';
+    if (panTgt === 'hero') {
+      px = clampNumber(helperScreenX, W * 0.12, W * 0.88, px);
+    } else if (panTgt === 'opponent') {
+      px = clampNumber(focalTargetX, W * 0.12, W * 0.88, px);
+    } else if (panTgt === 'center' || panTgt === 'wide_isolation') {
+      px = W * 0.5;
+    } else if (panTgt === 'custom') {
+      px = clampNumber(W * (0.5 + (Number(shotObj?.panX) || 0)), W * 0.12, W * 0.88, W * 0.5);
+      py = clampNumber(groundY - 50 * scale + H * (Number(shotObj?.panY) || 0), Math.max(H * 0.25, groundY - 110 * scale), groundY - 18 * scale, py);
+    }
+    py = clampNumber(py, Math.max(H * 0.25, groundY - 110 * scale), groundY - 18 * scale, groundY - 50 * scale);
+    return { z, px, py };
+  };
+
+  // Discrete Multi-Shot Cinematic Camera Framing with smooth shot-boundary easing & deterministic shake
+  let shotZoom = zoom;
+  let pivotX = W * 0.5;
+  let pivotY = groundY - 52 * scale;
+  let shakeX = 0;
+  let shakeY = 0;
+  const shotCam = activeShot?.camera || '';
+  const isCloseupShot = shotCam === 'hero_closeup' || shotCam === 'opponent_closeup';
+
+  if (Math.abs(zoom - 1.0) <= 0.01) {
+    const currCam = computeShotCamera(activeShot, shotProg);
+    const whipEnd = Math.min(0.22, 0.32 / Math.max(0.6, shotSpan));
+    if (hasDiscreteShots && prevShot && shotProg < whipEnd) {
+      const prevCam = computeShotCamera(prevShot, 1.0);
+      const blend = springOvershoot(smoothstep(0.0, whipEnd, shotProg), 0.11);
+      shotZoom = lerp(prevCam.z, currCam.z, blend);
+      pivotX = lerp(prevCam.px, currCam.px, blend);
+      pivotY = lerp(prevCam.py, currCam.py, blend);
+    } else {
+      shotZoom = currCam.z;
+      pivotX = currCam.px;
+      pivotY = currCam.py;
+    }
+
+    const hasImpactCue =
+      shotCam === 'impact_closeup' ||
+      /\b(impact|clash|hit|strike|burst|boom|explode|shockwave|collide)\b/.test(shotText);
+    if (hasImpactCue) {
+      const impactEnv = hasDiscreteShots
+        ? smoothstep(0.06, 0.24, shotProg) * (1 - smoothstep(0.35, 0.72, shotProg))
+        : isArenaCombat
+        ? Math.abs(Math.sin(t * 6.5))
+        : smoothstep(7.8, 8.6, u) * (1 - smoothstep(8.6, 9.6, u));
+      const shakeScale = clampNumber(state.cameraShake, 0, 2.0, 1.0);
+      shakeX = (Math.sin(t * 58) + 0.45 * Math.sin(t * 91)) * 3.2 * scale * impactEnv * shakeScale;
+      shakeY = (Math.cos(t * 47) + 0.35 * Math.cos(t * 79)) * 2.2 * scale * impactEnv * shakeScale;
+    }
+  }
+
+  if (theatreVals?.camera) {
+    shotZoom = clampNumber(shotZoom * theatreVals.camera.zoom, 0.55, 2.5, shotZoom);
+    pivotX = clampNumber(pivotX + theatreVals.camera.panX * W, W * 0.08, W * 0.92, pivotX);
+    pivotY = clampNumber(pivotY + theatreVals.camera.panY * H, H * 0.08, H * 0.92, pivotY);
+  }
+
+  // Deterministic handheld breathing sway (slow, organic motion even during silent beats)
+  const breathAmt = clampNumber(
+    theatreVals?.camera?.handheldBreathing ?? state.breathingIntensity,
+    0,
+    1.0,
+    0.25
+  );
+  const breathX = breathAmt > 0.01 ? (Math.sin(t * 0.85) * 2.4 + Math.cos(t * 0.43) * 1.1) * scale * breathAmt : 0;
+  const breathY = breathAmt > 0.01 ? (Math.cos(t * 0.72) * 2.0 + Math.sin(t * 1.15) * 0.8) * scale * breathAmt : 0;
+
+  // 2.5D Layer Parallax offsets derived from camera pivot relative to stage center
+  const parallaxDepth = clampNumber(
+    theatreVals?.camera?.parallaxDepth ?? state.parallaxDepth,
+    0,
+    1.5,
+    0.35
+  );
+  const panOffsetX = (pivotX - W * 0.5) * parallaxDepth;
+  const panOffsetY = (pivotY - (groundY - 50 * scale)) * parallaxDepth;
+
+  // Paint full canvas edge-to-edge before camera transform so shakes/zooms never expose unrendered black frame borders
+  ctx.fillStyle = palette.skyTop || '#07080d';
+  ctx.fillRect(0, 0, W, H);
+
+  const camTiltRad =
+    shotCam === 'action_tracking'
+      ? Math.sin(t * 1.4) * 0.016
+      : shotCam === 'impact_closeup'
+      ? -0.024 * Math.sin(shotProg * Math.PI)
+      : 0;
+  const effShotZoom = shotZoom * workshopZoomBoost;
+
+  ctx.save();
+  ctx.translate(shakeX + breathX, shakeY + breathY);
+  if (Math.abs(effShotZoom - 1.0) > 0.005 || Math.abs(camTiltRad) > 0.001) {
+    ctx.translate(pivotX, pivotY);
+    if (Math.abs(camTiltRad) > 0.001) ctx.rotate(camTiltRad);
+    ctx.scale(effShotZoom, effShotZoom);
+    ctx.translate(-pivotX, -pivotY);
+  }
+  if (glowCtx) {
+    glowCtx.save();
+    glowCtx.translate(shakeX + breathX, shakeY + breathY);
+    if (Math.abs(effShotZoom - 1.0) > 0.005 || Math.abs(camTiltRad) > 0.001) {
+      glowCtx.translate(pivotX, pivotY);
+      if (Math.abs(camTiltRad) > 0.001) glowCtx.rotate(camTiltRad);
+      glowCtx.scale(effShotZoom, effShotZoom);
+      glowCtx.translate(-pivotX, -pivotY);
+    }
+  }
+
+  // Pass 1: Far Background (lagging 2.5D parallax)
+  const resolvedShotTheme =
+    activeShot?.bgTheme ||
+    (isWorkshopScene && !/\b(outside|road|highway|forest|mountain|cyber)\b/.test(shotText)
+      ? 'workshop'
+      : /\b(arena|ring|box|fight|duel|clash|colosseum)\b/.test(shotText)
+      ? 'arena'
+      : /\b(market|bazaar|stall|vendor|shop|town\s+square)\b/.test(shotText)
+      ? 'market'
+      : /\b(city|cyber|neon|street|building|alley|tower|urban)\b/.test(shotText)
+      ? 'cyber'
+      : /\b(space|star|cosmos|galaxy|void|magic|portal|dream|sky)\b/.test(shotText)
+      ? 'cosmic'
+      : /\b(mountain|cliff|summit|peak|ridge|volcano|snow|hill)\b/.test(shotText)
+      ? 'mountain'
+      : state.sceneTheme || 'forest');
+  ctx.save();
+  ctx.translate(-panOffsetX * 0.65, -panOffsetY * 0.5);
+  if (customBgs.length > 0) {
+    ctx.fillStyle = palette.skyTop || '#07080d';
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+    const fallbackFloor = ctx.createLinearGradient(0, groundY, 0, H * 1.35);
+    fallbackFloor.addColorStop(0, palette.groundTop || '#262330');
+    fallbackFloor.addColorStop(1, '#0b0d14');
+    ctx.fillStyle = fallbackFloor;
+    ctx.fillRect(-W * 0.35, groundY, W * 1.7, H * 0.75);
+    for (const bgAsset of customBgs) {
+      const customBgAct = state.customAssetActions?.[bgAsset.id];
+      const resolvedBgAct =
+        customBgAct ||
+        resolveCustomAssetAction(bgAsset, shotText, activeShot?.action || '', 'pan', state.mood);
+      renderCustomSceneLayer(ctx, bgAsset, {
+        width: W,
+        height: H,
+        groundY,
+        camX: bgCamX,
+        t,
+        scale,
+        state: assetState,
+        palette,
+        action: resolvedBgAct,
+        glowCtx,
+      });
+    }
+  } else {
+    const isTimeLapseCue = /\b(day|night|morning|moon|sun|days|hours|time|grind|progress|build|work)\b/.test(shotText);
+    drawEnvironmentBackdrop(ctx, metrics, t, bgCamX, palette, state.mood, resolvedShotTheme, {
+      exteriorAlpha: workshopExteriorAlpha,
+      timelapseSpeed: isTimeLapseCue ? 0.58 : 0.2,
+    });
+  }
+  drawHybridImageLayersPass(ctx, imageLayers, 'background', metrics, t, panOffsetX, panOffsetY, bgCamX, shotZoom - 1);
+  ctx.restore();
+
+  const customBackdropImg = getLoadedBackdropImage(backdropUrl);
+  if (customBackdropImg) {
+    drawCoverBackdropImage(
+      ctx,
+      customBackdropImg,
+      W,
+      H,
+      state.backdropOpacity ?? 0.72,
+      bgCamX
+    );
+  }
+  drawHybridImageLayersPass(ctx, imageLayers, 'midground', metrics, t, panOffsetX, panOffsetY, bgCamX, shotZoom - 1);
+
+  if (isCloseupShot) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(4, 6, 12, 0.28)';
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+    ctx.restore();
+  }
+
+  // Render world/ground props behind characters at dedicated non-overlapping stage positions
+  customStageProps.forEach((propAsset, pIdx) => {
+    const pText = `${propAsset.name || ''} ${(propAsset.tags || []).join(' ')} ${propAsset.subCategory || ''}`.toLowerCase();
+    const isStructure =
+      propAsset.subCategory === 'Structures' ||
+      /\b(door|gate|portal|pillar|ruin|arch|cabin|shrine|statue|tree|ladder)\b/.test(pText);
+    const propX = isStructure
+      ? Math.max(48 * scale, startWorldX - camX * 0.85 + pIdx * 64 * scale)
+      : targetScreenX + (56 + pIdx * 48) * scale;
+    const propAnchors = {
+      groundWorld: { x: propX, y: groundY },
+      primaryGrip: { x: propX, y: groundY - 24 * scale },
+      supportGrip: { x: propX, y: groundY - 24 * scale },
+      torsoWorld: { x: propX, y: groundY - 28 * scale },
+      headWorld: { x: propX, y: groundY - 48 * scale },
+    };
+    const propAction =
+      state.customAssetActions?.[propAsset.id] ||
+      resolveCustomAssetAction(
+        propAsset,
+        shotText,
+        activeShot?.action || '',
+        /\b(open|enter|door|gate|portal)\b/.test(shotText) ? 'open' : 'glowing',
+        state.mood
+      );
+    renderCustomAssetAtAnchor(ctx, propAsset, propAnchors, {
+      t,
+      scale,
+      state: assetState,
+      palette,
+      recoilPulse: 0,
+      action: propAction,
+      width: W,
+      height: H,
+      groundY,
+      camX,
+      glowCtx,
+    });
+  });
+
+  if (hasDroppedGear && (hasPerSceneBindings || template === 'rescue')) {
+    drawDroppedGear(ctx, targetScreenX, groundY, scale);
+  }
+
   let horseAnchors = null;
+  const hasAnyMount = hasHorse || Boolean(customMountAsset);
+  const rideProgMount =
+    template === 'chase'
+      ? easeInOutCubic(smoothstep(0.0, 8.4, u))
+      : hasDiscreteShots
+      ? easeInOutCubic(smoothstep(0.0, Math.min(duration * 0.45, 5.2), t))
+      : easeInOutCubic(smoothstep(0.0, 4.7, u));
+  const mountWorldX = lerp(startWorldX, horseStopX, rideProgMount);
+  // Pre-compute mountBlend early so beside-mount offset separates donkey/horse from walking hero
+  let earlyMountBlend = 0;
+  if (hasAnyMount) {
+    if (hasDiscreteShots) {
+      if (/\b(mount|get on|climb on|hop on)\b/.test(shotText)) {
+        earlyMountBlend = easeInOutCubic(smoothstep(0.14, 0.72, shotProg));
+      } else if (/\b(dismount|get off|step off|jump off|climb off|alight)\b/.test(shotText)) {
+        earlyMountBlend = 1 - easeInOutCubic(smoothstep(0.14, 0.72, shotProg));
+      } else if (/\b(ride|riding|gallop|trot|saddle|donkey|horse|bike|drive|sleigh)\b/.test(shotText) || shotIndex === 0) {
+        earlyMountBlend = 1;
+      }
+    } else {
+      earlyMountBlend = template === 'chase' ? (u < 8.4 ? 1 : 0) : u < 4.7 ? 1 : 1 - easeInOutCubic(smoothstep(4.7, 5.2, u));
+    }
+  }
+  const besideOffset = lerp(42 * scale, 0, Math.min(1, earlyMountBlend * 1.4));
   if (hasHorse) {
-    const rideProg =
-      template === 'chase'
-        ? easeInOutCubic(smoothstep(0.0, 8.4, u))
-        : easeInOutCubic(smoothstep(0.0, 4.7, u));
-    const horseWorldX = lerp(startWorldX, horseStopX, rideProg);
-    const galloping = template === 'chase' ? u < 8.4 : u < 4.7;
+    const galloping = template === 'chase' ? u < 8.4 : hasDiscreteShots ? shotCam === 'wide_establishing' || shotCam === 'action_tracking' : u < 4.7;
     horseAnchors = drawHorse(
       ctx,
-      horseWorldX - camX,
+      mountWorldX - camX + besideOffset,
       groundY,
       t * (template === 'chase' ? 13 : 9.5),
       galloping,
       u > 10.2 ? (t - 10.2) * 2 : t * 0.4,
-      scale,
+      scale * 1.24,
       palette
     );
+  } else if (customMountAsset) {
+    const mountScreenX = mountWorldX - camX + besideOffset;
+    const mountNameLow = `${customMountAsset.name || ''} ${(customMountAsset.tags || []).join(' ')}`.toLowerCase();
+    const isLargeMount = /\b(horse|camel|elephant|sleigh|car|wagon)\b/.test(mountNameLow);
+    const mountScaleMul = isLargeMount ? 1.36 : 1.24;
+    const isMountMoving = hasDiscreteShots
+      ? shotCam === 'wide_establishing' || shotCam === 'action_tracking' || /\b(ride|gallop|trot|run|drive|glide)\b/.test(shotText)
+      : u < 4.7;
+    const mountAction = resolveCustomAssetAction(
+      customMountAsset,
+      shotText,
+      activeShot?.action || '',
+      isMountMoving ? 'trot' : 'idle',
+      state.mood
+    );
+    const gallopBob = isMountMoving ? Math.sin(t * 10.5) * 2.4 * scale : Math.sin(t * 2.4) * 0.6 * scale;
+    renderCustomSceneLayer(ctx, customMountAsset, {
+      x: mountScreenX,
+      y: groundY,
+      groundY,
+      width: W,
+      height: H,
+      camX,
+      t,
+      scale: scale * mountScaleMul,
+      yawDeg: 90,
+      state: assetState,
+      palette,
+      action: mountAction,
+      glowCtx,
+    });
+    const saddleH = (isLargeMount ? 46 : 38) * scale;
+    horseAnchors = {
+      saddleWorld: { x: mountScreenX - 2 * scale, y: groundY - saddleH + gallopBob },
+      bridleWorld: { x: mountScreenX + 24 * scale, y: groundY - (saddleH + 8 * scale) + gallopBob },
+    };
   }
 
   if (hasDog) {
     const dogAdvance = easeInOutCubic(smoothstep(0.0, template === 'chase' ? 7.8 : 3.6, u));
     const dogApproach = easeInOutCubic(smoothstep(3.6, 5.8, u));
+    const isRescueLayout = template === 'rescue' || compPose === 'fallen' || customChars.length > 0;
+    const dogDefaultX = isRescueLayout
+      ? helperWorldX - 46 * scale
+      : lerp(startWorldX + 48 * scale, targetWorldX - 72 * scale, dogAdvance) + dogApproach * 12 * scale;
     const dogWorldX =
-      lerp(startWorldX + 48 * scale, targetWorldX - 72 * scale, dogAdvance) + dogApproach * 12 * scale;
+      animalEntMode === 'jump_in' || animalEntMode === 'ambush_leap'
+        ? lerp(W * 1.08, Math.min(W * 0.66, targetHelperX + 52 * scale), easeInOutCubic(animalJumpProg))
+        : dogDefaultX;
+    const dogJumpOffset = !isBeastStory && !isGhostStory ? animalJumpArcY : 0;
     drawDogCompanion(
       ctx,
       dogWorldX - camX,
-      groundY,
+      groundY - dogJumpOffset,
       t * (template === 'chase' ? 14 : 11),
       template === 'chase' ? u < 8.2 : u < 3.6,
       u >= 3.6 && u < 5.9 && template === 'rescue',
@@ -451,13 +1855,172 @@ export function renderAt(
     );
   }
 
-  // Secondary character or Relic depending on storyTemplate
+  // Progressive Bike / Workshop Project stand when building in garage (and no custom mount already drawn)
+  if (isWorkshopScene && !customMountAsset && !hasHorse) {
+    const buildProg = smoothstep(0.04, 0.85, t / Math.max(1, duration));
+    drawProgressiveBike(ctx, targetScreenX - 24 * scale, groundY, scale * 1.15, t, buildProg, isWorkshopWorking);
+  }
+
+  // Secondary character, Articulated Beast / Ghost Enemy, or Discovery Relic
   const compPose = state.companionPose || 'auto';
-  const heroScaleMul = clampNumber(state.heroScale, 0.75, 1.45, 1.0);
-  const compScale = scale * clampNumber(state.companionScale, 0.75, 1.45, 1.0);
   const compColor = state.companionColor || '';
+  const impactShotIdx = shotsList.findIndex((s) => s.camera === 'impact_closeup');
+  const victoryShotIdx = shotsList.findIndex((s) => s.camera === 'victory_wide');
+
+  const beastHitFlash = hasDiscreteShots
+    ? shotCam === 'impact_closeup'
+      ? smoothstep(0.05, 0.2, shotProg) * (1 - smoothstep(0.2, 0.45, shotProg))
+      : 0
+    : template === 'standoff'
+    ? smoothstep(8.1, 8.35, u) * (1 - smoothstep(8.35, 8.85, u))
+    : 0;
+  const beastDefeatT = hasDiscreteShots
+    ? shotCam === 'impact_closeup'
+      ? smoothstep(0.32, 0.96, shotProg)
+      : victoryShotIdx >= 0 && shotIndex >= victoryShotIdx
+      ? 1.0
+      : impactShotIdx >= 0 && shotIndex > impactShotIdx
+      ? 1.0
+      : 0
+    : smoothstep(9.2, 10.6, u);
+
+  const activeSpeechBubbleEntry = Array.isArray(state.speechBubbles)
+    ? state.speechBubbles.find((b) => t >= Number(b?.start ?? 0) && t <= Number(b?.end ?? 0))
+    : null;
+  const activeDialogueBubble =
+    state.speechBubblesEnabled === false
+      ? ''
+      : (typeof activeShot?.speechBubble === 'string' && activeShot.speechBubble.trim()) ||
+        (typeof activeSpeechBubbleEntry?.text === 'string' && activeSpeechBubbleEntry.text.trim()) ||
+        '';
+  const rawSpeaker = String(activeShot?.speaker || activeSpeechBubbleEntry?.speaker || '').toLowerCase();
+  const activeSpeaker =
+    activeDialogueBubble &&
+    (rawSpeaker === 'hero' || rawSpeaker === 'opponent' || rawSpeaker === 'companion')
+      ? rawSpeaker
+      : '';
+
   let fallenAnchors = { graspHandWorld: { x: targetScreenX - 18 * compScale, y: groundY - 22 * compScale } };
-  if (template === 'discovery') {
+  if (customOpponentChars.length > 0 && !isGhostStory && !isBeastStory) {
+    customOpponentChars.forEach((oppChar, idx) => {
+      const oppLabel = `${oppChar.name || ''} ${(oppChar.tags || []).join(' ')}`.toLowerCase();
+      const isDragonOpp = /\b(dragon|wyvern|drake)\b/.test(oppLabel);
+      const isFlyCue = /\b(fly|soar|hover|glide|sky|wing|ridge)\b/.test(shotText);
+      const isRoarFireCue =
+        isDragonOpp &&
+        (/\b(roar|fire|flame|breath|woke|awake|burn|blazing)\b/.test(shotText) || shotCam === 'opponent_closeup');
+      const oppFlyLift = isDragonOpp
+        ? isFlyCue
+          ? (36 + Math.sin(t * 3.4) * 12) * scale
+          : shotCam === 'action_tracking'
+          ? (16 + Math.sin(t * 4.2) * 8) * scale
+          : 0
+        : 0;
+      const oppDefaultAct = isFlyCue
+        ? 'fly'
+        : isRoarFireCue
+        ? 'attack'
+        : oppIsTranslating
+        ? (shotCam === 'action_tracking' ? 'run' : 'walk')
+        : shotCam === 'impact_closeup'
+        ? 'crouch'
+        : shotCam === 'opponent_closeup' || shotCam === 'action_tracking'
+        ? 'attack'
+        : 'idle';
+      const oppAct = oppIsTranslating
+        ? resolveCustomAssetAction(oppChar, '', oppDefaultAct, oppDefaultAct, state.mood)
+        : state.customAssetActions?.[oppChar.id] ||
+          resolveCustomAssetAction(oppChar, shotText, activeShot?.action || '', oppDefaultAct, state.mood);
+      const oppSquash = squashStretch(animalJumpArcY > 1 || oppFlyLift > 4 ? 0.35 : 0, beastHitFlash * 0.85, 0.14);
+      const oppGroundY = groundY - animalJumpArcY - oppFlyLift;
+      const oppX = targetScreenX + idx * 28 * scale;
+      renderCustomSceneLayer(ctx, oppChar, {
+        x: oppX,
+        y: oppGroundY,
+        groundY: oppGroundY,
+        width: W,
+        height: H,
+        camX,
+        t,
+        scale: compScale * 1.15,
+        state: assetState,
+        palette,
+        action: oppAct,
+        recoilPulse: beastHitFlash,
+        squashY: oppSquash.scaleY,
+        glowCtx,
+      });
+
+      // Volumetric Dragon Flame Breath during roar / fire / opponent closeup scenes
+      if (isRoarFireCue && !beastDefeatT && oppX > helperScreenX + 24 * scale) {
+        const breathWave = 0.55 + 0.45 * Math.sin(t * 9.5);
+        const mouthX = oppX - 24 * scale;
+        const mouthY = oppGroundY - 52 * scale;
+        const plumeLen = Math.min(oppX - helperScreenX - 36 * scale, 145 * scale) * (0.75 + 0.25 * breathWave);
+        if (plumeLen > 12 * scale) {
+          ctx.save();
+          const bGrad = ctx.createLinearGradient(mouthX, mouthY, mouthX - plumeLen, mouthY + 12 * scale);
+          bGrad.addColorStop(0, 'rgba(254, 240, 138, 0.92)');
+          bGrad.addColorStop(0.45, 'rgba(249, 115, 22, 0.72)');
+          bGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = bGrad;
+          ctx.beginPath();
+          ctx.moveTo(mouthX, mouthY - 3 * scale);
+          ctx.quadraticCurveTo(mouthX - plumeLen * 0.5, mouthY - (10 + breathWave * 8) * scale, mouthX - plumeLen, mouthY + 18 * scale);
+          ctx.quadraticCurveTo(mouthX - plumeLen * 0.5, mouthY + (14 + breathWave * 6) * scale, mouthX, mouthY + 4 * scale);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      if (idx === 0) {
+        fallenAnchors = {
+          graspHandWorld: { x: oppX - 18 * compScale, y: oppGroundY - 34 * compScale },
+        };
+      }
+    });
+  } else if (isGhostStory) {
+    const ghostAnchors = drawSpectralGhost(ctx, {
+      x: targetScreenX,
+      groundY,
+      scale: compScale,
+      t,
+      facing: -1,
+      hitFlashT: beastHitFlash,
+      defeatT: beastDefeatT,
+    });
+    fallenAnchors = { graspHandWorld: ghostAnchors.torsoWorld };
+  } else if (isBeastStory) {
+    const beastAnchors = drawBeastCreature(ctx, {
+      x: targetScreenX,
+      groundY: groundY - animalJumpArcY,
+      scale: compScale * 1.08,
+      t,
+      facing: -1,
+      snarlT: shotCam === 'opponent_closeup' || animalJumpingIn ? 0.95 : 0.55,
+      lungeT: animalJumpingIn
+        ? Math.sin(animalJumpProg * Math.PI) * 0.6
+        : shotCam === 'opponent_closeup'
+        ? smoothstep(0.2, 0.85, shotProg) * 0.55
+        : shotCam === 'action_tracking'
+        ? Math.max(0, Math.sin(t * 4)) * 0.35
+        : 0,
+      hitFlashT: beastHitFlash,
+      defeatT: beastDefeatT,
+      palette,
+    });
+    if (animalJumpDustT > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = 1 - animalJumpDustT;
+      ctx.strokeStyle = '#f5ce4e';
+      ctx.lineWidth = 2 * scale;
+      ctx.beginPath();
+      ctx.ellipse(targetScreenX, groundY, (16 + animalJumpDustT * 34) * scale, (5 + animalJumpDustT * 7) * scale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    fallenAnchors = { graspHandWorld: beastAnchors.torsoWorld };
+  } else if (template === 'discovery') {
     drawDiscoveryRelic(ctx, targetScreenX, groundY, scale, t, palette);
     if (state.twoFriendsMode) {
       // Second friend walks beside the hero, kneels to inspect, and celebrates together
@@ -486,6 +2049,12 @@ export function renderAt(
         skinId: state.skinId,
         customColor: compColor || '#38bdf8',
         palette,
+        emotion: activeEmotion,
+        silhouetteMode: effectiveSilhouetteMode,
+        accentColor: effectiveAccentColor,
+        rimLightEnabled: effectiveRimLightEnabled,
+        rimLightColor: effectiveRimLightColor,
+        lightSource: activeLightSource,
       });
     }
   } else if (compPose === 'mounted' && horseAnchors && (template !== 'rescue' || u >= 8.8)) {
@@ -525,8 +2094,64 @@ export function renderAt(
       palette,
     });
     fallenAnchors = { graspHandWorld: compAnchors.handWorld };
+  } else if (isArenaCombat && !hasShotgun) {
+    // Dynamic Arena Fighter 2 (Opponent) advancing, punching/kicking, dodging, and getting knocked back
+    const isFighting = u >= 2.6 && u < 9.2;
+    const isDefeated = u >= 9.6;
+    const oppPunch = isFighting ? Math.max(0, Math.sin(t * 7.2 + 1.6)) : 0;
+    const oppKick = isFighting ? Math.max(0, Math.sin(t * 4.1 + 2.8)) * 0.85 : 0;
+    const oppLeap = isFighting ? Math.max(0, Math.sin(t * 3.8)) * 7 * scale : 0;
+    const oppAnchors = drawHelperStickMan(ctx, {
+      t: t * 1.15 - 0.5,
+      helperScreenX: targetScreenX,
+      groundY: groundY - oppLeap,
+      scale: compScale,
+      isRiding: false,
+      isWalking: u < 2.6,
+      crouchT: isDefeated ? 0.65 : isFighting ? 0.15 : 0,
+      braceBack: 0,
+      rescueBlend: 0,
+      celebrateT: 0,
+      horseAnchors: null,
+      fallenGraspHandWorld: { x: helperScreenX, y: groundY - 30 * scale },
+      hasBackpack: false,
+      hasTwoHandTool: false,
+      aimT: 0,
+      recoilT: isFighting ? Math.max(0, Math.sin(t * 7.2)) * 0.7 : 0,
+      facing: -1,
+      guardT: isFighting ? 0.85 : 0.3,
+      combatPunch: oppPunch,
+      combatKick: oppKick,
+      skinId: state.skinId,
+      customColor: compColor || '#fb7185',
+      palette,
+      emotion: activeEmotion,
+      silhouetteMode: effectiveSilhouetteMode,
+      accentColor: effectiveAccentColor,
+      rimLightEnabled: effectiveRimLightEnabled,
+      rimLightColor: effectiveRimLightColor,
+      lightSource: activeLightSource,
+      isTalking: activeSpeaker === 'opponent',
+    });
+    fallenAnchors = { graspHandWorld: oppAnchors.handWorld };
   } else if (template === 'standoff' || template === 'chase') {
-    const liftVal = compPose === 'fallen' ? 0 : compPose === 'kneeling' ? 0.55 : 1;
+    const isDefeatedInScene =
+      hasDiscreteShots &&
+      ((victoryShotIdx >= 0 && shotIndex >= victoryShotIdx) ||
+        /\b(defeat|fallen|vanquish|knocked|collapse)\b/.test(shotText));
+    const defeatFallProg = isDefeatedInScene
+      ? shotIndex === victoryShotIdx
+        ? smoothstep(0.0, 0.35, shotProg)
+        : 1
+      : 0;
+    const liftVal =
+      compPose === 'fallen'
+        ? 0
+        : compPose === 'kneeling'
+        ? 0.55
+        : isDefeatedInScene
+        ? lerp(0.55, 0, defeatFallProg)
+        : 1;
     fallenAnchors = drawFallenStickMan(
       ctx,
       targetScreenX,
@@ -536,12 +2161,19 @@ export function renderAt(
         liftT: liftVal,
         graspT: 0,
         noticeT: smoothstep(3.0, 4.2, u),
+        t,
+        isTalking: activeSpeaker === 'opponent',
       },
       palette,
       state.skinId,
       compColor
     );
-  } else {
+  } else if (
+    customChars.length === 0 &&
+    customOpponentChars.length === 0 &&
+    !(hasDiscreteShots && shotIndex === 0 && shotCam !== 'opponent_closeup') &&
+    (!hasDiscreteShots || template === 'rescue' || compPose === 'fallen' || compPose === 'kneeling')
+  ) {
     const baseLiftT = easeInOutCubic(smoothstep(7.8, 10.2, u));
     const liftT = compPose === 'standing' ? 1 : compPose === 'kneeling' ? 0.55 : compPose === 'fallen' ? 0 : baseLiftT;
     const graspT = smoothstep(6.7, 7.6, u);
@@ -551,46 +2183,366 @@ export function renderAt(
       targetScreenX,
       groundY,
       compScale,
-      { liftT, graspT, noticeT },
+      { liftT, graspT, noticeT, t, isTalking: activeSpeaker === 'companion' },
       palette,
       state.skinId,
       compColor
     );
   }
 
-  const isRiding = hasHorse && (template === 'chase' ? u < 8.4 : u < 5.0);
-  const isWalking = !hasHorse && (template === 'chase' ? u < 8.6 : u < 5.9);
-  const crouchT =
-    template === 'rescue'
+  // Smooth mount / dismount continuity across scenes (donkey, horse, vehicle)
+  const mountBlend = horseAnchors ? earlyMountBlend : 0;
+  const isRiding = mountBlend > 0.65;
+  const isHeroFighting = isArenaCombat && (hasDiscreteShots ? shotCam === 'action_tracking' || shotCam === 'impact_closeup' : u >= 2.6 && u < 9.8);
+
+  // ─── Per-shot choreography (discrete multi-scene stories) ─────────────────
+  // Combines shotCam + activeShot.action + activeShot.visualCue + active entities.
+  // shotAction: 'walk'|'run'|'idle'|'crouch'|'point'|'examine'|'guard'|'celebrate'|'gesture'|'look'|'attack'
+  let shotAction = 'idle';
+  let shotCrouchT = 0;
+  let shotGuardT = 0;
+  let shotCelebrateT = 0;
+  let shotGestureT = 0; // drives arm-raise / point / look / think
+  let shotGestureKind = 'none';
+  let shotJumpArcY = 0;
+  let shotJumpT = 0;
+  let shotAttackBurst = 0;
+  let shotKickBurst = 0;
+  let shotWorkBurst = 0;
+  if (hasDiscreteShots) {
+    switch (shotCam) {
+      case 'wide_establishing':
+        if (isWorkshopScene && !/\b(walk|run|ride)\b/.test(shotText)) {
+          shotAction = isWorkshopWorking ? 'crouch' : 'look';
+          shotCrouchT = isWorkshopWorking ? 0.45 : 0.1;
+          shotGestureKind = isWorkshopWorking ? 'reach' : 'look';
+          shotGestureT = 0.75;
+        } else if (heroIsTranslating || shotProg < 0.72) {
+          shotAction = 'walk';
+        } else {
+          shotAction = 'look';
+          shotGestureKind = 'look';
+          shotGestureT = smoothstep(0.72, 0.92, shotProg) * 0.85;
+          shotCrouchT = smoothstep(0.75, 0.94, shotProg) * 0.14;
+        }
+        break;
+      case 'hero_closeup':
+        shotAction = 'idle';
+        shotGestureKind = shotProg < 0.55 ? 'think' : 'point';
+        shotGestureT = 0.55 + Math.sin(shotProg * Math.PI * 2.4) * 0.3;
+        shotCrouchT = 0.08 * Math.sin(shotProg * Math.PI);
+        break;
+      case 'opponent_closeup':
+        shotAction = 'idle';
+        shotGuardT = smoothstep(0.1, 0.5, shotProg) * 0.85;
+        shotCrouchT = 0.12;
+        break;
+      case 'action_tracking':
+        shotAction = isWorkshopWorking ? 'crouch' : isArenaCombat ? 'guard' : 'run';
+        shotGuardT = isArenaCombat ? 0.9 : 0;
+        shotCrouchT = isWorkshopWorking ? 0.48 : isHeroFighting ? 0.14 : 0;
+        if (isWorkshopWorking) {
+          shotGestureKind = 'reach';
+          shotGestureT = 0.7 + Math.sin(t * 9.5) * 0.25;
+        }
+        break;
+      case 'impact_closeup':
+        shotAction = 'crouch';
+        shotCrouchT = smoothstep(0.0, 0.3, shotProg) * (1 - smoothstep(0.5, 0.9, shotProg)) * 0.72;
+        shotGuardT = 0.55;
+        break;
+      case 'victory_wide':
+        shotAction = 'celebrate';
+        shotCelebrateT = smoothstep(0.1, 0.65, shotProg);
+        shotGestureKind = 'wave';
+        shotGestureT = smoothstep(0.5, 0.9, shotProg) * 0.65;
+        break;
+      default:
+        shotAction = shotProg < 0.35 ? 'walk' : 'examine';
+        shotCrouchT = smoothstep(0.35, 0.6, shotProg) * 0.42;
+        shotGestureKind = 'point';
+        shotGestureT = smoothstep(0.5, 0.82, shotProg) * 0.78;
+        break;
+    }
+
+    // Semantic choreography overrides driven by scene action & visualCue
+    const isSprintCue = /\b(sprint|dash|rush|charge|flee|chase|gallop|race|escape|pursue)\b/.test(shotText);
+    const isWalkCue = /\b(walk|travel|approach|patrol|roam|stalk|enter|march|step|trail|venture|weave)\b/.test(shotText);
+    const isJumpCue = /\b(jump|leap|bound|vault|pounce)\b/.test(shotText);
+    const isDodgeCue = /\b(dodge|evade|roll|sidestep|swerve)\b/.test(shotText);
+    const isCrouchCue = /\b(crouch|kneel|duck|hide|stumble|fall|drop|crawl)\b/.test(shotText);
+    const isWorkCue = /\b(work|build|repair|weld|hammer|craft|forge|fix|tune|assemble)\b/.test(shotText);
+    const isSitSlumpCue = /\b(sit|slump|exhaust|collapse|rest|cry|despair)\b/.test(shotText);
+    const isLaughTauntCue = /\b(laugh|mock|taunt|smirk|tease|chuckle)\b/.test(shotText);
+    const isShoutCue = /\b(shout|yell|warn|command|accuse|argue|scream)\b/.test(shotText);
+    const isInspectCue = /\b(inspect|examine|search|uncover|reach|lift|pickup|rescue|pull|help|spot|sense)\b/.test(shotText);
+    const isGuardCue = /\b(guard|block|brace|defend|parry|lock eyes|staredown|square off|coil|ready)\b/.test(shotText);
+    const isKickCue = /\b(kick|roundhouse|stomp|boot)\b/.test(shotText);
+    const isAttackCue = /\b(aim|draw|nock|fire|shoot|shot|blast|strike|slash|swing|attack|clash|burst|punch|collide|discharge|slam)\b/.test(shotText);
+    const isCelebrateCue = /\b(celebrate|victory|cheer|wave|triumph|pose|salute|victorious|champion|aloft)\b/.test(shotText);
+    const isLookCue = /\b(look|scan|watch|think|survey|horizon|notice|stare)\b/.test(shotText);
+
+    if (isCelebrateCue && shotCam !== 'impact_closeup') {
+      shotAction = 'celebrate';
+      shotCelebrateT = Math.max(shotCelebrateT, smoothstep(0.08, 0.6, shotProg));
+      shotGestureKind = 'wave';
+      shotGestureT = smoothstep(0.35, 0.85, shotProg) * 0.75;
+    } else if (isKickCue) {
+      shotAction = 'attack';
+      shotGuardT = Math.max(shotGuardT, 0.55);
+      shotKickBurst = smoothstep(0.15, 0.45, shotProg) * (1 - smoothstep(0.65, 0.92, shotProg));
+    } else if (isAttackCue) {
+      shotAction = 'attack';
+      shotGuardT = Math.max(shotGuardT, 0.65);
+      shotAttackBurst = smoothstep(0.15, 0.45, shotProg) * (1 - smoothstep(0.6, 0.92, shotProg));
+    } else if (isJumpCue) {
+      shotAction = 'jump';
+      // 3-Stage Jump Biomechanics: 0..0.18 anticipation crouch, 0.18..0.78 airborne arc, 0.78..1.0 landing squash
+      if (shotProg < 0.18) {
+        shotCrouchT = Math.max(shotCrouchT, (shotProg / 0.18) * 0.52);
+      } else if (shotProg < 0.78) {
+        const airP = (shotProg - 0.18) / 0.6;
+        shotJumpT = Math.sin(airP * Math.PI);
+        shotJumpArcY = shotJumpT * 34 * scale;
+      } else {
+        const landP = (shotProg - 0.78) / 0.22;
+        shotCrouchT = Math.max(shotCrouchT, (1 - landP) * 0.48);
+      }
+      shotGestureKind = 'reach';
+      shotGestureT = Math.max(shotGestureT, 0.65);
+    } else if (isDodgeCue) {
+      shotAction = 'crouch';
+      shotCrouchT = Math.max(shotCrouchT, Math.sin(shotProg * Math.PI) * 0.75);
+      shotGuardT = Math.max(shotGuardT, 0.45);
+    } else if (isWorkCue) {
+      shotAction = 'crouch';
+      shotCrouchT = Math.max(shotCrouchT, 0.36);
+      shotGestureKind = 'reach';
+      shotGestureT = Math.max(shotGestureT, 0.65 + Math.sin(t * 10) * 0.28);
+      shotWorkBurst = Math.max(0, Math.sin(t * 11.5));
+    } else if (isSitSlumpCue) {
+      shotAction = 'crouch';
+      shotCrouchT = Math.max(shotCrouchT, 0.78);
+    } else if (isLaughTauntCue || isShoutCue) {
+      shotAction = 'idle';
+      shotGestureKind = 'point';
+      shotGestureT = Math.max(shotGestureT, 0.75 + Math.sin(t * 7.5) * 0.2);
+    } else if (isSprintCue) {
+      shotAction = 'run';
+    } else if (isCrouchCue) {
+      shotAction = 'crouch';
+      shotCrouchT = Math.max(shotCrouchT, smoothstep(0.1, 0.45, shotProg) * 0.65);
+    } else if (isInspectCue) {
+      shotAction = 'examine';
+      shotCrouchT = Math.max(shotCrouchT, smoothstep(0.2, 0.55, shotProg) * 0.44);
+      shotGestureKind = /\b(reach|pull|help|lift|beckon|call)\b/.test(shotText) ? 'reach' : 'point';
+      shotGestureT = Math.max(shotGestureT, smoothstep(0.3, 0.8, shotProg) * 0.85);
+    } else if (isGuardCue) {
+      shotAction = 'guard';
+      shotGuardT = Math.max(shotGuardT, smoothstep(0.1, 0.45, shotProg) * 0.85);
+    } else if (isWalkCue && shotCam !== 'hero_closeup' && shotCam !== 'opponent_closeup') {
+      shotAction = 'walk';
+    } else if (isLookCue) {
+      shotAction = 'look';
+      shotGestureKind = 'look';
+      shotGestureT = Math.max(shotGestureT, smoothstep(0.2, 0.6, shotProg) * 0.8);
+    }
+
+    if (isJumpCue) {
+      const jumpWindow = smoothstep(0.14, 0.84, shotProg);
+      shotJumpArcY = Math.sin(jumpWindow * Math.PI) * 56 * scale;
+      const preDip = shotProg < 0.16 ? smoothstep(0.0, 0.12, shotProg) * (1 - smoothstep(0.12, 0.16, shotProg)) * 0.42 : 0;
+      const landDip = shotProg > 0.82 ? smoothstep(0.82, 0.88, shotProg) * (1 - smoothstep(0.88, 0.98, shotProg)) * 0.48 : 0;
+      shotCrouchT = Math.max(shotCrouchT, preDip, landDip);
+    }
+  }
+
+  const isViralHookShot0 = hasDiscreteShots && shotIndex === 0 && (shotCam === 'hero_closeup' || shotCam === 'opponent_closeup');
+  const isWalking = !hasHorse && !isViralHookShot0 && (
+    hasDiscreteShots
+      ? shotAction === 'walk' || shotAction === 'run' || heroIsTranslating
+      : template === 'chase' ? u < 8.6 : isArenaCombat ? u < 2.6 : u < 5.9 || heroIsTranslating
+  );
+  // Run uses faster walk cycle (passed via t multiplier below)
+  const isRunning = !isViralHookShot0 && ((hasDiscreteShots && shotAction === 'run') || (template === 'chase' && u < 8.6));
+
+  const heroCombatPunch = isHeroFighting
+    ? Math.max(0, Math.sin(t * 7.2))
+    : shotAttackBurst > 0.05 && !effectiveShotgun && !useLongbow
+    ? shotAttackBurst * 0.85
+    : 0;
+  const heroCombatKick = isHeroFighting
+    ? Math.max(0, Math.sin(t * 4.1)) * 0.9
+    : shotKickBurst > 0.05
+    ? shotKickBurst * 0.95
+    : 0;
+  const heroLeap = isHeroFighting && !heroOverrideChar ? Math.max(0, Math.sin(t * 3.8 + 1.1)) * 9 * scale : 0;
+
+  const rescueLiftProg = template === 'rescue' ? easeInOutCubic(smoothstep(7.8, 10.2, u)) : 0;
+  const rescueCrouchAssist = template === 'rescue' ? smoothstep(6.0, 6.7, u) * (1 - rescueLiftProg) * 0.36 : 0;
+  const crouchT = Math.max(
+    rescueCrouchAssist,
+    hasDiscreteShots
+      ? shotCrouchT
+      : template === 'rescue'
       ? smoothstep(6.0, 7.1, u) * (1 - smoothstep(8.2, 10.1, u))
       : template === 'discovery'
       ? smoothstep(6.0, 7.4, u) * (1 - smoothstep(8.4, 9.8, u))
-      : 0;
+      : isHeroFighting
+      ? 0.12
+      : 0
+  );
+
   const braceBack =
-    template === 'rescue'
+    !hasDiscreteShots && template === 'rescue'
       ? smoothstep(7.8, 9.6, u) * (1 - smoothstep(9.8, 10.6, u)) * 9 * scale
       : 0;
   const rescueBlend =
-    template === 'rescue' ? smoothstep(6.2, 7.2, u) * (1 - smoothstep(10.1, 10.8, u)) : 0;
-  const celebrateT = smoothstep(10.2, 11.1, u);
-  const aimT =
-    template === 'standoff'
-      ? smoothstep(5.2, 6.4, u) * (1 - smoothstep(10.0, 10.8, u))
-      : hasShotgun
-      ? 0.85
-      : 0;
-  const recoilT =
-    template === 'standoff'
-      ? smoothstep(8.15, 8.3, u) * (1 - smoothstep(8.35, 8.9, u))
+    !hasDiscreteShots && template === 'rescue'
+      ? smoothstep(6.2, 7.2, u) * (1 - smoothstep(10.1, 10.8, u))
       : 0;
 
-  const helperAnchors = drawHelperStickMan(ctx, {
-    t: t * (template === 'chase' ? 1.3 : 1.0),
+  const celebrateT = hasDiscreteShots
+    ? shotCelebrateT
+    : smoothstep(10.0, 10.9, u);
+
+  // guardT: merged from discrete-shot and legacy
+  const guardT = hasDiscreteShots
+    ? (shotGuardT > 0 ? shotGuardT : (isHeroFighting ? 0.9 : 0))
+    : (isHeroFighting ? 0.9 : 0);
+
+  const bowDrawT = useLongbow
+    ? hasDiscreteShots
+      ? shotCam === 'hero_closeup' || /\b(draw|aim|lock|steady|pull|tension)\b/.test(shotText)
+        ? smoothstep(0.15, 0.88, shotProg) * 0.85
+        : shotCam === 'action_tracking' || shotAction === 'attack'
+        ? smoothstep(0.05, 0.52, shotProg) * (shotProg < 0.62 ? 1.0 : 1.0 - smoothstep(0.62, 0.82, shotProg))
+        : shotCam === 'impact_closeup'
+        ? 0.15
+        : 0.25
+      : smoothstep(5.0, 7.8, u) * (1 - smoothstep(8.15, 8.6, u))
+    : 0;
+
+  const arrowFlyT = useLongbow
+    ? hasDiscreteShots
+      ? ((shotCam === 'action_tracking' || shotAction === 'attack') && shotProg >= 0.38)
+        ? smoothstep(0.38, 0.92, shotProg) * 1.15
+        : shotCam === 'impact_closeup'
+        ? 1.0 + smoothstep(0.0, 0.38, shotProg) * 0.25
+        : 0
+      : u >= 8.05 && u <= 9.2
+      ? smoothstep(8.05, 8.65, u) * 1.24
+      : 0
+    : 0;
+
+  const aimT = hasDiscreteShots
+    ? shotAction === 'attack'
+      ? Math.max(0.85, shotAttackBurst)
+      : shotCam === 'hero_closeup' || shotCam === 'action_tracking' || shotCam === 'impact_closeup'
+      ? useLongbow || hasShotgun || template === 'standoff'
+        ? 0.92
+        : shotGestureT > 0 ? shotGestureT : 0.25
+      : shotGestureT > 0 ? shotGestureT * 0.5 : 0
+    : template === 'standoff' && !isArenaCombat
+    ? smoothstep(5.2, 6.4, u) * (1 - smoothstep(10.0, 10.8, u))
+    : effectiveShotgun || useLongbow
+    ? 0.85
+    : 0;
+
+  const recoilT = hasDiscreteShots
+    ? (shotCam === 'impact_closeup' && (effectiveShotgun || template === 'standoff'))
+      ? smoothstep(0.05, 0.22, shotProg) * (1 - smoothstep(0.22, 0.58, shotProg))
+      : shotAttackBurst > 0.1
+      ? shotAttackBurst * 0.72
+      : isHeroFighting
+      ? Math.max(0, Math.sin(t * 7.2 + 1.6)) * 0.55
+      : 0
+    : template === 'standoff' && !isArenaCombat
+    ? smoothstep(8.15, 8.3, u) * (1 - smoothstep(8.35, 8.9, u))
+    : isHeroFighting
+    ? Math.max(0, Math.sin(t * 7.2 + 1.6)) * 0.55
+    : 0;
+
+  // t multiplier: run = 1.85×, chase = 1.25×, normal = 1.0×
+  const tMult = isRunning ? 1.85 : (template === 'chase' || isArenaCombat ? 1.25 : 1.0);
+  const heroGroundY = groundY - heroLeap - heroJumpArcY - shotJumpArcY;
+  const heroS = scale * heroScaleMul;
+  const heroAirVel = (heroJumpArcY + shotJumpArcY + heroLeap) > 1.5 ? 0.45 : 0;
+  const heroSquash = squashStretch(heroAirVel, Math.max(recoilT * 0.7, heroCombatPunch * 0.45), 0.14);
+  const heroLeanRad = isRunning ? 0.08 : isWalking ? 0.035 : heroCombatPunch > 0.2 ? 0.06 * heroCombatPunch : 0;
+
+  // Billowing dust plumes on sprint, jump takeoff/landing, and heavy strikes + airborne motion wake
+  const isJumpLandingDust = hasDiscreteShots && shotAction === 'jump' && (shotProg < 0.2 || shotProg > 0.76);
+  if ((isWalking || isRunning || isJumpLandingDust || heroCombatPunch > 0.65) && heroGroundY >= groundY - 5 * scale) {
+    const dustIntensity = isJumpLandingDust ? 0.88 : isRunning ? 0.62 : heroCombatPunch > 0.65 ? 0.75 : 0.34;
+    drawDustPlume(ctx, helperScreenX - 6 * scale, groundY, 1, scale, dustIntensity, t);
+  }
+  if (heroAirVel > 0.2 && heroGroundY < groundY - 8 * scale) {
+    drawJumpMotionTrail(ctx, helperScreenX, heroGroundY - 24 * scale, scale, 0.75);
+  }
+  if (isRunning || shotAttackBurst > 0.35 || shotKickBurst > 0.35) {
+    drawDashAfterimage(ctx, helperScreenX, heroGroundY, 1, scale, isRunning ? 0.85 : 0.65, palette.charGlow || '#38bdf8');
+  }
+
+  const heroVisible = state.heroVisible !== false;
+  const helperAnchors = !heroVisible
+    ? {
+        primaryGrip: { x: helperScreenX + 16 * heroS, y: heroGroundY - 46 * heroS },
+        supportGrip: { x: helperScreenX + 8 * heroS, y: heroGroundY - 44 * heroS },
+        handWorld: { x: helperScreenX + 14 * heroS, y: heroGroundY - 44 * heroS },
+        lanternHandWorld: { x: helperScreenX - 10 * heroS, y: heroGroundY - 42 * heroS },
+        headWorld: { x: helperScreenX, y: heroGroundY - 78 * heroS },
+        torsoWorld: { x: helperScreenX, y: heroGroundY - 52 * heroS },
+        groundWorld: { x: helperScreenX, y: heroGroundY },
+      }
+    : heroOverrideChar
+    ? (() => {
+        const defaultHeroAct = isRunning ? 'run' : isWalking ? 'walk' : hasDiscreteShots ? shotAction : 'idle';
+        const resolvedHeroAct =
+          heroIsTranslating || isRunning || isWalking
+            ? resolveCustomAssetAction(heroOverrideChar, '', defaultHeroAct, defaultHeroAct, state.mood)
+            : state.customAssetActions?.[heroOverrideChar.id] ||
+              resolveCustomAssetAction(heroOverrideChar, shotText, activeShot?.action || '', defaultHeroAct, state.mood);
+        const heroDrawX =
+          hasDiscreteShots && customOpponentChars.length === 0 && !isBeastStory && !isGhostStory && template !== 'rescue'
+            ? lerp(helperScreenX, W * 0.48, 0.45)
+            : helperScreenX;
+        renderCustomSceneLayer(ctx, heroOverrideChar, {
+          x: heroDrawX,
+          y: heroGroundY,
+          groundY: heroGroundY,
+          width: W,
+          height: H,
+          camX,
+          t,
+          scale: heroS * 1.15,
+          state: assetState,
+          palette,
+          action: resolvedHeroAct,
+          recoilPulse: recoilT,
+          squashY: heroSquash.scaleY,
+          leanRad: heroLeanRad,
+          glowCtx,
+        });
+        return {
+          primaryGrip: { x: heroDrawX + 16 * heroS, y: heroGroundY - 46 * heroS },
+          supportGrip: { x: heroDrawX + 8 * heroS, y: heroGroundY - 44 * heroS },
+          handWorld: { x: heroDrawX + 14 * heroS, y: heroGroundY - 44 * heroS },
+          lanternHandWorld: { x: heroDrawX - 10 * heroS, y: heroGroundY - 42 * heroS },
+          headWorld: { x: heroDrawX, y: heroGroundY - 78 * heroS },
+          torsoWorld: { x: heroDrawX, y: heroGroundY - 52 * heroS },
+          groundWorld: { x: heroDrawX, y: heroGroundY },
+        };
+      })()
+    : drawHelperStickMan(ctx, {
+    t: t * tMult,
     helperScreenX,
-    groundY,
-    scale: scale * heroScaleMul,
+    groundY: heroGroundY,
+    scale: heroS,
     isRiding,
+    mountBlend,
     isWalking,
+    isRunning,
     crouchT,
     braceBack,
     rescueBlend,
@@ -598,12 +2550,33 @@ export function renderAt(
     horseAnchors,
     fallenGraspHandWorld: fallenAnchors.graspHandWorld,
     hasBackpack,
-    hasTwoHandTool: (hasShotgun || template === 'standoff') && !isRiding,
+    hasTwoHandTool:
+      (effectiveShotgun || useLongbow || (template === 'standoff' && !isArenaCombat)) &&
+      !isRiding &&
+      (!hasDiscreteShots ||
+        shotCam === 'action_tracking' ||
+        shotCam === 'impact_closeup' ||
+        (shotCam === 'hero_closeup' && (useLongbow || effectiveShotgun))),
     aimT,
     recoilT,
+    facing: 1,
+    guardT,
+    gestureKind: shotGestureKind,
+    gestureT: shotGestureT,
+    combatPunch: heroCombatPunch,
+    combatKick: heroCombatKick,
+    hooded: !hasHat,
     skinId: state.skinId,
     customColor: state.heroColor || '',
     palette,
+    emotion: activeEmotion,
+    silhouetteMode: effectiveSilhouetteMode,
+    accentColor: effectiveAccentColor,
+    rimLightEnabled: effectiveRimLightEnabled,
+    rimLightColor: effectiveRimLightColor,
+    lightSource: activeLightSource,
+    isTalking: activeSpeaker === 'hero',
+    jumpT: shotJumpT,
   });
 
   if (hasScarf) {
@@ -612,7 +2585,10 @@ export function renderAt(
   if (hasHat) {
     drawRangerHat(ctx, helperAnchors.headWorld, scale);
   }
-  if (hasShotgun && !isRiding && rescueBlend < 0.25) {
+  const primaryHandOccupied = (effectiveShotgun || useLongbow) && !isRiding && rescueBlend < 0.25;
+  const isVictoryHold = hasDiscreteShots && shotCam === 'victory_wide';
+  const customBowEquip = customEquip.find((a) => /\b(crossbow|bow|longbow)\b/i.test(`${a.name || ''} ${(a.tags || []).join(' ')}`));
+  if (effectiveShotgun && !useLongbow && !isRiding && rescueBlend < 0.25 && !isVictoryHold) {
     helperAnchors.muzzlePoint = drawShotgun(
       ctx,
       helperAnchors.primaryGrip,
@@ -620,8 +2596,38 @@ export function renderAt(
       scale,
       recoilT
     );
+  } else if (useLongbow && !isRiding && rescueBlend < 0.25 && !isVictoryHold) {
+    const bowTip = customBowEquip
+      ? { x: helperAnchors.supportGrip.x + 12 * scale, y: helperAnchors.supportGrip.y - 2 * scale }
+      : drawLongbow(
+          ctx,
+          helperAnchors.supportGrip,
+          helperAnchors.primaryGrip,
+          scale,
+          bowDrawT,
+          1,
+          arrowFlyT === 0
+        );
+    helperAnchors.muzzlePoint = bowTip;
+    if (arrowFlyT > 0) {
+      drawArrowProjectile(
+        ctx,
+        bowTip,
+        { x: targetScreenX, y: fallenAnchors.graspHandWorld.y - 6 * scale },
+        arrowFlyT,
+        scale
+      );
+    }
   }
-  if (hasLantern) {
+  const hasActiveGripWeapon = customEquip.some(
+    (asset) =>
+      asset.anchor === 'primaryGrip' ||
+      asset.anchor === 'supportGrip' ||
+      asset.anchor === 'handWorld' ||
+      asset.gripType === 'two_hand_rifle' ||
+      asset.gripType === 'single_hand'
+  );
+  if (hasLantern && !primaryHandOccupied && !hasActiveGripWeapon) {
     drawLantern(ctx, helperAnchors.lanternHandWorld, Math.sin(u * 5) * 0.14, scale, palette);
   }
 
@@ -629,53 +2635,124 @@ export function renderAt(
     ...helperAnchors,
     ...(horseAnchors || {}),
   };
-  for (const charAsset of customChars) {
+  customChars.forEach((charAsset, idx) => {
+    const defaultCharAct = hasDiscreteShots ? shotAction : isWalking ? 'walk' : 'idle';
+    const resolvedCharAct =
+      state.customAssetActions?.[charAsset.id] ||
+      resolveCustomAssetAction(charAsset, shotText, activeShot?.action || '', defaultCharAct, state.mood);
+    const charX = clampNumber(helperScreenX + (46 + idx * 42) * scale, W * 0.14, W * 0.86, W * 0.5);
     renderCustomSceneLayer(ctx, charAsset, {
-      x: helperScreenX + 28 * scale,
-      y: groundY,
-      groundY,
+      x: charX,
+      y: groundY - animalJumpArcY * 0.5,
+      groundY: groundY - animalJumpArcY * 0.5,
       width: W,
       height: H,
       camX,
-      t: u,
-      scale,
-      state,
+      t,
+      scale: compScale * 1.15,
+      state: assetState,
       palette,
+      action: resolvedCharAct,
+      recoilPulse: recoilT,
+      glowCtx,
     });
-  }
+  });
+  const heroHasBuiltinWeapon = Boolean(
+    heroOverrideChar &&
+      /\b(sword|blade|shield|axe|spear|bow|staff|gun|knight|warrior)\b/i.test(
+        `${heroOverrideChar.name || ''} ${(heroOverrideChar.tags || []).join(' ')} ${heroOverrideChar.drawCode || ''}`
+      )
+  );
+  let groundPropIdx = 0;
   for (const asset of customEquip) {
-    renderCustomAssetAtAnchor(ctx, asset, fullAnchors, {
-      t: u,
+    const isGripWeapon =
+      asset.anchor === 'primaryGrip' ||
+      asset.anchor === 'supportGrip' ||
+      asset.gripType === 'two_hand_rifle';
+    if ((primaryHandOccupied || heroHasBuiltinWeapon) && isGripWeapon && !customBowEquip) continue;
+    const defaultEqAct = hasDiscreteShots ? shotAction : isWalking ? 'walk' : aimT > 0.4 ? 'aim' : 'idle';
+    const resolvedEqAct =
+      state.customAssetActions?.[asset.id] ||
+      resolveCustomAssetAction(asset, shotText, activeShot?.action || '', defaultEqAct, state.mood);
+    let itemAnchors = fullAnchors;
+    if (asset.anchor === 'groundWorld') {
+      const spreadT = clampNumber(0.32 + groundPropIdx * 0.28, 0.18, 0.85, 0.5);
+      const propX = clampNumber(
+        lerp(helperScreenX, targetScreenX, spreadT) + (groundPropIdx % 2 === 0 ? -42 : 48) * scale,
+        W * 0.12,
+        W * 0.88,
+        W * 0.5
+      );
+      itemAnchors = { ...fullAnchors, groundWorld: { x: propX, y: groundY } };
+      groundPropIdx++;
+    }
+    renderCustomAssetAtAnchor(ctx, asset, itemAnchors, {
+      t,
       scale,
-      state,
+      state: assetState,
       palette,
       recoilPulse: recoilT,
+      action: resolvedEqAct,
       width: W,
       height: H,
       groundY,
       camX,
+      glowCtx,
     });
   }
+  if (shotWorkBurst > 0.45 && helperAnchors?.primaryGrip) {
+    drawHitSplatter(ctx, helperAnchors.primaryGrip.x, helperAnchors.primaryGrip.y, 1, scale * 0.65, shotWorkBurst, t, false);
+  }
 
-  // Combat clash shockwave in Fighting Arena theme
-  if (state.sceneTheme === 'arena' && u >= 7.8 && u <= 9.6) {
-    const burst = smoothstep(7.8, 8.2, u) * (1 - smoothstep(8.7, 9.6, u));
-    if (burst > 0.03) {
-      const clashX = lerp(helperScreenX, targetScreenX, 0.5);
-      const clashY = groundY - 42 * scale;
-      ctx.save();
-      ctx.globalAlpha = burst * 0.9;
-      ctx.strokeStyle = '#f5ce4e';
-      ctx.lineWidth = 2.6 * scale;
-      ctx.beginPath();
-      ctx.arc(clashX, clashY, (12 + (u - 7.8) * 38) * scale, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+  // Combat clash / ranged impact / landing shockwave, branching cracks, slash arcs & splatter FX
+  const isRescuePeacefulBeat =
+    (template === 'rescue' && !/\b(dragon|beast|monster|fight|sword|slash|punch|kick|shoot|blast)\b/.test(shotText)) ||
+    /\b(pull\s*up|steady\s*grip|rescue|help\s*up|stand\s*together)\b/.test(shotText);
+  const hasRangedImpactBurst = arrowFlyT >= 0.82 || (shotAttackBurst > 0.45 && (customOpponentChars.length > 0 || isBeastStory));
+  const hasWallOrGroundCrash = !isRescuePeacefulBeat && /\b(crack|smash|slam|shatter|wall|break|crash)\b/.test(shotText) && shotProg > 0.25;
+  if (
+    !isRescuePeacefulBeat &&
+    ((isArenaCombat && u >= 2.8 && u <= 9.6) ||
+      (isMeleeClashScene && shotProg >= 0.12 && shotProg <= 0.88) ||
+      hasRangedImpactBurst ||
+      hasWallOrGroundCrash)
+  ) {
+    const clashPulse = Math.max(0, Math.sin(t * 7.2));
+    const burst = hasRangedImpactBurst
+      ? Math.max(shotAttackBurst, arrowFlyT >= 0.82 ? 0.88 : 0.65)
+      : isMeleeClashScene || hasWallOrGroundCrash
+      ? Math.max(shotAttackBurst, clashPulse * 0.65, hasWallOrGroundCrash ? 0.72 : 0)
+      : u >= 7.8
+      ? smoothstep(7.8, 8.2, u) * (1 - smoothstep(8.7, 9.6, u))
+      : clashPulse * 0.45;
+    if (burst > 0.08) {
+      const clashX = hasRangedImpactBurst ? targetScreenX - 10 * scale : lerp(helperScreenX, targetScreenX, 0.5);
+      const clashY = hasRangedImpactBurst ? fallenAnchors.graspHandWorld.y - 6 * scale : groundY - 44 * scale;
+      const isBloodHit =
+        /\b(blood|bleed|wound|cut|bite|claw|scratch|hit|strike|punch|kick|stab|slash|injur)\b/.test(shotText) ||
+        state.mood === 'horror';
+      drawSlashArc(ctx, helperScreenX + 14 * scale, clashY, 1, scale, (t * 2.4) % 1, '#fde047', glowCtx);
+      drawHitSplatter(ctx, clashX, clashY, 1, scale, burst, t, isBloodHit);
+      if (burst > 0.35) {
+        drawImpactBurstFX(ctx, glowCtx, clashX, clashY, groundY, scale, burst, t, '#fde047');
+      }
+      if (burst > 0.42 || hasWallOrGroundCrash) {
+        const crackIsWall = /\b(wall|pillar|door|building|gate)\b/.test(shotText);
+        drawImpactCracks(
+          ctx,
+          clashX,
+          crackIsWall ? clashY : groundY,
+          scale,
+          Math.min(1, burst),
+          Math.floor(activeShot?.scene || 1) * 7 + 3,
+          { isWall: crackIsWall }
+        );
+      }
     }
   }
 
-  // Beat alert symbol at mid-story climax/spot
-  const alertWindow = template === 'standoff' ? u >= 3.4 && u <= 4.8 : u >= 3.8 && u <= 5.2;
+  // Beat alert symbol — only for legacy 12s single-template stories, never for multi-scene discrete shots
+  const alertWindow = !hasDiscreteShots && (template === 'standoff' ? u >= 3.4 && u <= 4.8 : u >= 3.8 && u <= 5.2);
   if (alertWindow) {
     const startW = template === 'standoff' ? 3.4 : 3.8;
     const endW = template === 'standoff' ? 4.8 : 5.2;
@@ -693,39 +2770,209 @@ export function renderAt(
     ctx.restore();
   }
 
+  // Pass 3: Foreground & Overlays (leading 2.5D parallax)
+  ctx.save();
+  ctx.translate(panOffsetX * 0.35, panOffsetY * 0.25);
   if (customBgs.length === 0) {
-    drawEnvironmentForeground(ctx, metrics, t, camX, palette, state.mood);
+    drawEnvironmentForeground(ctx, metrics, t, bgCamX, palette, state.mood, resolvedShotTheme);
   }
+  const rawParticleMode =
+    activeShot?.ambientParticleMode && activeShot.ambientParticleMode !== 'preset'
+      ? activeShot.ambientParticleMode
+      : state.ambientParticleMode && state.ambientParticleMode !== 'preset'
+      ? state.ambientParticleMode
+      : palette.particleMode;
+  const effectiveParticleMode =
+    rawParticleMode === 'rain' &&
+    (state.sceneTheme === 'market' || state.sceneTheme === 'workshop') &&
+    !/\b(rain|storm|downpour|thunder)\b/.test(storyContext)
+      ? 'fireflies'
+      : rawParticleMode;
+  drawMotivatedLightSource(ctx, W, H, t, activeLightSource);
+  if (glowCtx && activeLightSource.enabled) {
+    drawMotivatedLightSource(glowCtx, W, H, t, activeLightSource);
+  }
+  drawAmbientParticles(
+    ctx,
+    W,
+    H,
+    scale,
+    t + 3.8,
+    effectiveParticleMode,
+    state.ambientParticleDensity ?? 1.0,
+    activeLightSource
+  );
+  drawHybridEnvironmentalFx(ctx, glowCtx, metrics, t + 2.4, hybridFx, activeLightSource);
+  drawHybridImageLayersPass(ctx, imageLayers, 'foreground', metrics, t, panOffsetX, panOffsetY, bgCamX, shotZoom - 1);
   for (const ovAsset of customOverlays) {
+    const resolvedOvAct =
+      state.customAssetActions?.[ovAsset.id] ||
+      resolveCustomAssetAction(ovAsset, shotText, activeShot?.action || '', 'medium', state.mood);
     renderCustomSceneLayer(ctx, ovAsset, {
       width: W,
       height: H,
       groundY,
       camX,
-      t: u,
+      t,
       scale,
-      state,
+      state: assetState,
       palette,
+      action: resolvedOvAct,
+      glowCtx,
     });
   }
   ctx.restore();
+  if (glowCtx) {
+    glowCtx.restore();
+  }
+  ctx.restore();
 
-  // Render sharp opening Title Text Card (when enabled) + burned-in timed captions overlay
-  if (state.titleOverlayEnabled && state.storyTitle && t <= Math.min(3.2, duration * 0.35)) {
-    const titleFade = smoothstep(0, 0.35, t) * (1 - smoothstep(2.4, 3.1, t));
-    if (titleFade > 0.02) {
+  // Multi-Pass Offscreen Bloom Composite
+  if (glowCanvas && glowCtx && state.bloomEnabled !== false) {
+    const bloomAlpha = clampNumber(state.bloomIntensity, 0, 1.5, 0.65) * 0.68;
+    if (bloomAlpha > 0.01) {
       ctx.save();
-      ctx.globalAlpha = titleFade;
-      ctx.font = `800 ${Math.round((isPortrait ? 24 : 26) * scale)}px Inter, system-ui, sans-serif`;
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = Math.min(0.9, bloomAlpha);
+      if ('filter' in ctx) {
+        ctx.filter = 'blur(10px)';
+      }
+      ctx.drawImage(glowCanvas, 0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  // Kinetic Edge Speed Lines strictly on heavy combat impacts (outer edge vignette only)
+  if (heroCombatPunch > 0.8 || shotAttackBurst > 0.72) {
+    const speedIntensity = Math.max(heroCombatPunch, shotAttackBurst) * 0.22;
+    drawKineticSpeedLines(ctx, W, H, t, speedIntensity, palette.accent || '#f5ce4e');
+  }
+
+  // Remotion-Style Diagonal Scene-Cut Light Sweep between discrete scenes
+  if (hasDiscreteShots && shotIndex > 0 && activeShot) {
+    const cutAge = Math.max(0, t - (activeShot.start ?? 0));
+    if (cutAge < 0.28) {
+      const sweepX = interpolate(cutAge, [0, 0.28], [-W * 0.25, W * 1.25]);
+      const sweepAlpha = interpolate(cutAge, [0, 0.08, 0.28], [0.24, 0.28, 0]);
+      if (sweepAlpha > 0.005) {
+        ctx.save();
+        const barW = W * 0.24;
+        const sweepGrad = ctx.createLinearGradient(sweepX - barW, 0, sweepX + barW, H * 0.35);
+        sweepGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        sweepGrad.addColorStop(0.5, `rgba(245, 206, 78, ${sweepAlpha.toFixed(3)})`);
+        sweepGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = sweepGrad;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Direct Two-Character Comic Speech Bubble over active speaker
+  if (state.speechBubblesEnabled !== false && activeDialogueBubble && activeSpeaker !== 'narrator') {
+    const cutAge = activeShot ? Math.max(0, t - (activeShot.start ?? 0)) : t;
+    const popS = cutAge < 0.02 ? 1 : springOvershoot(Math.min(1, cutAge / 0.28), 0.12);
+    const speakerWorldX =
+      activeSpeaker === 'opponent'
+        ? targetScreenX
+        : activeSpeaker === 'companion'
+        ? helperScreenX - 36 * scale
+        : helperAnchors?.headWorld?.x ?? helperScreenX;
+    const speakerWorldY =
+      activeSpeaker === 'opponent'
+        ? (fallenAnchors?.graspHandWorld?.y ?? groundY - 40 * scale) - 42 * scale
+        : (helperAnchors?.headWorld?.y ?? groundY - 64 * scale) - 36 * scale;
+    const bubbleScreenX = clampNumber(
+      (speakerWorldX - pivotX) * shotZoom + pivotX + shakeX + breathX,
+      W * 0.22,
+      W * 0.78,
+      W * 0.5
+    );
+    const bubbleScreenY = clampNumber(
+      (speakerWorldY - pivotY) * shotZoom + pivotY + shakeY + breathY,
+      44 * scale,
+      H * 0.52,
+      H * 0.24
+    );
+    ctx.save();
+    ctx.translate(bubbleScreenX, bubbleScreenY);
+    ctx.scale(popS, popS);
+    drawComicSpeechBubble(ctx, 0, 0, activeDialogueBubble, scale, W * (isPortrait ? 0.66 : 0.44), 'down');
+    ctx.restore();
+  }
+
+  // Focused dramatic spotlight cone on closeups & victory payoff
+  if (hasDiscreteShots && (shotCam === 'hero_closeup' || shotCam === 'opponent_closeup' || shotCam === 'victory_wide')) {
+    const spotTargetX = shotCam === 'opponent_closeup' ? targetScreenX : helperScreenX;
+    const spotRgb = state.mood === 'fantasy' ? '125,211,252' : state.mood === 'horror' ? '251,191,36' : '255,255,255';
+    drawVolumetricSpotlightCone(ctx, spotTargetX - 24 * scale, -20 * scale, spotTargetX, groundY + 6 * scale, 110 * scale, spotRgb, 0.14, t, scale);
+  }
+
+  drawDynamicVignette(ctx, W, H, effectiveVignetteStrength);
+  drawLetterboxBars(ctx, W, H, effectiveLetterboxEnabled, state.letterboxAmount ?? 0.09, isPortrait);
+
+  // Intentional cinematic ending fade-out veil during final 0.8s (while keeping captions crisp)
+  if (hasDiscreteShots && duration >= 10 && t >= duration - 0.85) {
+    const endFade = smoothstep(duration - 0.85, duration, t) * 0.72;
+    if (endFade > 0.01) {
+      ctx.save();
+      ctx.fillStyle = `rgba(4, 6, 12, ${endFade.toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  }
+
+  // Opening Hook Title Card: sharp at Frame 0 with Remotion spring-pop & golden accent bar wipe
+  if (state.titleOverlayEnabled && state.storyTitle && t <= Math.min(2.8, duration * 0.30)) {
+    const titleOut = 1 - smoothstep(Math.min(2.0, duration * 0.22), Math.min(2.8, duration * 0.30), t);
+    const titleSpring = t < 0.01 ? 1 : 0.94 + spring(t, { stiffness: 280, damping: 18 }) * 0.06;
+    const titleSlideY = (1 - titleOut) * -10 * scale;
+    if (titleOut > 0.02) {
+      ctx.save();
+      ctx.globalAlpha = titleOut;
+      const tFont = Math.round((isPortrait ? 20 : 22) * scale * titleSpring);
+      ctx.font = `800 ${tFont}px Inter, system-ui, sans-serif`;
+      const maxTitleW = W * 0.84;
+      const tLines = wrapCaptionLines(ctx, state.storyTitle.toUpperCase(), maxTitleW - 28 * scale).slice(0, 2);
+      const tLineH = tFont * 1.24;
+      const tBlockH = tLines.length * tLineH;
+      let maxLineW = 0;
+      for (const ln of tLines) {
+        const lw = typeof ctx.measureText === 'function' ? ctx.measureText(ln).width : ln.length * tFont * 0.56;
+        if (lw > maxLineW) maxLineW = lw;
+      }
+      const cardW = Math.min(maxTitleW, maxLineW + 34 * scale);
+      const cardH = tBlockH + 18 * scale;
+      const cardY = H * (isPortrait ? 0.16 : 0.18) + titleSlideY;
+      ctx.fillStyle = 'rgba(7, 10, 18, 0.80)';
+      ctx.strokeStyle = 'rgba(245, 206, 78, 0.78)';
+      ctx.lineWidth = Math.max(1.5, 2 * scale);
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(W / 2 - cardW / 2, cardY - cardH / 2, cardW, cardH, 12 * scale);
+      } else {
+        ctx.rect(W / 2 - cardW / 2, cardY - cardH / 2, cardW, cardH);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated top accent bar wipe
+      const barSpan = interpolate(t, [0, 0.36], [cardW * 0.35, cardW - 24 * scale]);
+      ctx.fillStyle = '#F5CE4E';
+      ctx.fillRect(W / 2 - barSpan / 2, cardY - cardH / 2 + 2.5 * scale, barSpan, 2.2 * scale);
+
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.lineWidth = Math.max(3, 5 * scale);
-      ctx.strokeStyle = 'rgba(7, 8, 13, 0.9)';
-      if (typeof ctx.strokeText === 'function') {
-        ctx.strokeText(state.storyTitle, W / 2, H * 0.22);
-      }
+      ctx.lineWidth = Math.max(2.5, 4 * scale);
+      ctx.strokeStyle = 'rgba(4, 6, 12, 0.92)';
       ctx.fillStyle = '#F5CE4E';
-      ctx.fillText(state.storyTitle, W / 2, H * 0.22);
+      for (let i = 0; i < tLines.length; i++) {
+        const ly = cardY - tBlockH / 2 + tLineH * (i + 0.5);
+        if (typeof ctx.strokeText === 'function') {
+          ctx.strokeText(tLines[i], W / 2, ly);
+        }
+        ctx.fillText(tLines[i], W / 2, ly);
+      }
       ctx.restore();
     }
   }
@@ -755,7 +3002,32 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
     hasScarf = false,
     hasBackpack = false,
     previewAsset = null,
+    emotion = null,
+    silhouetteMode = false,
+    accentColor = '#ef4444',
+    lightSource = null,
+    rimLightEnabled = false,
+    rimLightColor = '#fde68a',
+    yawDeg = 90,
   } = opts || {};
+
+  const normYawDeg = Number.isFinite(Number(yawDeg)) ? ((Number(yawDeg) % 360) + 360) % 360 : 90;
+  const yawRad = (normYawDeg * Math.PI) / 180;
+  const cosYaw = Math.cos(yawRad);
+  const sinYaw = Math.sin(yawRad);
+
+  const sandboxState = {
+    emotion: emotion || { eyebrowTilt: 0, headDroop: 0, shoulderSlump: 0, breathingPace: 1.0 },
+    lightSource: lightSource || { enabled: false, xPct: 0.72, yPct: 0.38, color: '#fbbf24', radius: 0.42, intensity: 0.78, flicker: true },
+    silhouetteMode: Boolean(silhouetteMode),
+    accentColor,
+    rimLightEnabled: Boolean(rimLightEnabled),
+    rimLightColor,
+    yawDeg: normYawDeg,
+    yawRad,
+    cosYaw,
+    sinYaw,
+  };
 
   const metrics = {
     width,
@@ -771,8 +3043,19 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
   const camX = isMoving ? seconds * (action === 'trot' ? 90 : 48) : 0;
   const previewRole = previewAsset?.assetRole || 'equipment';
   let runtimeError = '';
+  const { glowCanvas, glowCtx } = getGlowBuffer(width, height);
 
-  if (previewAsset && previewRole === 'background' && previewAsset.drawCode) {
+  const kind = previewAsset?.builtInKind || '';
+  if (kind.startsWith('bg_')) {
+    const themeName = kind.replace(/^bg_/, '');
+    const bgPalette =
+      themeName === 'arena'
+        ? getMoodPreset('horror')
+        : themeName === 'cyber' || themeName === 'cosmic'
+        ? getMoodPreset('fantasy')
+        : palette;
+    drawEnvironmentBackdrop(ctx, metrics, seconds, camX, bgPalette, bgPalette.id || mood, themeName);
+  } else if (previewAsset && previewRole === 'background' && previewAsset.drawCode) {
     ctx.fillStyle = '#0d1018';
     ctx.fillRect(0, 0, width, height);
     const bgRes = renderCustomSceneLayer(ctx, previewAsset, {
@@ -783,7 +3066,10 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
       t: seconds,
       scale,
       palette,
-      state: {},
+      state: sandboxState,
+      action,
+      recoilPulse,
+      glowCtx,
     });
     if (bgRes.error) runtimeError = bgRes.error;
   } else if (bgMode === 'mood') {
@@ -830,6 +3116,13 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
       recoilT: recoilPulse,
       skinId,
       palette,
+      emotion: sandboxState.emotion,
+      silhouetteMode: sandboxState.silhouetteMode,
+      accentColor: sandboxState.accentColor,
+      rimLightEnabled: sandboxState.rimLightEnabled,
+      rimLightColor: sandboxState.rimLightColor,
+      lightSource: sandboxState.lightSource,
+      facing: sinYaw < -0.02 ? -1 : 1,
     });
 
     if (hasScarf) {
@@ -841,9 +3134,106 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
   }
 
   if (previewAsset) {
-    if (previewRole === 'character' && previewAsset.drawCode) {
+    if (previewAsset.builtInKind === 'dog') {
+      drawDogCompanion(
+        ctx,
+        width * 0.5,
+        groundY,
+        seconds * 7.5,
+        action === 'walk' || action === 'trot',
+        false,
+        false,
+        scale * 1.35,
+        palette
+      );
+    } else if (previewAsset.builtInKind === 'horse' && hideDummy) {
+      drawHorse(
+        ctx,
+        width * 0.5,
+        groundY,
+        seconds * (action === 'trot' ? 12 : 6),
+        action === 'trot',
+        seconds * 0.7,
+        scale * 1.15,
+        palette
+      );
+    } else if (previewAsset.builtInKind === 'dropped_gear') {
+      drawDroppedGear(ctx, width * 0.5, groundY, scale * 1.45);
+    } else if (previewAsset.builtInKind === 'ranger') {
+      const rAnchors = drawHelperStickMan(ctx, {
+        t: seconds,
+        helperScreenX: width * 0.5,
+        groundY,
+        scale: scale * 1.15,
+        isRiding: false,
+        isWalking: action === 'walk' || action === 'trot',
+        crouchT: 0,
+        braceBack: 0,
+        rescueBlend: 0,
+        celebrateT: action === 'celebrate' ? 0.85 : 0,
+        horseAnchors: null,
+        fallenGraspHandWorld: { x: width * 0.65, y: groundY - 20 * scale },
+        hasBackpack: true,
+        hasTwoHandTool: action === 'aim' || action === 'fire',
+        aimT: action === 'aim' || action === 'fire' ? 0.9 : 0,
+        recoilT: recoilPulse,
+        skinId,
+        hooded: true,
+        palette,
+      });
+      drawExplorerScarf(ctx, rAnchors.torsoWorld, scale * 1.15, seconds, palette);
+    } else if (previewAsset.builtInKind === 'beast') {
+      drawMonsterBeast(ctx, width * 0.5, groundY, scale * 1.25, seconds, {
+        isWalking: action === 'walk' || action === 'trot',
+        isAttacking: action === 'attack' || action === 'aim' || action === 'fire',
+        hitFlashT: recoilPulse,
+        facing: 1,
+        palette,
+      });
+    } else if (previewAsset.builtInKind === 'ghost') {
+      drawSpectralGhost(ctx, width * 0.5, groundY, scale * 1.25, seconds, {
+        hitFlashT: recoilPulse,
+        defeatT: 0,
+        palette,
+      });
+    } else if (previewAsset.builtInKind === 'fx_fireflies') {
+      ctx.save();
+      for (let i = 0; i < 24; i++) {
+        const fx = ((i * 83 + seconds * (isMoving ? 34 : 16)) % (width + 20)) - 10;
+        const fy = height * 0.16 + ((i * 57) % (height * 0.65)) + Math.sin(seconds * 2.1 + i) * 10 * scale;
+        const glow = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(seconds * 3.4 + i * 1.7));
+        ctx.fillStyle = `rgba(245, 206, 78, ${(glow * 0.85).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(fx, fy, (1.8 + glow * 2.0) * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (previewAsset.builtInKind === 'fx_rain') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(147, 197, 253, 0.55)';
+      ctx.lineWidth = 1.4 * scale;
+      for (let i = 0; i < 42; i++) {
+        const rx = ((i * 71 + seconds * 130) % (width + 30)) - 15;
+        const ry = ((i * 43 + seconds * 340) % height);
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 5 * scale, ry + 15 * scale);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (previewRole === 'character' && previewAsset.drawCode) {
+      const charX = hideDummy ? width * 0.5 : width * 0.64;
+      if (showAnchors) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(245, 206, 78, 0.35)';
+        ctx.lineWidth = Math.max(1, 1.3 * scale);
+        ctx.beginPath();
+        ctx.ellipse(charX, groundY + 2 * scale, 22 * scale, 6 * scale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       const charRes = renderCustomSceneLayer(ctx, previewAsset, {
-        x: hideDummy ? width * 0.5 : width * 0.64,
+        x: charX,
         y: groundY,
         groundY,
         width,
@@ -852,7 +3242,11 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
         t: seconds,
         scale,
         palette,
-        state: {},
+        state: sandboxState,
+        action,
+        recoilPulse,
+        glowCtx,
+        yawDeg: normYawDeg,
       });
       if (charRes.error) runtimeError = charRes.error;
     } else if (previewRole === 'overlay' && previewAsset.drawCode) {
@@ -864,38 +3258,81 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
         t: seconds,
         scale,
         palette,
-        state: {},
+        state: sandboxState,
+        action,
+        recoilPulse,
+        glowCtx,
       });
       if (ovRes.error) runtimeError = ovRes.error;
-    } else if (previewRole === 'equipment' && anchors) {
+    } else if (previewRole === 'equipment') {
+      const equipScale = anchors ? scale : scale * 1.45;
+      const equipAnchors = anchors
+        ? { ...anchors, ...(horseAnchors || {}) }
+        : {
+            primaryGrip: { x: width * 0.5, y: height * 0.54 },
+            supportGrip: { x: width * 0.44, y: height * 0.54 },
+            handWorld: { x: width * 0.5, y: height * 0.54 },
+            lanternHandWorld: { x: width * 0.5, y: height * 0.54 },
+            headWorld: { x: width * 0.5, y: height * 0.46 },
+            torsoWorld: { x: width * 0.5, y: height * 0.52 },
+            groundWorld: { x: width * 0.5, y: groundY },
+            muzzlePoint: { x: width * 0.5 + 24 * equipScale, y: height * 0.54 },
+          };
       if (previewAsset.isCustom || previewAsset.drawCode) {
         const res = renderCustomAssetAtAnchor(
           ctx,
           previewAsset,
-          { ...anchors, ...(horseAnchors || {}) },
-          { t: seconds, scale, palette, recoilPulse, width, height, groundY, camX }
+          equipAnchors,
+          { t: seconds, scale: equipScale, palette, recoilPulse, action, width, height, groundY, camX, state: sandboxState, glowCtx, yawDeg: normYawDeg }
         );
         runtimeError = res.error || '';
       } else if (previewAsset.builtInKind === 'shotgun') {
-        anchors.muzzlePoint = drawShotgun(
+        equipAnchors.muzzlePoint = drawShotgun(
           ctx,
-          anchors.primaryGrip,
-          anchors.supportGrip,
-          scale,
+          equipAnchors.primaryGrip,
+          equipAnchors.supportGrip,
+          equipScale,
           recoilPulse
         );
+      } else if (previewAsset.builtInKind === 'longbow') {
+        equipAnchors.muzzlePoint = drawLongbow(
+          ctx,
+          equipAnchors.supportGrip,
+          equipAnchors.primaryGrip,
+          equipScale,
+          Math.max(0.25, recoilPulse > 0.1 ? 0.95 : 0.65),
+          1,
+          true
+        );
       } else if (previewAsset.builtInKind === 'lantern') {
-        drawLantern(ctx, anchors.handWorld, Math.sin(seconds * 4) * 0.16, scale, palette);
+        drawLantern(ctx, equipAnchors.handWorld, Math.sin(seconds * 4) * 0.16, equipScale, palette);
       } else if (previewAsset.builtInKind === 'ranger_hat') {
-        drawRangerHat(ctx, anchors.headWorld, scale);
+        drawRangerHat(ctx, equipAnchors.headWorld, equipScale);
       } else if (previewAsset.builtInKind === 'explorer_scarf') {
-        drawExplorerScarf(ctx, anchors.torsoWorld, scale, seconds, palette);
+        drawExplorerScarf(ctx, equipAnchors.torsoWorld, equipScale, seconds, palette);
+      } else if (previewAsset.builtInKind === 'backpack') {
+        drawBackpack(ctx, equipAnchors.torsoWorld.x, equipAnchors.torsoWorld.y, equipScale, 1);
       }
     }
   }
 
   if (bgMode === 'mood' && previewRole !== 'background') {
     drawEnvironmentForeground(ctx, metrics, seconds, camX, palette, mood);
+  }
+
+  if (sandboxState.lightSource?.enabled) {
+    drawMotivatedLightSource(glowCtx || ctx, width, height, seconds, sandboxState.lightSource);
+  }
+
+  if (glowCanvas && glowCtx) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.48;
+    if ('filter' in ctx) {
+      ctx.filter = 'blur(10px)';
+    }
+    ctx.drawImage(glowCanvas, 0, 0, width, height);
+    ctx.restore();
   }
 
   if (showAnchors && anchors) {

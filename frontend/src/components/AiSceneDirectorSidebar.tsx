@@ -8,6 +8,8 @@ import {
   Copy,
   Film,
   Hammer,
+  ImagePlus,
+  MessageSquare,
   MessageSquarePlus,
   Music,
   PanelLeftClose,
@@ -20,18 +22,27 @@ import {
   Type,
   Undo2,
   Upload,
-  User,
   Volume2,
   Wrench,
+  X,
 } from 'lucide-react';
+import {
+  analyzeUploadedImageForForge,
+  prepareUploadedImageForVision,
+  type UploadedImageDetection,
+  type UploadedImageInfo,
+} from '../procedural/director/ollamaDirector.js';
 import { compileCustomDrawCode } from '../procedural/assets/assetRegistry.js';
+import type { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
 import type {
   EquipmentBlueprint,
   ForgeAssetRole,
+  StoryIdeaItem,
   StoryProposal,
   StoryScriptPlan,
 } from '../procedural/director/fallbackParser.js';
 import {
+  computeNarrationWeightedTimings,
   parseSceneJson,
   serializeSceneJson,
   type CaptionStyleId,
@@ -52,6 +63,7 @@ export interface StoryAutomationOptions {
   enableCaptions: boolean;
   captionStyle: CaptionStyleId;
   enableTitleOverlay: boolean;
+  enableSpeechBubbles: boolean;
   autoExportMp4: boolean;
 }
 
@@ -60,11 +72,12 @@ export interface DirectorChatEntry {
   role: 'user' | 'assistant';
   mode: DirectorMode;
   text: string;
-  source?: 'ollama' | 'fallback' | 'system';
+  source?: 'ollama' | 'fallback' | 'system' | 'gemini' | 'groq' | 'openrouter' | 'openai_compat' | 'cloud';
   model?: string;
   thoughtSec?: number;
   thoughts?: ThoughtStep[];
   diff?: Partial<ProceduralSceneState>;
+  storyIdeas?: StoryIdeaItem[];
   storyProposal?: StoryProposal;
   storyScript?: StoryScriptPlan;
   forgedEquipment?: EquipmentBlueprint;
@@ -80,20 +93,28 @@ interface Props {
   messages: DirectorChatEntry[];
   busy: boolean;
   storyGenerating: boolean;
+  isExporting?: boolean;
+  exportProgress?: { pct: number; frame: number; totalFrames: number; stage: string } | null;
   canUndo: boolean;
   selectedModel: string;
   availableModels: string[];
   probingOllama: boolean;
   settings: StudioSettings;
   ttsInfo: { voice: string; duration: number } | null;
+  sfxEngine?: ProceduralSfxEngine | null;
   onSelectModel: (modelId: string) => void;
   onProbeOllama: () => Promise<void>;
   onSendPrompt: (
     prompt: string,
     mode: DirectorMode,
-    options?: { forgeRole?: ForgeAssetRole }
+    options?: {
+      forgeRole?: ForgeAssetRole;
+      attachedImage?: UploadedImageInfo | null;
+      imageDetection?: UploadedImageDetection | null;
+    }
   ) => Promise<void>;
   onApproveStoryProposal: (proposal: StoryProposal) => Promise<void>;
+  onRewriteScriptDuration?: (scriptPlan: StoryScriptPlan, targetDuration: number) => Promise<void>;
   onGenerateCompleteVideo: (
     scriptPlan: StoryScriptPlan,
     automation: StoryAutomationOptions
@@ -102,7 +123,7 @@ interface Props {
   onSaveAndEquipForge: (blueprint: EquipmentBlueprint) => void;
   onUndo: () => void;
   onNewChat: () => void;
-  onLoadSceneState: (next: ProceduralSceneState) => void;
+  onLoadSceneState: (next: ProceduralSceneState, autoExport?: boolean) => void;
 }
 
 const MODE_META: Array<{
@@ -119,14 +140,9 @@ const MODE_META: Array<{
     label: 'Story Studio',
     shortLabel: 'Story',
     icon: Clapperboard,
-    tip: 'Chat story idea → approve concept → script + voice/captions → auto-generate video',
-    placeholder: 'Pitch a story (e.g. "horror midnight chase in 9:16")...',
-    chips: [
-      { label: 'Forest Rescue', prompt: 'Calm lantern rescue in the misty forest' },
-      { label: 'Horror Chase', prompt: 'Horror midnight forest chase with dog in 9:16' },
-      { label: 'Crystal Relic', prompt: 'Fantasy relic discovery in deep pines' },
-      { label: 'Shotgun Standoff', prompt: 'Tense horror clearing standoff with shotgun' },
-    ],
+    tip: 'Chat any story prompt → AI model writes concept & multi-scene script → auto-generate video',
+    placeholder: 'Ask for story ideas or pitch your own story...',
+    chips: [],
   },
   {
     id: 'edit',
@@ -222,6 +238,31 @@ function ForgedMiniPreview({ blueprint }: { blueprint: EquipmentBlueprint }) {
   );
 }
 
+function estimateRenderSeconds(
+  durationSec: number,
+  fps: number,
+  autoExportMp4: boolean,
+  enableVoiceover: boolean,
+  enableMusic: boolean
+): number {
+  const aiPrepSec = durationSec >= 30 ? 12 : 6;
+  const audioSec =
+    (enableVoiceover ? Math.max(2.5, durationSec * 0.14) : 0) +
+    (enableMusic ? Math.max(1.2, durationSec * 0.04) : 0);
+  if (!autoExportMp4) {
+    return Math.max(4, Math.round(aiPrepSec + audioSec));
+  }
+  const frames = durationSec * fps;
+  const encodeSec = frames * 0.011;
+  return Math.max(6, Math.round(aiPrepSec + audioSec + encodeSec));
+}
+
+function formatCameraBadge(camera?: string): string {
+  return String(camera || 'wide_establishing')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (m) => m.toUpperCase());
+}
+
 export function AiSceneDirectorSidebar({
   collapsed,
   onToggleCollapse,
@@ -231,16 +272,20 @@ export function AiSceneDirectorSidebar({
   messages,
   busy,
   storyGenerating,
+  isExporting = false,
+  exportProgress = null,
   canUndo,
   selectedModel,
   availableModels,
   probingOllama,
   settings,
   ttsInfo,
+  sfxEngine = null,
   onSelectModel,
   onProbeOllama,
   onSendPrompt,
   onApproveStoryProposal,
+  onRewriteScriptDuration,
   onGenerateCompleteVideo,
   onOpenSandboxWithForge,
   onSaveAndEquipForge,
@@ -257,11 +302,24 @@ export function AiSceneDirectorSidebar({
   const [selectedStoryAssetKeys, setSelectedStoryAssetKeys] = useState<Record<string, boolean>>({});
   const [savedStoryAssetMsgIds, setSavedStoryAssetMsgIds] = useState<Record<string, boolean>>({});
   const [forgeRole, setForgeRole] = useState<ForgeAssetRole>('equipment');
+  const [attachedImage, setAttachedImage] = useState<UploadedImageInfo | null>(null);
+  const [imageDetection, setImageDetection] = useState<UploadedImageDetection | null>(null);
+  const [detectingImage, setDetectingImage] = useState(false);
+  const forgeImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (mode !== 'forge') {
+      setAttachedImage(null);
+      setImageDetection(null);
+      setDetectingImage(false);
+    }
+  }, [mode]);
 
   // Editable overrides for latest proposal duration & script automation
   const [proposalDurations, setProposalDurations] = useState<Record<string, number>>({});
   const [scriptDurations, setScriptDurations] = useState<Record<string, number>>({});
   const [scriptEdits, setScriptEdits] = useState<Record<string, string>>({});
+  const [renderedScriptIds, setRenderedScriptIds] = useState<Record<string, boolean>>({});
   const autoAiMode = settings.render_defaults.auto_ai_mode ?? true;
 
   const [automation, setAutomation] = useState<StoryAutomationOptions>({
@@ -272,6 +330,7 @@ export function AiSceneDirectorSidebar({
     enableCaptions: settings.render_defaults.caption_enabled ?? true,
     captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bottom',
     enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? true,
+    enableSpeechBubbles: true,
     autoExportMp4: true,
   });
 
@@ -312,36 +371,24 @@ export function AiSceneDirectorSidebar({
   const voiceOptions = settings.voice_options || [];
   const activeModeMeta = MODE_META.find((m) => m.id === mode) || MODE_META[0];
   const visibleMessages = messages.filter((m) => m.mode === mode || m.source === 'system');
-  const modelChoices = Array.from(new Set(['qwen3', ...availableModels, '__local__']));
+  const modelChoices = Array.from(new Set(availableModels.filter(Boolean)));
 
   // Context-aware dynamic quick chips for Story, Edit, and Forge
   const dynamicChips = (() => {
     if (mode === 'story') {
-      const otherMoods = (['forest_calm', 'horror', 'fantasy'] as const).filter(
-        (m) => m !== sceneState.mood
-      );
-      const nextOri = sceneState.orientation === '9:16' ? '16:9' : '9:16';
-      const chips = [
-        { label: '2 Friends Quest (60s)', prompt: `Adventure story about 2 friends in 60 seconds in ${sceneState.orientation}` },
-        {
-          label: `${otherMoods[0] === 'horror' ? 'Horror' : otherMoods[0] === 'fantasy' ? 'Fantasy' : 'Forest'} Tale`,
-          prompt: `${otherMoods[0]} atmospheric story in ${nextOri} for 30 seconds`,
-        },
-        {
-          label: sceneState.storyTemplate === 'chase' ? 'Standoff Duel' : 'Midnight Chase',
-          prompt:
-            sceneState.storyTemplate === 'chase'
-              ? `Tense ${otherMoods[1] || 'horror'} standoff in ${sceneState.orientation}`
-              : `Fast ${otherMoods[0] || 'horror'} chase with dog companion in ${sceneState.orientation}`,
-        },
+      const chips: Array<{ label: string; prompt: string }> = [
+        { label: 'Brainstorm Ideas', prompt: 'Provide 4 original short-film story ideas' },
+        { label: 'Boss vs Leader', prompt: 'Boss vs Leader' },
+        { label: 'Ego vs Confidence', prompt: 'Ego vs Confidence' },
+        { label: 'Consistency', prompt: 'The Power of Consistency pushing a boulder' },
       ];
-      if (visibleMessages.length > 0) {
-        chips.unshift({
-          label: 'Sequel (60s)',
-          prompt: `Create a 60 second sequel to "${sceneState.storyTitle}" in ${sceneState.orientation}`,
+      if (visibleMessages.length > 0 && sceneState.storyTitle && sceneState.storyTitle !== 'Untitled Scene') {
+        chips.push({
+          label: `Sequel (${sceneState.duration}s)`,
+          prompt: `Create a ${sceneState.duration} second sequel to "${sceneState.storyTitle}" in ${sceneState.orientation}`,
         });
       }
-      return chips.slice(0, 4);
+      return chips;
     }
 
     if (mode === 'edit') {
@@ -414,12 +461,61 @@ export function AiSceneDirectorSidebar({
     return base;
   })();
 
+  const handleSelectForgeImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    sfxEngine?.playUploadSnap();
+    setDetectingImage(true);
+    setImageDetection(null);
+    try {
+      const info = await prepareUploadedImageForVision(file, 1024);
+      setAttachedImage(info);
+      const cloudAi =
+        settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()
+          ? {
+              provider: settings.providers.cloud_ai.provider || 'gemini',
+              apiKey: settings.providers.cloud_ai.api_key.trim(),
+              model: settings.providers.cloud_ai.model,
+              baseUrl: settings.providers.cloud_ai.base_url,
+            }
+          : undefined;
+      const detected = await analyzeUploadedImageForForge(info, {
+        userPrompt: input.trim(),
+        model: selectedModel,
+        cloudAi,
+      });
+      setImageDetection(detected);
+      sfxEngine?.playPassDetect();
+      if (detected?.assetRole) {
+        setForgeRole(detected.assetRole);
+      }
+    } finally {
+      setDetectingImage(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed || busy || storyGenerating) return;
+    const useForgeImg = mode === 'forge' ? attachedImage : null;
+    const useDet = mode === 'forge' ? imageDetection : null;
+    if ((!trimmed && !useForgeImg) || busy || storyGenerating || detectingImage) return;
     setInput('');
-    await onSendPrompt(trimmed, mode, { forgeRole });
+    setAttachedImage(null);
+    setImageDetection(null);
+    const effectivePrompt =
+      trimmed ||
+      (useDet
+        ? `Generate 2.5D Code from "${useDet.subjectName || useDet.name}" (${useDet.subjectCategory})`
+        : useForgeImg
+        ? `Generate 2.5D Code from "${useForgeImg.name}"`
+        : '');
+    await onSendPrompt(effectivePrompt, mode, {
+      forgeRole,
+      attachedImage: useForgeImg,
+      imageDetection: useDet,
+    });
   };
 
   const handleCopyJson = async () => {
@@ -520,18 +616,34 @@ export function AiSceneDirectorSidebar({
 
         <div className="flex items-center gap-1 shrink-0">
           <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] pl-2 pr-1 py-0.5">
-            <WarmTooltip content="Select local Ollama model or built-in deterministic rules" side="bottom">
+            <WarmTooltip content="Switch active AI model (Cloud AI or local Ollama)" side="bottom">
               <select
-                value={selectedModel}
+                value={modelChoices.includes(selectedModel) ? selectedModel : ''}
                 onChange={(e) => onSelectModel(e.target.value)}
-                aria-label="Ollama model"
-                className="bg-transparent font-mono text-[10px] font-semibold text-zinc-800 dark:text-[#F5CE4E] focus:outline-none max-w-[80px]"
+                aria-label="AI model"
+                disabled={modelChoices.length === 0}
+                className="bg-transparent font-mono text-[10px] font-semibold text-zinc-800 dark:text-[#F5CE4E] focus:outline-none max-w-[135px] disabled:opacity-60"
               >
-                {modelChoices.map((m) => (
-                  <option key={m} value={m} className="bg-[#11131A] text-white">
-                    {m === '__local__' ? 'Local' : m}
+                {modelChoices.length === 0 ? (
+                  <option value="" className="bg-[#11131A] text-zinc-400">
+                    {probingOllama ? 'Detecting...' : 'No model'}
                   </option>
-                ))}
+                ) : (
+                  modelChoices.map((m) => {
+                    let label = m;
+                    if (m.startsWith('cloud:')) {
+                      const [, prov, ...rest] = m.split(':');
+                      const provLabel =
+                        prov === 'gemini' ? 'Gemini' : prov === 'groq' ? 'Groq' : prov === 'openrouter' ? 'OpenRouter' : 'Cloud';
+                      label = `${provLabel} · ${rest.join(':')}`;
+                    }
+                    return (
+                      <option key={m} value={m} className="bg-[#11131A] text-white">
+                        {label}
+                      </option>
+                    );
+                  })
+                )}
               </select>
             </WarmTooltip>
             <WarmTooltip content="Refresh Ollama models at localhost:11434" side="bottom">
@@ -647,7 +759,7 @@ export function AiSceneDirectorSidebar({
       )}
 
       {/* Mode Thread */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3 min-h-0">
         {visibleMessages.length === 0 && !busy ? (
           <div className="flex h-full flex-col items-center justify-center text-center py-6 px-3 space-y-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 dark:bg-[#F5CE4E]/15 text-amber-600 dark:text-[#F5CE4E]">
@@ -674,7 +786,9 @@ export function AiSceneDirectorSidebar({
         ) : (
           visibleMessages.map((msg) => {
             const isUser = msg.role === 'user';
-            const diffEntries = msg.diff ? Object.entries(msg.diff) : [];
+            const diffEntries: Array<[string, unknown]> = msg.diff
+              ? Object.entries(msg.diff as Record<string, unknown>)
+              : [];
             const editedNarration =
               msg.storyScript
                 ? scriptEdits[msg.id] ?? msg.storyScript.narrationScript
@@ -683,21 +797,27 @@ export function AiSceneDirectorSidebar({
             return (
               <div
                 key={msg.id}
-                className={`flex gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}
+                className={`flex ${isUser ? 'justify-end' : 'w-full'}`}
               >
-                {!isUser && (
-                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 dark:bg-white/10 text-amber-600 dark:text-[#F5CE4E]">
-                    <Bot className="h-3.5 w-3.5" />
-                  </div>
-                )}
-
-                <div className={`space-y-1.5 ${isUser ? 'max-w-[85%] items-end' : 'flex-1 min-w-0'}`}>
+                <div className={isUser ? 'max-w-[88%] flex items-center gap-1.5' : 'w-full space-y-2 pb-2.5 border-b border-zinc-200/60 dark:border-white/10'}>
                   {!isUser && msg.thoughts && msg.thoughts.length > 0 && (
                     <ThoughtLine
                       isThinking={false}
                       steps={msg.thoughts}
                       durationSec={msg.thoughtSec ?? 0}
-                      summary={msg.source === 'ollama' ? `Ollama · ${msg.model || 'qwen3'}` : 'Local Engine'}
+                      summary={
+                        msg.source === 'gemini'
+                          ? `Gemini · ${msg.model || 'gemini-2.5-flash'}`
+                          : msg.source === 'groq'
+                          ? `Groq · ${msg.model || 'llama-3.3-70b'}`
+                          : msg.source === 'openrouter' || msg.source === 'openai_compat'
+                          ? `Cloud AI · ${msg.model || 'cloud'}`
+                          : msg.source === 'ollama'
+                          ? `Ollama · ${msg.model || selectedModel || 'local'}`
+                          : msg.source === 'system'
+                          ? 'Studio System'
+                          : 'Studio Local Engine'
+                      }
                     />
                   )}
 
@@ -705,28 +825,54 @@ export function AiSceneDirectorSidebar({
                     className={
                       isUser
                         ? 'rounded-2xl bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 py-1.5 text-xs font-medium text-white dark:text-[#0A0B0E]'
-                        : 'rounded-2xl border border-zinc-200 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#181B24] p-2.5 text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2'
+                        : 'w-full text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 space-y-2'
                     }
                   >
                     <div>{msg.text}</div>
 
-                    {/* MODE 1A CARD: STORY RESPONSE FIRST -> CREATIVE DURATION & SCRIPT ACTION */}
+                    {/* MODE 1A BRAINSTORM: CLICKABLE STORY IDEAS */}
+                    {msg.storyIdeas && msg.storyIdeas.length > 0 && (
+                      <div className="space-y-1.5 pt-1.5 border-t border-zinc-200/60 dark:border-white/10">
+                        {msg.storyIdeas.map((idea, idx) => (
+                          <button
+                            key={`${idea.title}-${idx}`}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onSendPrompt(idea.prompt, 'story')}
+                            className="w-full text-left rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/50 dark:bg-white/[0.03] hover:border-amber-400/70 dark:hover:border-[#F5CE4E]/60 hover:bg-amber-500/[0.06] px-2.5 py-2 transition disabled:opacity-50"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-[11px] text-zinc-900 dark:text-[#F5CE4E] truncate">
+                                {idea.title}
+                              </span>
+                              <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                                {idea.sceneTheme} &bull; {idea.fps} FPS
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[10.5px] leading-snug text-zinc-600 dark:text-zinc-300">
+                              {idea.synopsis}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* MODE 1A: FULL-WIDTH STORY RESPONSE FIRST -> DURATION & SCRIPT ACTION */}
                     {msg.storyProposal && (
-                      <div className="space-y-2.5 pt-1">
-                        {/* 1. Response First */}
-                        <div className="rounded-xl border border-[#F5CE4E]/35 bg-white/90 dark:bg-[#0D1018] p-2.5 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-zinc-900 dark:text-[#F5CE4E] truncate">
-                              {msg.storyProposal.title}
-                            </span>
-                            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
-                              {msg.storyProposal.sceneTheme || msg.storyProposal.template} · {msg.storyProposal.fps || 30} FPS
-                            </span>
-                          </div>
-                          <p className="text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-200">
-                            {msg.storyProposal.synopsis}
-                          </p>
-                          <div className="flex flex-wrap gap-1 pt-0.5">
+                      <div className="space-y-2 pt-1.5 border-t border-zinc-200/60 dark:border-white/10">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-zinc-900 dark:text-[#F5CE4E] truncate">
+                            {msg.storyProposal.title}
+                          </span>
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+                            {msg.storyProposal.sceneTheme || msg.storyProposal.template} &bull; {msg.storyProposal.fps || 30} FPS
+                          </span>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-200">
+                          {msg.storyProposal.synopsis}
+                        </p>
+                        {msg.storyProposal.suggestedAssetIds.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
                             {msg.storyProposal.suggestedAssetIds.map((id) => (
                               <span
                                 key={id}
@@ -736,10 +882,9 @@ export function AiSceneDirectorSidebar({
                               </span>
                             ))}
                           </div>
-                        </div>
+                        )}
 
-                        {/* 2. Creative Selection Bar Below Response */}
-                        <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/60 dark:bg-[#11131A] p-2 space-y-2">
+                        <div className="pt-1.5 border-t border-zinc-200/50 dark:border-white/10 space-y-1.5">
                           <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                             <span className="inline-flex items-center gap-1">
                               <Clock className="h-3 w-3 text-[#F5CE4E]" />
@@ -750,7 +895,7 @@ export function AiSceneDirectorSidebar({
                             </span>
                           </div>
                           <div className="grid grid-cols-4 gap-1">
-                            {[12, 15, 30, 45, 60, 90, 120, 180].map((sec) => {
+                            {[12, 15, 30, 45, 60, 90, 120, 180, 240, 300].map((sec) => {
                               const chosen =
                                 (proposalDurations[msg.id] ?? msg.storyProposal!.duration) === sec;
                               return (
@@ -792,179 +937,328 @@ export function AiSceneDirectorSidebar({
                       </div>
                     )}
 
-                    {/* MODE 1B CARD: READABLE SCRIPT FIRST -> SLEEK CREATIVE SELECTION DOCK BELOW */}
-                    {msg.storyScript && (
-                      <div className="space-y-2.5 pt-1">
-                        {/* 1. Full Readable Script Response First */}
-                        <div className="rounded-xl border border-emerald-400/35 bg-white/90 dark:bg-[#0D1018] p-2.5 space-y-2">
+                    {/* MODE 1B: FULL-LENGTH SCENE-BY-SCENE SCRIPT -> CREATIVE SELECTION DOCK -> ANIMATED RENDER BUTTON */}
+                    {msg.storyScript && (() => {
+                      const activeDur = scriptDurations[msg.id] ?? msg.storyScript!.duration;
+                      const activeFps =
+                        automation.fpsMode === 'auto'
+                          ? 60
+                          : automation.fpsMode;
+                      const totalFrames = Math.round(activeDur * activeFps);
+                      const etaSec = estimateRenderSeconds(
+                        activeDur,
+                        activeFps,
+                        automation.autoExportMp4,
+                        automation.enableVoiceover,
+                        automation.enableMusic
+                      );
+                      const sceneList =
+                        Array.isArray(msg.storyScript!.scenes) && msg.storyScript!.scenes.length > 0
+                          ? msg.storyScript!.scenes
+                          : msg.storyScript!.captions.map((c, idx) => ({
+                              scene: idx + 1,
+                              start: c.start,
+                              end: c.end,
+                              camera: 'wide_establishing' as const,
+                              action: `Scene ${idx + 1}`,
+                              visualCue: '',
+                              captionText: c.text,
+                            }));
+                      const currentLines = editedNarration
+                        .split(/\n+/)
+                        .map((l) => l.trim())
+                        .filter(Boolean);
+                      const weightedScenePreview = computeNarrationWeightedTimings(
+                        sceneList.map((sc, sIdx) => ({
+                          ...sc,
+                          captionText:
+                            currentLines.length === sceneList.length ? currentLines[sIdx] : sc.captionText,
+                        })),
+                        activeDur,
+                        0.08
+                      );
+                      const isWorking = storyGenerating || isExporting;
+                      const btnPct = isExporting
+                        ? Math.max(4, Math.min(100, exportProgress?.pct ?? 8))
+                        : storyGenerating
+                        ? 18
+                        : 0;
+
+                      return (
+                        <div className="space-y-2.5 pt-1.5 border-t border-emerald-400/25">
                           <div className="flex items-center justify-between text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
-                            <span>Story Script &bull; {msg.storyScript.captions.length} Scenes</span>
+                            <span>Story Script &bull; {sceneList.length} Scenes</span>
                             <span className="font-mono">
-                              {scriptDurations[msg.id] ?? msg.storyScript.duration}s &bull;{' '}
-                              {automation.fpsMode === 'auto'
-                                ? `Auto (${msg.storyScript.fps || 30} FPS)`
-                                : `${automation.fpsMode} FPS`}
+                              {activeDur}s &bull; {automation.fpsMode === 'auto' ? `Auto (${activeFps} FPS)` : `${activeFps} FPS`}
                             </span>
                           </div>
 
-                          <textarea
-                            rows={5}
-                            value={editedNarration}
-                            onChange={(e) =>
-                              setScriptEdits((prev) => ({ ...prev, [msg.id]: e.target.value }))
-                            }
-                            className="w-full resize-y rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] p-2 text-[11px] leading-relaxed text-zinc-800 dark:text-zinc-100 focus:border-[#F5CE4E] focus:outline-none"
-                          />
-                        </div>
-
-                        {/* 2. Sleek Creative Production Selection Dock Below Script */}
-                        <div className="rounded-xl border border-zinc-200/80 dark:border-white/10 bg-white/70 dark:bg-[#11131A] p-2.5 space-y-2">
-                          {/* Pill Feature Toggles */}
-                          <div className="flex flex-wrap gap-1">
-                            {(
-                              [
-                                ['enableVoiceover', 'Voice', Volume2],
-                                ['enableMusic', 'Music', Music],
-                                ['enableCaptions', 'Captions', Subtitles],
-                                ['enableTitleOverlay', 'Title', Type],
-                                ['autoExportMp4', 'Auto .MP4', Film],
-                              ] as const
-                            ).map(([key, label, Icon]) => {
-                              const active = automation[key];
+                          {/* Out-of-the-Box Full-Length Scene-by-Scene Script Display (No Scrolling Clip) */}
+                          <div className="space-y-1.5">
+                            {sceneList.map((sc, sIdx) => {
+                              const timed = weightedScenePreview[sIdx];
+                              const sStart = (timed ? timed.start : 0).toFixed(1);
+                              const sEnd = (timed ? timed.end : activeDur).toFixed(1);
+                              const sceneLine = timed?.captionText || sc.captionText;
                               return (
-                                <button
-                                  key={key}
-                                  type="button"
-                                  onClick={() =>
-                                    setAutomation((a) => ({ ...a, [key]: !a[key] }))
-                                  }
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                                    active
-                                      ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
-                                      : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                                  }`}
+                                <div
+                                  key={`${msg.id}-sc-${sc.scene}`}
+                                  className="py-1 border-b border-zinc-200/40 dark:border-white/5 last:border-b-0 space-y-0.5"
                                 >
-                                  <Icon className="h-2.5 w-2.5" />
-                                  <span>{label}</span>
-                                </button>
+                                  <div className="flex items-center justify-between gap-2 text-[9.5px] font-mono">
+                                    <span className="font-bold text-amber-600 dark:text-[#F5CE4E]">
+                                      Scene {sc.scene} &bull; {sc.action}
+                                    </span>
+                                    <span className="text-zinc-500 dark:text-zinc-400">
+                                      {formatCameraBadge(sc.camera)} &bull; {sStart}s–{sEnd}s
+                                    </span>
+                                  </div>
+                                  <textarea
+                                    rows={Math.max(2, Math.ceil((sceneLine?.length || 34) / 34))}
+                                    value={sceneLine}
+                                    onChange={(e) => {
+                                      const base =
+                                        currentLines.length === sceneList.length
+                                          ? [...currentLines]
+                                          : sceneList.map((x) => x.captionText);
+                                      base[sIdx] = e.target.value;
+                                      setScriptEdits((prev) => ({
+                                        ...prev,
+                                        [msg.id]: base.join('\n'),
+                                      }));
+                                    }}
+                                    className="w-full resize-none bg-transparent text-[11px] leading-snug text-zinc-800 dark:text-zinc-100 focus:outline-none focus:text-white"
+                                  />
+                                </div>
                               );
                             })}
                           </div>
 
-                          {/* Voice + Caption Style + AI Frame Rate */}
-                          <div className="grid grid-cols-3 gap-1">
-                            <select
-                              value={automation.voiceId}
-                              disabled={!automation.enableVoiceover}
-                              onChange={(e) =>
-                                setAutomation((a) => ({ ...a, voiceId: e.target.value }))
-                              }
-                              aria-label="Voiceover voice"
-                              className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] disabled:opacity-45"
-                            >
-                              <option value="auto">Voice: Auto Match</option>
-                              {voiceOptions
-                                .filter((v) => v.id !== 'auto')
-                                .map((v) => (
-                                  <option key={v.id} value={v.id}>
-                                    {v.label}
-                                  </option>
-                                ))}
-                            </select>
+                          <div className="space-y-2 pt-1.5 border-t border-zinc-200/50 dark:border-white/10">
+                            <div className="flex flex-wrap gap-1">
+                              {(
+                                [
+                                  ['enableVoiceover', 'Voice', Volume2],
+                                  ['enableMusic', 'Music', Music],
+                                  ['enableCaptions', 'Captions', Subtitles],
+                                  ['enableTitleOverlay', 'Title', Type],
+                                  ['enableSpeechBubbles', 'Bubbles', MessageSquare],
+                                  ['autoExportMp4', 'Auto .MP4', Film],
+                                ] as const
+                              ).map(([key, label, Icon]) => {
+                                const active = automation[key];
+                                return (
+                                  <button
+                                    key={key}
+                                    type="button"
+                                    onClick={() => {
+                                      const nextVal = !automation[key];
+                                      setAutomation((a) => ({ ...a, [key]: nextVal }));
+                                      const scenePatchMap: Partial<ProceduralSceneState> =
+                                        key === 'enableMusic'
+                                          ? { musicEnabled: nextVal }
+                                          : key === 'enableCaptions'
+                                          ? { captionEnabled: nextVal }
+                                          : key === 'enableTitleOverlay'
+                                          ? { titleOverlayEnabled: nextVal }
+                                          : key === 'enableSpeechBubbles'
+                                          ? { speechBubblesEnabled: nextVal }
+                                          : {};
+                                      if (Object.keys(scenePatchMap).length > 0) {
+                                        onLoadSceneState({ ...sceneState, ...scenePatchMap });
+                                      }
+                                    }}
+                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                      active
+                                        ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
+                                        : 'border-zinc-200 dark:border-white/10 text-zinc-500'
+                                    }`}
+                                  >
+                                    <Icon className="h-2.5 w-2.5" />
+                                    <span>{label}</span>
+                                  </button>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAutomation((a) => ({
+                                    ...a,
+                                    enableVoiceover: false,
+                                    enableMusic: true,
+                                    enableCaptions: false,
+                                    enableTitleOverlay: true,
+                                  }));
+                                  onLoadSceneState({
+                                    ...sceneState,
+                                    musicEnabled: true,
+                                    captionEnabled: false,
+                                    titleOverlayEnabled: true,
+                                  });
+                                }}
+                                title="Switch to Music + Visual Labels / Speech Bubbles mode (like @SimplyAnimatedVisuals)"
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                  !automation.enableVoiceover && automation.enableMusic
+                                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300'
+                                    : 'border-zinc-200 dark:border-white/10 text-zinc-500 hover:border-cyan-400/60'
+                                }`}
+                              >
+                                <Sparkles className="h-2.5 w-2.5" />
+                                <span>Visual-Only</span>
+                              </button>
+                            </div>
 
-                            <select
-                              value={automation.captionStyle}
-                              disabled={!automation.enableCaptions}
-                              onChange={(e) =>
-                                setAutomation((a) => ({
-                                  ...a,
-                                  captionStyle: e.target.value as CaptionStyleId,
-                                }))
-                              }
-                              aria-label="Caption style"
-                              className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] disabled:opacity-45"
-                            >
-                              <option value="bottom">Bottom Pill</option>
-                              <option value="bold">Shorts Bold</option>
-                              <option value="center">Center</option>
-                            </select>
+                            <div className="grid grid-cols-3 gap-1">
+                              <select
+                                value={automation.voiceId}
+                                disabled={!automation.enableVoiceover}
+                                onChange={(e) =>
+                                  setAutomation((a) => ({ ...a, voiceId: e.target.value }))
+                                }
+                                aria-label="Voiceover voice"
+                                className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] disabled:opacity-45"
+                              >
+                                <option value="auto">Voice: Auto</option>
+                                {voiceOptions
+                                  .filter((v) => v.id !== 'auto')
+                                  .map((v) => (
+                                    <option key={v.id} value={v.id}>
+                                      {v.label}
+                                    </option>
+                                  ))}
+                              </select>
 
-                            <select
-                              value={automation.fpsMode}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setAutomation((a) => ({
-                                  ...a,
-                                  fpsMode: val === 'auto' ? 'auto' : (Number(val) as 24 | 30 | 60),
-                                }));
-                              }}
-                              aria-label="Frame Rate"
-                              className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] font-mono"
-                            >
-                              <option value="auto">FPS: Auto ({msg.storyScript.fps || 30})</option>
-                              <option value={24}>24 FPS</option>
-                              <option value={30}>30 FPS</option>
-                              <option value={60}>60 FPS</option>
-                            </select>
-                          </div>
+                              <select
+                                value={automation.captionStyle}
+                                disabled={!automation.enableCaptions}
+                                onChange={(e) =>
+                                  setAutomation((a) => ({
+                                    ...a,
+                                    captionStyle: e.target.value as CaptionStyleId,
+                                  }))
+                                }
+                                aria-label="Caption style"
+                                className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] disabled:opacity-45"
+                              >
+                                <option value="bottom">Bottom Pill</option>
+                                <option value="bold">Shorts Bold</option>
+                                <option value="center">Center</option>
+                              </select>
 
-                          {/* Duration Pills: 12s / 15s / 30s / 45s / 60s / 90s / 120s / 180s */}
-                          <div className="grid grid-cols-4 gap-1">
-                            {[12, 15, 30, 45, 60, 90, 120, 180].map((sec) => {
-                              const chosen =
-                                (scriptDurations[msg.id] ?? msg.storyScript!.duration) === sec;
-                              return (
-                                <button
-                                  key={sec}
-                                  type="button"
-                                  onClick={() =>
-                                    setScriptDurations((prev) => ({ ...prev, [msg.id]: sec }))
-                                  }
-                                  className={`rounded-lg border py-0.5 font-mono text-[10px] font-bold transition-colors ${
-                                    chosen
-                                      ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
-                                      : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
-                                  }`}
-                                >
-                                  {sec}s
-                                </button>
-                              );
-                            })}
-                          </div>
+                              <select
+                                value={automation.fpsMode}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setAutomation((a) => ({
+                                    ...a,
+                                    fpsMode: val === 'auto' ? 'auto' : (Number(val) as 24 | 30 | 60),
+                                  }));
+                                }}
+                                aria-label="Frame Rate"
+                                className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] font-mono"
+                              >
+                                <option value="auto">Auto ({msg.storyScript!.fps || 30}fps)</option>
+                                <option value={24}>24 FPS</option>
+                                <option value={30}>30 FPS</option>
+                                <option value={60}>60 FPS</option>
+                              </select>
+                            </div>
 
-                          <WarmTooltip
-                            content="Apply scene choreography, voiceover, music, captions & render video"
-                            side="top"
-                            className="block w-full"
-                          >
+                            <div className="grid grid-cols-4 gap-1">
+                              {[12, 15, 30, 45, 60, 90, 120, 180, 240, 300].map((sec) => {
+                                const chosen = activeDur === sec;
+                                return (
+                                  <button
+                                    key={sec}
+                                    type="button"
+                                    onClick={() =>
+                                      setScriptDurations((prev) => ({ ...prev, [msg.id]: sec }))
+                                    }
+                                    className={`rounded-lg border py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                                      chosen
+                                        ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                                        : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
+                                    }`}
+                                  >
+                                    {sec}s
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Live Parameter-Aware Estimated Render Time */}
+                            <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500 dark:text-zinc-400">
+                              <span>
+                                {totalFrames} frames @ {activeFps} FPS ({sceneState.orientation})
+                              </span>
+                              <span className="font-bold text-amber-600 dark:text-[#F5CE4E]">
+                                Est. ~{etaSec}s
+                              </span>
+                            </div>
+
+                            {activeDur !== msg.storyScript!.duration && (
+                              <div className="flex items-center justify-between gap-2 text-[10px] text-amber-600 dark:text-amber-300/90">
+                                <span>
+                                  Duration changed ({msg.storyScript!.duration}s &rarr; {activeDur}s): re-render keeps these scenes, or rewrite for {activeDur}s.
+                                </span>
+                                {onRewriteScriptDuration && (
+                                  <button
+                                    type="button"
+                                    disabled={isWorking || busy}
+                                    onClick={() => void onRewriteScriptDuration(msg.storyScript!, activeDur)}
+                                    className="shrink-0 rounded-full border border-amber-400/50 bg-amber-500/15 px-2.5 py-0.5 font-bold hover:bg-amber-500/25 disabled:opacity-45"
+                                  >
+                                    Rewrite {activeDur}s
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Icon-Free Animated Progress Generate & Render Button */}
                             <button
                               type="button"
-                              disabled={storyGenerating}
-                              onClick={() =>
+                              disabled={isWorking}
+                              onClick={() => {
+                                setRenderedScriptIds((prev) => ({ ...prev, [msg.id]: true }));
                                 void onGenerateCompleteVideo(
                                   {
                                     ...msg.storyScript!,
-                                    duration: scriptDurations[msg.id] ?? msg.storyScript!.duration,
-                                    narrationScript: editedNarration,
+                                    duration: activeDur,
+                                    narrationScript: editedNarration.replace(/\n+/g, ' '),
                                   },
                                   automation
-                                )
-                              }
-                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                );
+                              }}
+                              className={`relative w-full overflow-hidden rounded-full px-4 py-2 text-[11px] font-bold transition-all ${
+                                isWorking
+                                  ? 'bg-[#101826] text-white border border-emerald-400/50'
+                                  : 'bg-emerald-500 text-white hover:bg-emerald-600'
+                              }`}
                             >
-                              <Sparkles className="h-3.5 w-3.5" />
-                              {storyGenerating
-                                ? 'Generating Animation & Audio...'
-                                : 'Generate & Render Video'}
+                              {isWorking && (
+                                <span
+                                  className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-emerald-600 via-emerald-500 to-amber-400/80 transition-[width] duration-150"
+                                  style={{ width: `${btnPct}%` }}
+                                />
+                              )}
+                              <span className="relative z-10">
+                                {isExporting
+                                  ? `Rendering Video · ${exportProgress?.pct ?? 0}% (${exportProgress?.frame ?? 0}/${exportProgress?.totalFrames ?? totalFrames})`
+                                  : storyGenerating
+                                  ? 'Synthesizing Scenes & Audio...'
+                                  : renderedScriptIds[msg.id]
+                                  ? `Re-render Video (${activeDur}s · Keep Scenes)`
+                                  : 'Generate & Render Video'}
+                              </span>
                             </button>
-                          </WarmTooltip>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
-                    {/* MODE 3 CARD: FORGED EQUIPMENT LIVE PREVIEW -> SANDBOX / SAVE */}
+                    {/* MODE 3: FULL-WIDTH FORGED ASSET PREVIEW -> SANDBOX / SAVE */}
                     {msg.forgedEquipment && (
-                      <div className="rounded-xl border border-cyan-400/35 bg-white/85 dark:bg-[#0D1018] p-2.5 space-y-2">
+                      <div className="space-y-2 pt-1.5 border-t border-cyan-400/25">
                         <div className="flex items-start gap-2.5">
                           <ForgedMiniPreview blueprint={msg.forgedEquipment} />
                           <div className="min-w-0 space-y-1">
@@ -985,6 +1279,52 @@ export function AiSceneDirectorSidebar({
                             )}
                           </div>
                         </div>
+
+                        {(() => {
+                          const detBp = msg.forgedEquipment.detectedBlueprint as
+                            | UploadedImageDetection
+                            | undefined;
+                          const acts = msg.forgedEquipment.supportedActions;
+                          if (!detBp && (!acts || acts.length === 0)) return null;
+                          return (
+                            <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/5 px-2 py-1.5 space-y-1 text-[9.5px]">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="font-bold text-cyan-700 dark:text-cyan-300">
+                                  Detected Blueprint{detBp?.subjectCategory ? ` · ${detBp.subjectCategory}` : ''}
+                                </span>
+                                {detBp?.palette && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    {Object.values(detBp.palette).map((hex, i) => (
+                                      <span
+                                        key={`${hex}-${i}`}
+                                        title={hex}
+                                        className="h-2.5 w-2.5 rounded-full border border-black/25"
+                                        style={{ backgroundColor: String(hex) }}
+                                      />
+                                    ))}
+                                  </span>
+                                )}
+                              </div>
+                              {detBp?.parts && detBp.parts.length > 0 && (
+                                <div className="text-zinc-600 dark:text-zinc-300 truncate">
+                                  Parts: {detBp.parts.map((pt) => pt.id).join(', ')}
+                                </div>
+                              )}
+                              {acts && acts.length > 0 && (
+                                <div className="flex flex-wrap gap-1">
+                                  {acts.map((act) => (
+                                    <span
+                                      key={act}
+                                      className="rounded-md bg-white/80 dark:bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-zinc-700 dark:text-zinc-200"
+                                    >
+                                      {act}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         <div className="grid grid-cols-2 gap-1.5">
                           <WarmTooltip content="Open forged item in Stick-Man Action Sandbox" side="top" className="flex">
@@ -1015,9 +1355,9 @@ export function AiSceneDirectorSidebar({
                       </div>
                     )}
 
-                    {/* Optional Save New Story Assets Card */}
+                    {/* Optional Save New Story Assets to Library */}
                     {msg.generatedStoryAssets && msg.generatedStoryAssets.length > 0 && (
-                      <div className="rounded-xl border border-emerald-400/35 bg-white/85 dark:bg-[#0D1018] p-2.5 space-y-2">
+                      <div className="space-y-1.5 pt-1.5 border-t border-emerald-400/25">
                         <div className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">
                           Optional: Save New Story Assets to Library
                         </div>
@@ -1028,7 +1368,7 @@ export function AiSceneDirectorSidebar({
                             return (
                               <label
                                 key={key}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/80 dark:border-white/10 px-2 py-1 text-[10.5px] cursor-pointer"
+                                className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/70 dark:border-white/10 px-2 py-1 text-[10.5px] cursor-pointer"
                               >
                                 <span className="flex items-center gap-1.5 min-w-0">
                                   <input
@@ -1090,25 +1430,47 @@ export function AiSceneDirectorSidebar({
                     )}
                   </div>
                 </div>
-
-                {isUser && (
-                  <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-white/10 text-zinc-700 dark:text-zinc-200">
-                    <User className="h-3.5 w-3.5" />
-                  </div>
-                )}
               </div>
             );
           })
         )}
 
         {(busy || storyGenerating) && (
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex items-center gap-2 pt-1 pl-0.5">
             <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-zinc-100 dark:bg-white/10 text-amber-600 dark:text-[#F5CE4E]">
               <Bot className="h-3.5 w-3.5" />
             </div>
-            <div className="rounded-full border border-zinc-200 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#181B24] px-3 py-1">
-              <LatticeLoader label={storyGenerating ? 'Producing' : 'Thinking'} />
-            </div>
+            <LatticeLoader
+              className="text-zinc-800 dark:text-zinc-200"
+              stepIntervalMs={2400}
+              steps={
+                storyGenerating
+                  ? [
+                      'Planning story arc & pacing',
+                      'Drafting narration & camera shots',
+                      'Composing 2.5D assets',
+                      'Syncing captions & audio',
+                    ]
+                  : mode === 'forge'
+                  ? [
+                      'Analyzing subject anatomy',
+                      'Mapping joints, shading & 2.5D depth',
+                      'Writing procedural Canvas code',
+                      'Compiling & verifying actions',
+                    ]
+                  : mode === 'edit'
+                  ? [
+                      'Inspecting active stage state',
+                      'Planning visual & camera edits',
+                      'Applying stage changes',
+                    ]
+                  : [
+                      'Brainstorming story ideas',
+                      'Structuring beat timeline',
+                      'Selecting scene casts & moods',
+                    ]
+              }
+            />
           </div>
         )}
       </div>
@@ -1166,18 +1528,129 @@ export function AiSceneDirectorSidebar({
           ))}
         </div>
 
+        {mode === 'forge' && attachedImage && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-2 space-y-1.5 text-[10px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src={attachedImage.dataUrl}
+                  alt={attachedImage.name}
+                  className="h-9 w-9 rounded-lg object-cover border border-white/15 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                    {imageDetection?.subjectName || imageDetection?.name || attachedImage.name}
+                  </div>
+                  <div className="text-[9.5px] font-semibold text-amber-700 dark:text-[#F5CE4E] truncate">
+                    {detectingImage ? (
+                      <LatticeLoader
+                        className="text-amber-700 dark:text-[#F5CE4E] [&>span:first-of-type]:text-[10.5px]"
+                        stepIntervalMs={1600}
+                        steps={[
+                          'Inspecting image silhouette & palette',
+                          'Detecting anatomy & parts',
+                          'Generating recommended actions',
+                        ]}
+                      />
+                    ) : imageDetection ? (
+                      `Detected Blueprint: ${imageDetection.subjectCategory} · ${imageDetection.assetRole}`
+                    ) : (
+                      'Ready for Two-Pass 2.5D Synthesis'
+                    )}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachedImage(null);
+                  setImageDetection(null);
+                }}
+                aria-label="Remove attached image"
+                className="p-1 text-zinc-400 hover:text-red-400 shrink-0"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {imageDetection && !detectingImage && (
+              <div className="space-y-1 pt-1 border-t border-amber-500/20 text-[9.5px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-600 dark:text-zinc-300 truncate">
+                    Parts: {imageDetection.parts.map((pt) => pt.id).join(', ')}
+                  </span>
+                  <span className="inline-flex items-center gap-0.5 shrink-0">
+                    {Object.values(imageDetection.palette).map((hex, i) => (
+                      <span
+                        key={`${hex}-${i}`}
+                        title={hex}
+                        className="h-2.5 w-2.5 rounded-full border border-black/25"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {imageDetection.tailoredActions.map((act) => (
+                    <span
+                      key={act}
+                      className="rounded-md bg-white/70 dark:bg-black/30 px-1.5 py-0.5 font-mono text-[9px] text-zinc-800 dark:text-zinc-200"
+                    >
+                      {act}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <form onSubmit={(e) => void handleSubmit(e)} className="flex gap-1.5">
+          {mode === 'forge' && (
+            <>
+              <input
+                ref={forgeImageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => void handleSelectForgeImage(e)}
+                className="hidden"
+              />
+              <WarmTooltip content="Generate 2.5D Code from Image (Two-Pass Vision · Forge Only)" side="top">
+                <button
+                  type="button"
+                  disabled={busy || storyGenerating || detectingImage}
+                  onClick={() => forgeImageInputRef.current?.click()}
+                  aria-label="Generate 2.5D Code from Image"
+                  className={`inline-flex items-center justify-center rounded-xl border px-2 py-1.5 text-xs transition-colors disabled:opacity-45 ${
+                    attachedImage
+                      ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
+                      : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E] hover:text-[#F5CE4E]'
+                  }`}
+                >
+                  <ImagePlus className="h-3.5 w-3.5" />
+                </button>
+              </WarmTooltip>
+            </>
+          )}
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={activeModeMeta.placeholder}
+            placeholder={
+              mode === 'forge' && attachedImage
+                ? 'Optional guidance note (or hit Send to synthesize 2.5D code)...'
+                : activeModeMeta.placeholder
+            }
             className="flex-1 min-w-0 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-[#F5CE4E] focus:outline-none"
           />
           <WarmTooltip content={`Submit to ${activeModeMeta.label}`} shortcut="Enter" side="top">
             <button
               type="submit"
-              disabled={busy || storyGenerating || !input.trim()}
+              disabled={
+                busy ||
+                storyGenerating ||
+                detectingImage ||
+                (!input.trim() && !(mode === 'forge' && attachedImage))
+              }
               aria-label="Send prompt"
               className="inline-flex items-center justify-center rounded-xl bg-[#0A0B0E] dark:bg-[#F5CE4E] px-2.5 py-1.5 text-xs font-semibold text-white dark:text-[#0A0B0E] hover:opacity-90 disabled:opacity-45"
             >

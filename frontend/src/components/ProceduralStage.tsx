@@ -17,9 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
-import { type StudioAsset } from '../procedural/assets/assetRegistry.js';
+import { extractActionsFromDrawCode, type StudioAsset } from '../procedural/assets/assetRegistry.js';
 import {
-  buildEquipmentBlueprintLocally,
   pickBestVoiceForStory,
   type EquipmentBlueprint,
   type ForgeAssetRole,
@@ -27,29 +26,41 @@ import {
   type StoryScriptPlan,
 } from '../procedural/director/fallbackParser.js';
 import {
+  analyzeUploadedImageForForge,
+  appendDatasetRecord,
   buildScriptWithAI,
   directSceneWithAI,
   discoverOllamaModels,
   forgeEquipmentWithAI,
+  forgeImageToVectorCodeWithAI,
+  parseDirectStoryJsonPrompt,
   proposeStoryWithAI,
+  synthesizeStoryAssets,
+  type UploadedImageDetection,
+  type UploadedImageInfo,
 } from '../procedural/director/ollamaDirector.js';
-import { renderMixedSceneAudio } from '../procedural/engine/audioMixer.js';
+import { generateRefinedBackdrop } from '../procedural/director/imageSynth';
+import { OPEN_CC0_AUDIO_PROFILES, renderMixedSceneAudio } from '../procedural/engine/audioMixer.js';
 import { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
-import { getStageMetrics, renderAt } from '../procedural/engine/timeline.js';
+import { exportTheatreState } from '../procedural/engine/theatreBridge.js';
+import { getStageMetrics, preloadHybridSceneAssets, renderAt } from '../procedural/engine/timeline.js';
 import {
   checkWebCodecsSupport,
   exportProceduralMp4,
   type ExportProgress,
 } from '../procedural/export/mp4Exporter.js';
-import { MOOD_PRESETS, type MoodId } from '../procedural/state/moods.js';
 import {
   applyScenePatch,
+  computeNarrationWeightedTimings,
   diffSceneState,
   getBeatAtTime,
   getBeatsForTemplate,
+  rebalanceShotsWithTtsDurations,
   toggleAssetPatch,
   validateSceneContinuity,
+  type MusicStyleId,
   type ProceduralSceneState,
+  type StoryLayoutId,
 } from '../procedural/state/sceneState.js';
 import type { StudioSettings } from '../types';
 import {
@@ -59,6 +70,17 @@ import {
   type StoryAutomationOptions,
 } from './AiSceneDirectorSidebar';
 import { SceneAssetsFolderPanel } from './SceneAssetsFolderPanel';
+import {
+  ForgeBottomBar,
+  ForgeCenterCanvas,
+  ForgeTopBar,
+  useForgeAssetMeta,
+} from './ForgeCenterPreview';
+import {
+  RefineFramePreview,
+  type RefineRealtimeState,
+  type RefineStage,
+} from './RefineFramePreview';
 import {
   SlideCommitExport,
   type CompletedMp4Result,
@@ -82,6 +104,7 @@ interface Props {
     title: string;
     filename: string;
     orientation: '9:16' | '16:9';
+    fps?: 24 | 30 | 60;
     mood: string;
     duration: number;
     sizeBytes: number;
@@ -167,8 +190,53 @@ export function ProceduralStage({
   const [directorBusy, setDirectorBusy] = useState(false);
   const [storyGenerating, setStoryGenerating] = useState(false);
   const [probingOllama, setProbingOllama] = useState(false);
+  const cloudChoiceValue = useMemo(() => {
+    const c = settings.providers.cloud_ai;
+    if (!c?.api_key?.trim()) return '';
+    const prov = c.provider || 'gemini';
+    const mdl =
+      c.model?.trim() ||
+      (prov === 'gemini'
+        ? 'gemini-2.5-flash'
+        : prov === 'groq'
+        ? 'llama-3.3-70b-versatile'
+        : prov === 'openrouter'
+        ? 'qwen/qwen-2.5-coder-32b-instruct:free'
+        : 'gpt-4o-mini');
+    return `cloud:${prov}:${mdl}`;
+  }, [settings.providers.cloud_ai]);
+
   const [selectedModel, setSelectedModel] = useState(
-    settings.providers.ollama.discovered_models?.[0] || 'qwen3'
+    () =>
+      settings.providers.preferred_model ||
+      cloudChoiceValue ||
+      settings.providers.ollama.discovered_models?.[0] ||
+      ''
+  );
+  const prevCloudChoiceRef = useRef(cloudChoiceValue);
+
+  useEffect(() => {
+    if (settings.providers.preferred_model) return;
+    if (cloudChoiceValue && cloudChoiceValue !== prevCloudChoiceRef.current) {
+      setSelectedModel(cloudChoiceValue);
+    } else if (!cloudChoiceValue && selectedModel.startsWith('cloud:')) {
+      setSelectedModel(settings.providers.ollama.discovered_models?.[0] || '');
+    }
+    prevCloudChoiceRef.current = cloudChoiceValue;
+  }, [cloudChoiceValue, selectedModel, settings.providers.ollama.discovered_models, settings.providers.preferred_model]);
+
+  const handleSelectModelPersist = useCallback(
+    (nextModel: string) => {
+      setSelectedModel(nextModel);
+      onUpdateSettings?.({
+        ...settings,
+        providers: {
+          ...settings.providers,
+          preferred_model: nextModel,
+        },
+      });
+    },
+    [onUpdateSettings, settings]
   );
 
   // Sidebar collapse & Stage size states
@@ -200,6 +268,10 @@ export function ProceduralStage({
   // TTS state
   const [ttsInfo, setTtsInfo] = useState<{ voice: string; duration: number } | null>(null);
   const [ttsAudioBuffer, setTtsAudioBuffer] = useState<AudioBuffer | null>(null);
+  const ttsAudioBufferRef = useRef<AudioBuffer | null>(null);
+  useEffect(() => {
+    ttsAudioBufferRef.current = ttsAudioBuffer;
+  }, [ttsAudioBuffer]);
 
   // MP4 Export state
   const [webCodecsNote, setWebCodecsNote] = useState('');
@@ -218,6 +290,44 @@ export function ProceduralStage({
   const lastSpokenCueRef = useRef<number>(-1);
   const exportAbortRef = useRef<AbortController | null>(null);
 
+  // Refine Frame realtime progression + ChatGPT / reference backdrop state
+  const [referenceImageUrl, setReferenceImageUrl] = useState('');
+  const [refineOverlayOpen, setRefineOverlayOpen] = useState(false);
+  const [generatingImage, setGeneratingImage] = useState(false);
+  const [pipelinePhase, setPipelinePhase] = useState<RefineRealtimeState | null>(null);
+  const [directorStage, setDirectorStage] = useState<RefineStage>('thinking');
+  const [forgedPreviewAsset, setForgedPreviewAsset] = useState<StudioAsset | null>(null);
+  const [forgeAction, setForgeAction] = useState<string>('idle');
+  const [forgeShowDummy, setForgeShowDummy] = useState(false);
+  const [forgeRecoilTick, setForgeRecoilTick] = useState(0);
+  const forgeMeta = useForgeAssetMeta(forgedPreviewAsset, forgeShowDummy);
+  const showForgeSandbox = Boolean(
+    aiMode === 'forge' &&
+      forgedPreviewAsset &&
+      !directorBusy &&
+      !isExporting &&
+      !pipelinePhase?.active
+  );
+  const refineAbortRef = useRef<AbortController | null>(null);
+
+  const isBlankStage = useMemo(() => {
+    const shots = Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots : [];
+    const enabledCount = Array.isArray(sceneState.enabledAssetIds) ? sceneState.enabledAssetIds.length : 0;
+    return (
+      !String(sceneState.storyTitle || '').trim() &&
+      enabledCount === 0 &&
+      !sceneState.hasHorse &&
+      !sceneState.hasDog &&
+      !sceneState.hasLantern &&
+      !sceneState.hasBackpack &&
+      !sceneState.hasDroppedGear &&
+      shots.length === 0 &&
+      (!Array.isArray(sceneState.captions) || sceneState.captions.length === 0) &&
+      (!sceneState.creatureType || sceneState.creatureType === 'auto') &&
+      !sceneState.twoFriendsMode
+    );
+  }, [sceneState]);
+
   if (!sfxRef.current) {
     sfxRef.current = new ProceduralSfxEngine();
   }
@@ -229,16 +339,20 @@ export function ProceduralStage({
       const mainCanvas = canvasRef.current;
       const mainCtx = mainCanvas?.getContext('2d', { alpha: false });
       if (mainCanvas && mainCtx) {
-        renderAt(
-          mainCtx,
-          mainCanvas.width,
-          mainCanvas.height,
-          seconds,
-          sceneState,
-          allowAudio,
-          allowAudio ? sfxRef.current : null,
-          assetCatalog
-        );
+        try {
+          renderAt(
+            mainCtx,
+            mainCanvas.width,
+            mainCanvas.height,
+            seconds,
+            sceneState,
+            allowAudio,
+            allowAudio && !ttsAudioBufferRef.current ? sfxRef.current : null,
+            assetCatalog
+          );
+        } catch (err) {
+          console.error('[ProceduralStage] renderAt error:', err);
+        }
       }
 
       if (cinemaModal && modalCanvasRef.current) {
@@ -249,7 +363,11 @@ export function ProceduralStage({
         }
         const mCtx = mCanvas.getContext('2d', { alpha: false });
         if (mCtx) {
-          renderAt(mCtx, mCanvas.width, mCanvas.height, seconds, sceneState, false, null, assetCatalog);
+          try {
+            renderAt(mCtx, mCanvas.width, mCanvas.height, seconds, sceneState, false, null, assetCatalog);
+          } catch (err) {
+            console.error('[ProceduralStage] modal renderAt error:', err);
+          }
         }
       }
     },
@@ -308,7 +426,306 @@ export function ProceduralStage({
     drawAllCanvases(timeRef.current, false);
   }, [metrics.width, metrics.height, drawAllCanvases]);
 
+  // Redraw stage cleanly as soon as any generated/reference backdrop decodes
+  useEffect(() => {
+    const url = sceneState.backdropImageUrl;
+    if (!url) return;
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (!cancelled) drawAllCanvases(timeRef.current, false);
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [sceneState.backdropImageUrl, drawAllCanvases]);
+
+  // Preload & decode uploaded 2.5D PNG/JPG layers + depth maps cleanly for live viewport
+  useEffect(() => {
+    if (!Array.isArray(sceneState.imageLayers) || sceneState.imageLayers.length === 0) return;
+    let cancelled = false;
+    void preloadHybridSceneAssets(sceneState).then(() => {
+      if (!cancelled) drawAllCanvases(timeRef.current, false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [sceneState.imageLayers, drawAllCanvases]);
+
+  // Transition AI Director state cleanly from Thinking -> Halftone Dot Matrix in real time
+  useEffect(() => {
+    if (!directorBusy) {
+      setDirectorStage('thinking');
+      return;
+    }
+    setDirectorStage('thinking');
+    const timer = window.setTimeout(() => {
+      setDirectorStage('dot_matrix');
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [directorBusy]);
+
+  const sleepWithAbort = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(new DOMException('Cancelled', 'AbortError'));
+        return;
+      }
+      const tid = window.setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        window.clearTimeout(tid);
+        reject(new DOMException('Cancelled', 'AbortError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+
+  const handleStopRealtime = useCallback(() => {
+    if (isExporting && exportAbortRef.current) {
+      exportAbortRef.current.abort();
+    }
+    if (refineAbortRef.current) {
+      refineAbortRef.current.abort();
+      refineAbortRef.current = null;
+    }
+    setPipelinePhase(null);
+    setGeneratingImage(false);
+    setStoryGenerating(false);
+    setDirectorBusy(false);
+  }, [isExporting]);
+
+  const handleReplayRefineStages = useCallback(async () => {
+    refineAbortRef.current?.abort();
+    const ac = new AbortController();
+    refineAbortRef.current = ac;
+    try {
+      setPipelinePhase({
+        active: true,
+        stage: 'thinking',
+        headline: 'Thinking',
+        subtext: 'Preparing progressive visual synthesis passes — hang tight.',
+        progressPct: 14,
+        canStop: true,
+      });
+      await sleepWithAbort(420, ac.signal);
+
+      setPipelinePhase({
+        active: true,
+        stage: 'dot_matrix',
+        headline: 'Thinking',
+        subtext: 'Generating a more detailed image — hang tight.',
+        progressPct: 42,
+        canStop: true,
+      });
+      await sleepWithAbort(620, ac.signal);
+
+      setPipelinePhase({
+        active: true,
+        stage: 'coarse_blur',
+        headline: 'Coarse Spatial Pass',
+        subtext: 'Resolving lighting gradient, horizon silhouette & depth layers...',
+        progressPct: 72,
+        canStop: true,
+      });
+      await sleepWithAbort(520, ac.signal);
+
+      setPipelinePhase({
+        active: true,
+        stage: 'detail_refine',
+        headline: 'Detail Refine',
+        subtext: 'Sharpening atmospheric edges & syncing with stage viewport...',
+        progressPct: 92,
+        canStop: true,
+      });
+      await sleepWithAbort(420, ac.signal);
+
+      setPipelinePhase({
+        active: true,
+        stage: 'complete',
+        headline: 'Refined',
+        subtext: 'Stage preview crisp and synchronized.',
+        progressPct: 100,
+      });
+      await sleepWithAbort(260, ac.signal);
+    } catch {
+      // Aborted by user
+    } finally {
+      if (refineAbortRef.current === ac) refineAbortRef.current = null;
+      setPipelinePhase(null);
+    }
+  }, []);
+
+  const handleAttachReference = useCallback(
+    async (dataUrl: string) => {
+      setReferenceImageUrl(dataUrl);
+      onPatchScene({ backdropImageUrl: dataUrl }, true);
+      await handleReplayRefineStages();
+    },
+    [onPatchScene, handleReplayRefineStages]
+  );
+
+  const handleGenerateRefineImage = useCallback(
+    async (promptText: string) => {
+      if (generatingImage) return;
+      refineAbortRef.current?.abort();
+      const ac = new AbortController();
+      refineAbortRef.current = ac;
+      setGeneratingImage(true);
+
+      const openAiKey = settings.providers.openai?.api_key?.trim() || '';
+      const openAiModel = settings.providers.openai?.image_model || 'gpt-image-1';
+      const usedModelLabel = openAiKey ? `ChatGPT ${openAiModel}` : 'Studio Procedural Synth';
+
+      try {
+        setPipelinePhase({
+          active: true,
+          stage: 'thinking',
+          headline: 'Thinking',
+          subtext: `Interpreting prompt for ${usedModelLabel} — hang tight.`,
+          progressPct: 15,
+          canStop: true,
+        });
+        await sleepWithAbort(280, ac.signal);
+
+        setPipelinePhase({
+          active: true,
+          stage: 'dot_matrix',
+          headline: 'Thinking',
+          subtext: openAiKey
+            ? `Generating a more detailed image via ${openAiModel} — hang tight.`
+            : 'Generating a more detailed atmospheric frame — hang tight.',
+          progressPct: 45,
+          canStop: true,
+        });
+
+        const result = await generateRefinedBackdrop({
+          prompt: promptText,
+          sceneState,
+          referenceImageDataUrl: referenceImageUrl || undefined,
+          openAiKey,
+          openAiModel,
+        });
+
+        if (ac.signal.aborted) return;
+
+        if (result.dataUrl) {
+          onPatchScene({ backdropImageUrl: result.dataUrl }, true);
+        }
+
+        setPipelinePhase({
+          active: true,
+          stage: 'coarse_blur',
+          headline: 'Coarse Spatial Pass',
+          subtext: 'Blending generated visual onto fixed stage frame...',
+          progressPct: 76,
+          canStop: true,
+        });
+        await sleepWithAbort(380, ac.signal);
+
+        setPipelinePhase({
+          active: true,
+          stage: 'detail_refine',
+          headline: 'Detail Refine',
+          subtext: 'Final sharpness pass & realtime parallax alignment...',
+          progressPct: 94,
+          canStop: true,
+        });
+        await sleepWithAbort(340, ac.signal);
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'AbortError')) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `img-err-${Date.now()}`,
+              role: 'assistant',
+              mode: 'story',
+              source: 'system',
+              text: `Image generation failed: ${err instanceof Error ? err.message : 'Unknown error'}`,
+            },
+          ]);
+        }
+      } finally {
+        if (refineAbortRef.current === ac) refineAbortRef.current = null;
+        setPipelinePhase(null);
+        setGeneratingImage(false);
+      }
+    },
+    [
+      generatingImage,
+      settings.providers.openai?.api_key,
+      settings.providers.openai?.image_model,
+      sceneState,
+      referenceImageUrl,
+      onPatchScene,
+      setMessages,
+    ]
+  );
+
+  const effectiveRefineRealtime: RefineRealtimeState = useMemo(() => {
+    if (isExporting && exportProgress) {
+      const stage: RefineStage =
+        exportProgress.pct < 32
+          ? 'dot_matrix'
+          : exportProgress.pct < 72
+          ? 'coarse_blur'
+          : 'detail_refine';
+      return {
+        active: true,
+        stage,
+        headline: 'Rendering Final Video',
+        subtext:
+          exportProgress.stage ||
+          `Encoding frame ${exportProgress.frame} / ${exportProgress.totalFrames}`,
+        progressPct: exportProgress.pct,
+        canStop: true,
+      };
+    }
+    if (pipelinePhase && pipelinePhase.active) {
+      return pipelinePhase;
+    }
+    if (directorBusy) {
+      return {
+        active: true,
+        stage: directorStage,
+        headline: 'Thinking',
+        subtext:
+          aiMode === 'story'
+            ? 'Generating a more detailed story script — hang tight.'
+            : aiMode === 'forge'
+            ? 'Designing procedural asset geometry — hang tight.'
+            : 'Applying choreography & shot edits — hang tight.',
+        canStop: true,
+      };
+    }
+    return {
+      active: false,
+      stage: isBlankStage
+        ? sceneState.backdropImageUrl || referenceImageUrl
+          ? 'complete'
+          : 'idle'
+        : 'complete',
+      headline: 'Refine Frame',
+      subtext: 'Synced cleanly with realtime viewport.',
+    };
+  }, [
+    isExporting,
+    exportProgress,
+    pipelinePhase,
+    directorBusy,
+    directorStage,
+    aiMode,
+    isBlankStage,
+    sceneState.backdropImageUrl,
+    referenceImageUrl,
+  ]);
+
+  const ttsPlayTokenRef = useRef<number>(0);
+
   const stopTtsPlayback = useCallback(() => {
+    ttsPlayTokenRef.current += 1;
     if (ttsSourceRef.current) {
       try {
         ttsSourceRef.current.stop();
@@ -352,7 +769,9 @@ export function ProceduralStage({
   const startTtsPlaybackAt = useCallback(
     (offsetSec: number) => {
       stopTtsPlayback();
-      if (!ttsAudioBuffer || sfxMuted || offsetSec >= ttsAudioBuffer.duration) return;
+      const buf = ttsAudioBufferRef.current;
+      if (!buf || sfxMuted || offsetSec >= buf.duration) return;
+      const token = ttsPlayTokenRef.current;
       try {
         const AudioCtx =
           window.AudioContext ||
@@ -360,17 +779,26 @@ export function ProceduralStage({
         if (!AudioCtx) return;
         if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
         const actx = ttsCtxRef.current;
-        if (actx.state === 'suspended') void actx.resume();
-        const src = actx.createBufferSource();
-        src.buffer = ttsAudioBuffer;
-        src.connect(actx.destination);
-        src.start(0, Math.max(0, offsetSec));
-        ttsSourceRef.current = src;
+        const launch = () => {
+          if (ttsPlayTokenRef.current !== token) return;
+          const activeBuf = ttsAudioBufferRef.current;
+          if (!activeBuf || offsetSec >= activeBuf.duration) return;
+          const src = actx.createBufferSource();
+          src.buffer = activeBuf;
+          src.connect(actx.destination);
+          src.start(0, Math.max(0, offsetSec));
+          ttsSourceRef.current = src;
+        };
+        if (actx.state === 'suspended') {
+          void actx.resume().then(launch).catch(() => {});
+        } else {
+          launch();
+        }
       } catch {
         // ignore
       }
     },
-    [ttsAudioBuffer, sfxMuted, stopTtsPlayback]
+    [sfxMuted, stopTtsPlayback]
   );
 
   useEffect(() => {
@@ -483,13 +911,21 @@ export function ProceduralStage({
   };
 
   const handleExportMp4 = useCallback(
-    async (overrideOrientation?: '9:16' | '16:9', autoDownload = false) => {
+    async (
+      overrideOrientation?: '9:16' | '16:9',
+      autoDownload = false,
+      overrideState?: ProceduralSceneState,
+      overrideAudioBuffer?: AudioBuffer | null
+    ) => {
       if (isExporting) return;
-      const exportOrientation = overrideOrientation || sceneState.orientation;
+      const exportStateBase = overrideState || sceneState;
+      const savedTheatre = exportStateBase.cinemaKeyframesEnabled ? exportTheatreState() : null;
+      const baseState = savedTheatre ? { ...exportStateBase, theatreState: savedTheatre } : exportStateBase;
+      const exportOrientation = overrideOrientation || baseState.orientation;
       const exportState =
-        exportOrientation !== sceneState.orientation
-          ? { ...sceneState, orientation: exportOrientation }
-          : sceneState;
+        exportOrientation !== baseState.orientation
+          ? { ...baseState, orientation: exportOrientation }
+          : baseState;
       const exportMetrics = getStageMetrics(exportOrientation);
 
       setIsPlaying(false);
@@ -513,9 +949,28 @@ export function ProceduralStage({
       exportAbortRef.current = abortController;
 
       try {
+        let audioForExport = overrideAudioBuffer ?? ttsAudioBufferRef.current;
+        if (!audioForExport && exportState.ttsText && exportState.ttsText.trim()) {
+          try {
+            const { arrayBuffer } = await api.synthesizeTts(
+              exportState.ttsText,
+              exportState.ttsVoice || 'auto'
+            );
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+            if (AudioCtx) {
+              if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
+              audioForExport = await ttsCtxRef.current.decodeAudioData(arrayBuffer.slice(0));
+            }
+          } catch {
+            // Continue smoothly with procedural music + shot SFX if TTS server is unavailable
+          }
+        }
+
         const result = await exportProceduralMp4({
           state: exportState,
-          ttsAudioBuffer,
+          ttsAudioBuffer: audioForExport,
           assetCatalog,
           onProgress: (prog) => setExportProgress(prog),
           signal: abortController.signal,
@@ -536,6 +991,7 @@ export function ProceduralStage({
           title: exportState.storyTitle || result.filename,
           filename: result.filename,
           orientation: exportOrientation,
+          fps: exportState.fps,
           mood: exportState.mood,
           duration: exportState.duration,
           sizeBytes: result.blob.size,
@@ -552,6 +1008,33 @@ export function ProceduralStage({
 
         if (!sfxMuted) {
           sfxRef.current?.playLiftChime(exportState.mood);
+        }
+
+        if (
+          exportState.storyTitle ||
+          (Array.isArray(exportState.sceneShots) && exportState.sceneShots.length > 0) ||
+          exportState.ttsText?.trim()
+        ) {
+          void appendDatasetRecord({
+            kind: 'story_export',
+            prompt: exportState.storyTitle || exportState.ttsText?.slice(0, 180) || 'Story Export',
+            blueprint: {
+              orientation: exportOrientation,
+              mood: exportState.mood,
+              storyTemplate: exportState.storyTemplate,
+              sceneTheme: exportState.sceneTheme,
+              duration: exportState.duration,
+              fps: exportState.fps,
+              enabledAssetIds: exportState.enabledAssetIds,
+              customAssetActions: exportState.customAssetActions || {},
+            },
+            output: {
+              storyTitle: exportState.storyTitle,
+              narrationScript: exportState.ttsText,
+              sceneShots: exportState.sceneShots || [],
+              captions: exportState.captions || [],
+            },
+          });
         }
 
         setExportProgress((prev) =>
@@ -577,7 +1060,7 @@ export function ProceduralStage({
         setIsExporting(false);
       }
     },
-    [assetCatalog, isExporting, onVideoExported, sceneState, sfxMuted, stopTtsPlayback, ttsAudioBuffer]
+    [assetCatalog, isExporting, onVideoExported, sceneState, sfxMuted, stopTtsPlayback]
   );
 
   useEffect(() => {
@@ -595,14 +1078,17 @@ export function ProceduralStage({
     }
   };
 
-  const handleProbeOllama = async () => {
+  const handleProbeOllama = useCallback(async () => {
     setProbingOllama(true);
     const baseUrl = settings.providers.ollama.base_url || 'http://localhost:11434';
-    const res = await discoverOllamaModels(baseUrl, 2500);
+    const res = await discoverOllamaModels(baseUrl, 28000);
     setProbingOllama(false);
-    if (res.online && res.models.length > 0) {
-      const best = res.models.find((m) => m.includes('qwen3')) || res.models[0];
-      setSelectedModel(best);
+    if (res.online) {
+      setSelectedModel((prev) => {
+        if (prev && prev.startsWith('cloud:') && cloudChoiceValue) return prev;
+        if (prev && res.models.includes(prev)) return prev;
+        return cloudChoiceValue || res.models[0] || '';
+      });
       onUpdateSettings({
         ...settings,
         providers: {
@@ -615,13 +1101,37 @@ export function ProceduralStage({
           },
         },
       });
+    } else {
+      setSelectedModel((prev) => (prev && prev.startsWith('cloud:') && cloudChoiceValue ? prev : cloudChoiceValue || ''));
+      onUpdateSettings({
+        ...settings,
+        providers: {
+          ...settings.providers,
+          ollama: {
+            base_url: baseUrl,
+            enabled: true,
+            discovered_models: [],
+            daemon_running: false,
+          },
+        },
+      });
     }
-  };
+  }, [cloudChoiceValue, onUpdateSettings, settings]);
+
+  useEffect(() => {
+    void handleProbeOllama();
+    // Auto-detect actually installed local Ollama models on initial Studio mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSendPrompt = async (
     promptText: string,
     activeMode: DirectorMode,
-    promptOpts?: { forgeRole?: ForgeAssetRole }
+    promptOpts?: {
+      forgeRole?: ForgeAssetRole;
+      attachedImage?: UploadedImageInfo | null;
+      imageDetection?: UploadedImageDetection | null;
+    }
   ) => {
     const userMsg: DirectorChatEntry = {
       id: `u-${Date.now()}`,
@@ -633,17 +1143,64 @@ export function ProceduralStage({
     setDirectorBusy(true);
 
     const ollamaBaseUrl = settings.providers.ollama.base_url || 'http://localhost:11434';
-    const forceLocal = selectedModel === '__local__';
-    const activeModelName = forceLocal ? 'qwen3' : selectedModel;
+    const installedModels = settings.providers.ollama.discovered_models || [];
+    const activeModelName =
+      installedModels.includes(selectedModel) ? selectedModel : installedModels[0] || '';
+    const hasVisionOllama = /(llava|vision|gemma3|qwen2\.?5vl|minicpm-v|moondream|pixtral|granite.*vision)/i.test(
+      activeModelName
+    );
+    const hasConfiguredCloud = Boolean(
+      settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()
+    );
+    const fullCloudCfg = hasConfiguredCloud
+      ? {
+          provider: settings.providers.cloud_ai!.provider || 'gemini',
+          apiKey: settings.providers.cloud_ai!.api_key!.trim(),
+          model: settings.providers.cloud_ai!.model,
+          baseUrl: settings.providers.cloud_ai!.base_url,
+        }
+      : undefined;
+    const routingMode = settings.providers.routing_mode || 'auto_hybrid';
+    const isForgeImageUpload = Boolean(activeMode === 'forge' && promptOpts?.attachedImage?.dataUrl);
+    const useCloudSelection =
+      hasConfiguredCloud &&
+      (routingMode === 'gemini_priority' ||
+        (routingMode === 'auto_hybrid' && activeMode === 'forge') ||
+        selectedModel.startsWith('cloud:') ||
+        !selectedModel ||
+        (isForgeImageUpload && !hasVisionOllama));
+    const cloudAiCfg = useCloudSelection ? fullCloudCfg : undefined;
 
     try {
       if (activeMode === 'story') {
+        const directScript = parseDirectStoryJsonPrompt(promptText, sceneState);
+        if (directScript) {
+          sfxRef.current?.playAiComplete(false);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              mode: 'story',
+              text: `Imported JSON script "${directScript.title}" (${directScript.scenes.length} scenes · ${directScript.duration}s · ${directScript.fps} FPS). Review scenes below and click Generate & Render Video.`,
+              source: 'system',
+              thoughts: directScript.thoughts,
+              thoughtSec: directScript.thoughtSec,
+              storyScript: directScript,
+            },
+          ]);
+          return;
+        }
         const proposal = await proposeStoryWithAI(promptText, sceneState, {
           baseUrl: ollamaBaseUrl,
           model: activeModelName,
-          forceLocal,
+          forceLocal: false,
           assetCatalog,
+          cloudAi: cloudAiCfg,
         });
+        const hasIdeas = Array.isArray(proposal.storyIdeas) && proposal.storyIdeas.length > 0;
+        const isError = Boolean(proposal.error);
+        sfxRef.current?.playAiComplete(isError);
         setMessages((prev) => [
           ...prev,
           {
@@ -651,56 +1208,249 @@ export function ProceduralStage({
             role: 'assistant',
             mode: 'story',
             text: proposal.reply,
-            source: proposal.source,
-            model: activeModelName,
+            source: isError ? 'system' : proposal.source,
+            model: proposal.model || activeModelName,
             thoughts: proposal.thoughts,
             thoughtSec: proposal.thoughtSec,
-            storyProposal: proposal,
+            storyIdeas: !isError && hasIdeas ? proposal.storyIdeas : undefined,
+            storyProposal: !isError && !hasIdeas ? proposal : undefined,
           },
         ]);
         return;
       }
 
       if (activeMode === 'forge') {
-        const lastForged = [...messages]
-          .reverse()
-          .find((m) => m.mode === 'forge' && m.forgedEquipment)?.forgedEquipment || null;
+        const attachedImg = promptOpts?.attachedImage;
+        if (attachedImg?.dataUrl) {
+          const det =
+            promptOpts?.imageDetection ||
+            (await analyzeUploadedImageForForge(attachedImg, {
+              userPrompt: promptText,
+              baseUrl: ollamaBaseUrl,
+              model: activeModelName,
+              cloudAi: cloudAiCfg,
+            }));
+          const forgedFromImg = await forgeImageToVectorCodeWithAI(attachedImg, det, promptText, {
+            baseUrl: ollamaBaseUrl,
+            model: activeModelName,
+            assetRole: promptOpts?.forgeRole || det?.assetRole,
+            cloudAi: cloudAiCfg,
+          });
+          if (!forgedFromImg.error && forgedFromImg.drawCode) {
+            const codeActs = extractActionsFromDrawCode(forgedFromImg.drawCode);
+            const rawActs =
+              forgedFromImg.source === 'fallback'
+                ? [...(forgedFromImg.supportedActions || []), ...codeActs]
+                : [...(forgedFromImg.supportedActions || []), ...codeActs, ...(det?.tailoredActions || [])];
+            const dynamicActions = Array.from(new Set(rawActs)).filter(Boolean);
+            setForgedPreviewAsset({
+              id: `forge_preview_${Date.now()}`,
+              name: forgedFromImg.name,
+              assetRole: forgedFromImg.assetRole || 'character',
+              category: forgedFromImg.category,
+              subCategory: forgedFromImg.subCategory || 'Vision 2.5D',
+              tags: forgedFromImg.tags || [],
+              gripType: forgedFromImg.gripType || 'ground_prop',
+              anchor: forgedFromImg.anchor || 'groundWorld',
+              supportedActions: dynamicActions,
+              moods: ['forest_calm', 'horror', 'fantasy'],
+              description: forgedFromImg.description || '',
+              transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+              isCustom: true,
+              drawCode: forgedFromImg.drawCode,
+            });
+            setForgeAction(dynamicActions[0]?.toLowerCase() || 'idle');
+          }
+          sfxRef.current?.playAiComplete(Boolean(forgedFromImg.error || !forgedFromImg.drawCode));
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              mode: 'forge',
+              text: forgedFromImg.error
+                ? forgedFromImg.error
+                : `Synthesized category-aware 2.5D code for "${forgedFromImg.name}" (${det.subjectCategory} · ${forgedFromImg.assetRole}). Test actions in Sandbox or Save & Equip.`,
+              source: forgedFromImg.error ? 'system' : forgedFromImg.source,
+              model: forgedFromImg.model || activeModelName,
+              thoughts: forgedFromImg.thoughts,
+              thoughtSec: forgedFromImg.thoughtSec,
+              forgedEquipment: !forgedFromImg.error && forgedFromImg.drawCode ? forgedFromImg : undefined,
+            },
+          ]);
+          return;
+        }
+
+        const isModifyPrompt = /(modify|change|tweak|adjust|make\s*it|color|bigger|smaller|glow|update|fix|brighter|darker|scale|realistic|relastic|detailed|more\s*detail|details|anatomy|improve|better|enhance|add|refine|polish|upgrade|edit)/i.test(
+          promptText
+        );
+        const lastForged = isModifyPrompt
+          ? [...messages]
+              .reverse()
+              .find((m) => m.mode === 'forge' && m.forgedEquipment)?.forgedEquipment || null
+          : null;
         const forged = await forgeEquipmentWithAI(promptText, {
           baseUrl: ollamaBaseUrl,
           model: activeModelName,
-          forceLocal,
+          forceLocal: false,
           assetRole: promptOpts?.forgeRole,
           previousBlueprint: lastForged,
+          cloudAi: cloudAiCfg,
         });
+        if (!forged.error && forged.drawCode) {
+          const dynamicActions = Array.from(
+            new Set([
+              ...(forged.supportedActions || []),
+              ...extractActionsFromDrawCode(forged.drawCode),
+            ])
+          ).filter(Boolean);
+          setForgedPreviewAsset({
+            id: `forge_preview_${Date.now()}`,
+            name: forged.name,
+            assetRole: forged.assetRole || 'equipment',
+            category: forged.category,
+            subCategory: forged.subCategory || 'AI Forged',
+            tags: forged.tags || [],
+            gripType: forged.gripType || 'single_hand',
+            anchor: forged.anchor || 'primaryGrip',
+            supportedActions: dynamicActions,
+            moods: ['forest_calm', 'horror', 'fantasy'],
+            description: forged.description || '',
+            transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+            isCustom: true,
+            drawCode: forged.drawCode,
+          });
+          setForgeAction(dynamicActions[0]?.toLowerCase() || 'idle');
+        }
+        sfxRef.current?.playAiComplete(Boolean(forged.error || forged.compileError));
         setMessages((prev) => [
           ...prev,
           {
             id: `a-${Date.now()}`,
             role: 'assistant',
             mode: 'forge',
-            text: forged.compileError
+            text: forged.error
+              ? forged.error
+              : forged.compileError
               ? `Forge error: ${forged.compileError}`
               : `Designed "${forged.name}" (${forged.assetRole}) for ${forged.anchor}. Test alignment in Sandbox or Save & Equip directly.`,
-            source: forged.source,
-            model: activeModelName,
+            source: forged.error ? 'system' : forged.source,
+            model: forged.model || activeModelName,
             thoughts: forged.thoughts,
             thoughtSec: forged.thoughtSec,
-            forgedEquipment: forged.drawCode ? forged : undefined,
+            forgedEquipment: !forged.error && forged.drawCode ? forged : undefined,
           },
         ]);
         return;
       }
 
       // Mode 2: Edit Video
+      const isBgRegenEdit =
+        /\b(regen(?:erate)?|regerate|new|change|replace|update|remake)\b.*\b(bg|background|backdrop|scenery|world)\b|\b(bg|background)\b.*\b(regen(?:erate)?|regerate|new|change|replace)\b/i.test(
+          promptText
+        );
+      if (isBgRegenEdit && onSaveCustomAsset) {
+        const bgThemeHint = `${sceneState.storyTitle || ''} ${sceneState.sceneTheme} ${sceneState.mood} ${promptText}`;
+        const forgedBg = await forgeEquipmentWithAI(bgThemeHint, {
+          assetRole: 'background',
+          baseUrl: ollamaBaseUrl,
+          model: activeModelName,
+          cloudAi: fullCloudCfg || cloudAiCfg,
+          timeoutMs: 38000,
+        });
+        if (forgedBg?.drawCode && !forgedBg.compileError) {
+          const savedBg = onSaveCustomAsset({
+            isCustom: true,
+            name: forgedBg.name || `${sceneState.sceneTheme} Backdrop`,
+            assetRole: 'background',
+            category: 'Backgrounds',
+            subCategory: 'AI Edited',
+            tags: forgedBg.tags || [sceneState.sceneTheme, 'background'],
+            gripType: 'background_layer',
+            anchor: 'groundWorld',
+            supportedActions: forgedBg.supportedActions || ['Static', 'Pan'],
+            description: forgedBg.description || `Regenerated 2.5D background for "${promptText}".`,
+            transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+            drawCode: forgedBg.drawCode,
+          });
+          const bgIds = new Set(
+            assetCatalog.filter((a) => a.assetRole === 'background').map((a) => a.id)
+          );
+          const nextEnabled = [
+            ...sceneState.enabledAssetIds.filter((id) => !bgIds.has(id)),
+            savedBg.id,
+          ];
+          onPatchScene({ enabledAssetIds: nextEnabled, backdropImageUrl: '' }, true);
+          seekTo(0, true);
+          sfxRef.current?.playAiComplete(false);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              mode: 'edit',
+              text: `Regenerated background "${savedBg.name}" and applied it live to Stage.`,
+              source: forgedBg.source,
+              model: forgedBg.model || activeModelName,
+              thoughts: forgedBg.thoughts,
+              thoughtSec: forgedBg.thoughtSec,
+            },
+          ]);
+          return;
+        }
+      }
+
+      const durMatch = promptText.match(/\b(?:(\d+)\s*min(?:ute)?s?|(\d+)\s*s(?:ec(?:onds?)?)?)\b/i);
+      const parsedEditDur = durMatch
+        ? durMatch[1]
+          ? Number(durMatch[1]) * 60
+          : Number(durMatch[2])
+        : 0;
+      const isStoryDurationEdit =
+        parsedEditDur >= 12 &&
+        parsedEditDur <= 300 &&
+        /\b(story|short|duration|longer|expand|modify|rewrite|minute|sec)\b/i.test(promptText);
+      if (isStoryDurationEdit) {
+        const latestScriptMsg = [...messages].reverse().find((m) => Boolean(m.storyScript));
+        if (latestScriptMsg?.storyScript) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              mode: 'edit',
+              text: `Expanding "${latestScriptMsg.storyScript!.title}" to ${parsedEditDur}s and re-rendering scenes & audio...`,
+              source: 'system',
+            },
+          ]);
+          void handleGenerateCompleteVideo(
+            { ...latestScriptMsg.storyScript, duration: parsedEditDur },
+            {
+              enableVoiceover: settings.render_defaults.voiceover_enabled ?? true,
+              enableMusic: sceneState.musicEnabled ?? true,
+              enableCaptions: sceneState.captionEnabled ?? true,
+              captionStyle: sceneState.captionStyle || 'bottom',
+              enableTitleOverlay: sceneState.titleOverlayEnabled ?? false,
+              enableSpeechBubbles: (sceneState.speechBubbles?.length || 0) > 0,
+              autoExportMp4: false,
+              fpsMode: 'auto',
+              voiceId: sceneState.ttsVoice || 'auto',
+            }
+          );
+          return;
+        }
+      }
+
       const res = await directSceneWithAI(promptText, sceneState, {
         baseUrl: ollamaBaseUrl,
         model: activeModelName,
-        forceLocal,
+        forceLocal: false,
         history: messages
           .filter((m) => m.mode === 'edit')
           .slice(-6)
           .map((m) => ({ role: m.role, text: m.text })),
         assetCatalog,
+        cloudAi: cloudAiCfg,
       });
 
       if (res.action === 'reset') {
@@ -755,12 +1505,52 @@ export function ProceduralStage({
         return;
       }
 
+      if (res.action === 'noop') {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            role: 'assistant',
+            mode: 'edit',
+            text: res.reply,
+            source: res.source === 'ollama' ? 'ollama' : 'system',
+            model: res.model || activeModelName,
+            thoughts: res.thoughts,
+            thoughtSec: res.thoughtSec,
+          },
+        ]);
+        return;
+      }
+
       const prevSnap = sceneState;
       const nextSnap = applyScenePatch(prevSnap, res.patch);
       const diff = diffSceneState(prevSnap, nextSnap);
       const continuityWarnings = validateSceneContinuity(nextSnap);
       onPatchScene(res.patch, true);
 
+      // Immediately preview modified entrances, mood, theme, or camera/speed edits live on stage
+      if (
+        diff.animalEntrance ||
+        diff.heroEntrance ||
+        diff.creatureType ||
+        diff.mood ||
+        diff.sceneTheme ||
+        diff.orientation ||
+        diff.duration ||
+        diff.enabledAssetIds ||
+        diff.captionStyle
+      ) {
+        seekTo(0, true);
+      } else if (res.patch.sceneShotEdit && Array.isArray(nextSnap.sceneShots)) {
+        const targetShot = nextSnap.sceneShots.find(
+          (s) => s.scene === Number(res.patch.sceneShotEdit?.scene || 1)
+        );
+        if (targetShot) seekTo(targetShot.start + 0.1, true);
+      } else {
+        seekTo(timeRef.current, true);
+      }
+
+      sfxRef.current?.playAiComplete(false);
       setMessages((prev) => [
         ...prev,
         {
@@ -778,6 +1568,19 @@ export function ProceduralStage({
           diff,
         },
       ]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Director request failed unexpectedly';
+      sfxRef.current?.playAiComplete(true);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          mode: activeMode,
+          text: `Director error: ${msg}`,
+          source: 'system',
+        },
+      ]);
     } finally {
       setDirectorBusy(false);
     }
@@ -787,24 +1590,55 @@ export function ProceduralStage({
     setDirectorBusy(true);
     try {
       const ollamaBaseUrl = settings.providers.ollama.base_url || 'http://localhost:11434';
-      const forceLocal = selectedModel === '__local__';
+      const installedModels = settings.providers.ollama.discovered_models || [];
+      const activeModelName =
+        installedModels.includes(selectedModel) ? selectedModel : installedModels[0] || '';
+      const useCloudSelection =
+        Boolean(settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()) &&
+        (selectedModel.startsWith('cloud:') || !selectedModel);
+      const cloudAiCfg = useCloudSelection
+        ? {
+            provider: settings.providers.cloud_ai!.provider || 'gemini',
+            apiKey: settings.providers.cloud_ai!.api_key!.trim(),
+            model: settings.providers.cloud_ai!.model,
+            baseUrl: settings.providers.cloud_ai!.base_url,
+          }
+        : undefined;
       const scriptPlan = await buildScriptWithAI(proposal, {
         baseUrl: ollamaBaseUrl,
-        model: forceLocal ? 'qwen3' : selectedModel,
-        forceLocal,
+        model: activeModelName,
+        forceLocal: false,
+        cloudAi: cloudAiCfg,
       });
 
+      sfxRef.current?.playAiComplete(Boolean(scriptPlan.error));
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
           mode: 'story',
-          text: `Script & captions built for "${scriptPlan.title}". Review or edit lines below, configure voice/captions, and approve video generation.`,
-          source: scriptPlan.source,
+          text: scriptPlan.error
+            ? scriptPlan.error
+            : `Script & captions built for "${scriptPlan.title}". Review or edit lines below, configure voice/captions, and approve video generation.`,
+          source: scriptPlan.error ? 'system' : scriptPlan.source,
+          model: scriptPlan.model || activeModelName,
           thoughts: scriptPlan.thoughts,
           thoughtSec: scriptPlan.thoughtSec,
-          storyScript: scriptPlan,
+          storyScript: scriptPlan.error ? undefined : scriptPlan,
+        },
+      ]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to build script';
+      sfxRef.current?.playAiComplete(true);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          mode: 'story',
+          text: `Script error: ${msg}`,
+          source: 'system',
         },
       ]);
     } finally {
@@ -813,136 +1647,624 @@ export function ProceduralStage({
   };
 
   const handleGenerateCompleteVideo = async (
-    scriptPlan: StoryScriptPlan,
+    rawScriptPlan: StoryScriptPlan,
     automation: StoryAutomationOptions
   ) => {
-    setStoryGenerating(true);
+    let scriptPlan = rawScriptPlan;
+    // Stop any previous playback / speech synthesis and clear stale mixed buffer before new generation
+    stopTtsPlayback();
+    ttsAudioBufferRef.current = null;
+    // Unlock Web Audio synchronously under user click gesture so voiceover + music play automatically when ready
     try {
-      // Split any edited narration into balanced timed caption cues across duration
-      const sentences = scriptPlan.narrationScript
-        .split(/(?<=[.!?])\s+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const segCount = Math.max(1, sentences.length);
-      const segDur = scriptPlan.duration / segCount;
-      const liveCaptions =
-        sentences.length > 0
-          ? sentences.map((text, idx) => ({
-              start: Number((idx * segDur).toFixed(2)),
-              end: Number(((idx + 1) * segDur - 0.1).toFixed(2)),
-              text,
-            }))
-          : scriptPlan.captions;
+      sfxRef.current?.unlock();
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
+        if (ttsCtxRef.current.state === 'suspended') void ttsCtxRef.current.resume();
+      }
+    } catch {
+      // ignore audio unlock errors
+    }
+    setStoryGenerating(true);
+    refineAbortRef.current?.abort();
+    const ac = new AbortController();
+    refineAbortRef.current = ac;
+    setPipelinePhase({
+      active: true,
+      stage: 'thinking',
+      headline: 'Thinking',
+      subtext: `Preparing "${scriptPlan.title}" story timeline & scene shots — hang tight.`,
+      progressPct: 12,
+      canStop: true,
+    });
+    try {
+      // Auto-expand short scripts when the user selected a longer target duration (e.g. 60s+)
+      const targetDur = Number(scriptPlan.duration) || 12;
+      const rawWords = String(scriptPlan.narrationScript || '').trim().split(/\s+/).filter(Boolean).length;
+      const sceneWords = Array.isArray(scriptPlan.scenes)
+        ? scriptPlan.scenes.map((s) => String(s?.captionText || '')).join(' ').trim().split(/\s+/).filter(Boolean).length
+        : 0;
+      if (targetDur >= 30 && Math.max(rawWords, sceneWords) < Math.round(targetDur * 1.35)) {
+        try {
+          setPipelinePhase({
+            active: true,
+            stage: 'thinking',
+            headline: 'Expanding Script',
+            subtext: `Expanding narration & scenes to fill ${targetDur}s smoothly...`,
+            progressPct: 8,
+            canStop: true,
+          });
+          const ollamaBaseUrl = settings.providers.ollama.base_url || 'http://localhost:11434';
+          const installedModels = settings.providers.ollama.discovered_models || [];
+          const activeModelName =
+            installedModels.includes(selectedModel) ? selectedModel : installedModels[0] || '';
+          const useCloudSelection =
+            Boolean(settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()) &&
+            (selectedModel.startsWith('cloud:') || !selectedModel);
+          const cloudAiCfg = useCloudSelection
+            ? {
+                provider: settings.providers.cloud_ai!.provider || 'gemini',
+                apiKey: settings.providers.cloud_ai!.api_key!.trim(),
+                model: settings.providers.cloud_ai!.model,
+                baseUrl: settings.providers.cloud_ai!.base_url,
+              }
+            : undefined;
+          const expanded = await buildScriptWithAI(
+            {
+              title: scriptPlan.title,
+              synopsis: scriptPlan.narrationScript || scriptPlan.title,
+              template: scriptPlan.template,
+              mood: scriptPlan.mood,
+              sceneTheme: scriptPlan.sceneTheme,
+              fps: scriptPlan.fps,
+              orientation: scriptPlan.orientation,
+              duration: targetDur,
+              suggestedAssetIds: scriptPlan.assetIds,
+              reply: '',
+              source: scriptPlan.source,
+            },
+            {
+              baseUrl: ollamaBaseUrl,
+              model: activeModelName,
+              forceLocal: false,
+              cloudAi: cloudAiCfg,
+            }
+          );
+          if (ac.signal.aborted) return;
+          if (expanded && !expanded.error && Array.isArray(expanded.scenes) && expanded.scenes.length >= (scriptPlan.scenes?.length || 0)) {
+            scriptPlan = {
+              ...scriptPlan,
+              ...expanded,
+              duration: targetDur,
+              fps: scriptPlan.fps,
+              orientation: scriptPlan.orientation,
+            };
+          }
+        } catch {
+          // Keep original script if expansion fails
+        }
+      }
+
+      // Preserve 1-to-1 per-scene captions when scriptPlan.scenes already defines >= 2 scenes;
+      // only split narrationScript by sentences when scenes lack per-scene captions.
+      const cleanScriptText =
+        scriptPlan.narrationScript &&
+        !/^(full[\s_-]*voiceover|voiceover|narration|script)\.?$/i.test(scriptPlan.narrationScript.trim())
+          ? scriptPlan.narrationScript.trim()
+          : '';
+      const hasPerSceneCaptions =
+        Array.isArray(scriptPlan.scenes) &&
+        scriptPlan.scenes.filter((s) => String(s?.captionText || '').trim().length > 0).length >= 2;
+      const sentences = cleanScriptText
+        ? cleanScriptText
+            .split(/\n+|(?<=[.!?])\s+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      const hasMultiSceneCaptions = Array.isArray(scriptPlan.captions) && scriptPlan.captions.length >= 2;
+      const liveCaptions = hasPerSceneCaptions
+        ? computeNarrationWeightedTimings(
+            scriptPlan.scenes.map((s) => ({ text: String(s.captionText || '').trim() })),
+            scriptPlan.duration,
+            0.08
+          ).map((c) => ({ start: c.start, end: c.end, text: c.text }))
+        : sentences.length >= (hasMultiSceneCaptions ? 2 : 1)
+        ? computeNarrationWeightedTimings(
+            sentences.map((text) => ({ text })),
+            scriptPlan.duration,
+            0.08
+          ).map((c) => ({ start: c.start, end: c.end, text: c.text }))
+        : hasMultiSceneCaptions
+        ? computeNarrationWeightedTimings(
+            scriptPlan.captions.map((c) => ({ text: c.text })),
+            scriptPlan.duration,
+            0.08
+          ).map((c) => ({ start: c.start, end: c.end, text: c.text }))
+        : [];
+      const spokenNarration =
+        hasPerSceneCaptions
+          ? liveCaptions.map((c) => c.text).filter(Boolean).join(' ') || cleanScriptText
+          : cleanScriptText && sentences.length >= 2
+          ? cleanScriptText
+          : liveCaptions.map((c) => c.text).filter(Boolean).join(' ') || cleanScriptText;
 
       const resolvedVoice =
         automation.voiceId === 'auto'
           ? pickBestVoiceForStory(scriptPlan)
           : automation.voiceId;
 
-      const fullStoryText = `${scriptPlan.title} ${scriptPlan.narrationScript}`;
+      const fullStoryText = `${scriptPlan.title} ${spokenNarration}`;
       const isTwoFriends =
-        /\b(two|2)\s+(friends|adventurers|explorers|travelers|companions|partners|rangers)\b|\bduo\b|\btogether\b/i.test(
+        /\b(two|2)\s+(friends|adventurers|explorers|travelers|companions|partners|rangers)\b|\bduo\b/i.test(
           fullStoryText
         );
-
-      // Synthesize optional story-matched new assets (FX / Companion / Backdrop) user can save to Library
-      const generatedStoryAssets: EquipmentBlueprint[] = [];
-      if (/\b(snow|rain|storm|ember|enchanted|spark|magic|aura)\b/i.test(fullStoryText)) {
-        const fxPrompt = /snow/i.test(fullStoryText)
-          ? 'Drifting Snow FX'
-          : /rain|storm/i.test(fullStoryText)
-          ? 'Storm Rain FX'
-          : 'Floating Embers FX';
-        const fxBp = buildEquipmentBlueprintLocally(fxPrompt, { assetRole: 'overlay' });
-        if (fxBp.drawCode) generatedStoryAssets.push(fxBp);
-      }
-      if (/\b(drone|bot|spirit|owl|companion|friend)\b/i.test(fullStoryText)) {
-        const charPrompt = /drone|bot/i.test(fullStoryText)
-          ? 'Hover Scout Drone'
-          : 'Forest Spirit Companion';
-        const charBp = buildEquipmentBlueprintLocally(charPrompt, { assetRole: 'character' });
-        if (charBp.drawCode) generatedStoryAssets.push(charBp);
-      }
-      if (/\b(cyber|neon|city|peaks|mountains|ruins)\b/i.test(fullStoryText)) {
-        const bgPrompt = /cyber|neon|city/i.test(fullStoryText)
-          ? 'Neon Skyline Backdrop'
-          : 'Midnight Peaks Backdrop';
-        const bgBp = buildEquipmentBlueprintLocally(bgPrompt, { assetRole: 'background' });
-        if (bgBp.drawCode) generatedStoryAssets.push(bgBp);
-      }
 
       const resolvedFps =
         automation.fpsMode && automation.fpsMode !== 'auto'
           ? automation.fpsMode
-          : scriptPlan.fps || settings.render_defaults.fps || 30;
+          : 60;
+
+      const scaledShotsBase =
+        Array.isArray(scriptPlan.scenes) && scriptPlan.scenes.length > 0
+          ? computeNarrationWeightedTimings(
+              scriptPlan.scenes.map((s, idx) => ({
+                ...s,
+                scene: idx + 1,
+                captionText: liveCaptions[idx]?.text || s.captionText,
+              })),
+              scriptPlan.duration,
+              0.08
+            )
+          : undefined;
+
+      if (ac.signal.aborted) return;
+
+      setPipelinePhase({
+        active: true,
+        stage: 'dot_matrix',
+        headline: 'Synthesizing Scene Assets',
+        subtext: 'Forging visual props & matching story actors — hang tight.',
+        progressPct: 34,
+        canStop: true,
+      });
+
+      // Per-Story AI Asset Synthesizer: match exact library assets + forge missing models/BG/FX
+      const synthCloudCfg =
+        settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()
+          ? {
+              provider: settings.providers.cloud_ai.provider || 'gemini',
+              apiKey: settings.providers.cloud_ai.api_key.trim(),
+              model: settings.providers.cloud_ai.model,
+              baseUrl: settings.providers.cloud_ai.base_url,
+            }
+          : undefined;
+      const synth = await synthesizeStoryAssets(
+        {
+          title: scriptPlan.title,
+          narrationScript: spokenNarration,
+          scenes: scaledShotsBase || scriptPlan.scenes || [],
+          assetIds: scriptPlan.assetIds,
+          neededAssets: scriptPlan.neededAssets,
+          mood: scriptPlan.mood,
+          sceneTheme: scriptPlan.sceneTheme,
+        },
+        {
+          assetCatalog,
+          persistToLibrary: false,
+          baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
+          model: selectedModel,
+          cloudAi: synthCloudCfg,
+        }
+      );
+
+      const generatedStoryAssets: EquipmentBlueprint[] = synth.generatedBlueprints;
+      const combinedAssetIds = new Set<string>(synth.matchedAssetIds);
+      const savedGeneratedMeta: Array<{ id: string; assetRole: string }> = [];
+      if (onSaveCustomAsset) {
+        // Apply scene-adaptive action upgrades (e.g. Walk/Run/Fly/Roar/Celebrate) to matched Library assets
+        if (Array.isArray(synth.adaptedAssets) && synth.adaptedAssets.length > 0) {
+          for (const adapted of synth.adaptedAssets) {
+            if (!adapted.drawCode) continue;
+            try {
+              onSaveCustomAsset({
+                ...adapted,
+                drawCode: adapted.drawCode,
+                isCustom: true,
+              });
+            } catch {
+              // ignore if asset cannot be updated
+            }
+          }
+        }
+        const existingNames = new Set(assetCatalog.map((a) => a.name.toLowerCase()));
+        for (const bp of generatedStoryAssets) {
+          if (existingNames.has(bp.name.toLowerCase())) {
+            const existing = assetCatalog.find((a) => a.name.toLowerCase() === bp.name.toLowerCase());
+            if (existing) {
+              combinedAssetIds.add(existing.id);
+              savedGeneratedMeta.push({ id: existing.id, assetRole: existing.assetRole || 'equipment' });
+            }
+            continue;
+          }
+          const saved = onSaveCustomAsset({
+            isCustom: true,
+            name: bp.name,
+            assetRole: bp.assetRole || 'equipment',
+            category: bp.category,
+            subCategory: bp.subCategory || 'Story Synthesized',
+            tags: bp.tags,
+            gripType: bp.gripType,
+            anchor: bp.anchor,
+            supportedActions: bp.supportedActions,
+            description: bp.description,
+            transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+            drawCode: bp.drawCode,
+          });
+          existingNames.add(saved.name.toLowerCase());
+          combinedAssetIds.add(saved.id);
+          savedGeneratedMeta.push({ id: saved.id, assetRole: saved.assetRole || 'equipment' });
+        }
+      }
+
+      const bindingMap = new Map(
+        (synth.sceneAssetBindings || []).map((b) => [b.scene, b])
+      );
+      const scaledShots = scaledShotsBase
+        ? scaledShotsBase.map((s) => {
+            const b = bindingMap.get(s.scene);
+            if (!b) return s;
+            const roleMatchedGenerated = savedGeneratedMeta
+              .filter(
+                (item) =>
+                  item.assetRole === 'background' ||
+                  item.assetRole === 'overlay' ||
+                  s.camera === 'action_tracking' ||
+                  s.camera === 'impact_closeup'
+              )
+              .map((item) => item.id);
+            const mergedIds = Array.from(new Set([...(b.activeAssetIds || []), ...roleMatchedGenerated]));
+            return {
+              ...s,
+              activeAssetIds: mergedIds,
+              focalEntity: b.focalEntity || 'auto',
+            };
+          })
+        : undefined;
+
+      if (ac.signal.aborted) return;
+
+      setPipelinePhase({
+        active: true,
+        stage: 'coarse_blur',
+        headline: 'Refining Scene Backdrop',
+        subtext:
+          settings.providers.openai?.auto_backdrop && settings.providers.openai?.api_key?.trim()
+            ? `Generating ChatGPT atmospheric backdrop (${settings.providers.openai?.image_model || 'gpt-image-1'})...`
+            : 'Compositing layered parallax lighting, fog & camera shots...',
+        progressPct: 58,
+        canStop: true,
+      });
+
+      let storyBackdropUrl = '';
+      if (
+        settings.providers.openai?.auto_backdrop &&
+        settings.providers.openai?.api_key?.trim()
+      ) {
+        try {
+          const gen = await generateRefinedBackdrop({
+            prompt: `${scriptPlan.title}: ${scriptPlan.scenes?.[0]?.visualCue || scriptPlan.mood} cinematic landscape background, no text, moody atmospheric lighting`,
+            sceneState: { ...sceneState, orientation: scriptPlan.orientation, mood: scriptPlan.mood },
+            referenceImageDataUrl: referenceImageUrl || undefined,
+            openAiKey: settings.providers.openai.api_key.trim(),
+            openAiModel: settings.providers.openai.image_model || 'gpt-image-1',
+          });
+          if (gen.dataUrl && !ac.signal.aborted) {
+            storyBackdropUrl = gen.dataUrl;
+          }
+        } catch {
+          // Proceed seamlessly with procedural atmosphere backdrop if OpenAI generation fails
+        }
+      }
+
+      if (ac.signal.aborted) return;
+
+      const resolvedStageTheme =
+        scriptPlan.sceneTheme && scriptPlan.sceneTheme !== 'forest'
+          ? scriptPlan.sceneTheme
+          : /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike)\b/i.test(fullStoryText)
+          ? 'workshop'
+          : /\b(market|bazaar|marketplace|stall|vendor|shopkeeper|spice\s+market|town\s+square)\b/i.test(fullStoryText)
+          ? 'market'
+          : /\b(arena|colosseum|gladiator|boxing|ring|tournament)\b/i.test(fullStoryText)
+          ? 'arena'
+          : /\b(cyber|neon|hologram|skyline)\b/i.test(fullStoryText)
+          ? 'cyber'
+          : /\b(space|galaxy|cosmos|nebula|planet|orbit|astronaut)\b/i.test(fullStoryText)
+          ? 'cosmic'
+          : scriptPlan.sceneTheme || 'forest';
 
       const patch: Partial<ProceduralSceneState> = {
         storyTitle: scriptPlan.title,
         storyTemplate: scriptPlan.template,
-        sceneTheme: scriptPlan.sceneTheme || 'forest',
+        sceneTheme: resolvedStageTheme,
+        storyLayout: scriptPlan.storyLayout || 'standard',
+        chiaroscuroMode: Boolean(scriptPlan.chiaroscuroMode || (scriptPlan.storyLayout && scriptPlan.storyLayout !== 'standard')),
+        leftLabel: scriptPlan.leftLabel || '',
+        rightLabel: scriptPlan.rightLabel || '',
+        metaphorTheme: scriptPlan.metaphorTheme || 'auto',
+        musicStyle: scriptPlan.musicStyle || 'auto',
+        speechBubbles: scriptPlan.speechBubbles || [],
+        timelapseCounter: scriptPlan.timelapseCounter,
+        skinId: scriptPlan.chiaroscuroMode ? 'luminescent_minimal' : sceneState.skinId,
         fps: resolvedFps,
         mood: scriptPlan.mood,
         orientation: scriptPlan.orientation,
         duration: scriptPlan.duration,
-        enabledAssetIds: scriptPlan.assetIds,
+        hasHorse: combinedAssetIds.has('horse'),
+        hasDog: combinedAssetIds.has('dog_companion'),
+        hasLantern: combinedAssetIds.has('lantern'),
+        hasBackpack: combinedAssetIds.has('backpack'),
+        hasDroppedGear: combinedAssetIds.has('dropped_gear'),
+        creatureType: 'auto',
+        weaponMode: 'auto',
+        enabledAssetIds: Array.from(combinedAssetIds),
+        customAssetActions: {},
+        backdropImageUrl: storyBackdropUrl,
         twoFriendsMode: isTwoFriends,
+        sceneShots: scaledShots,
         captionEnabled: automation.enableCaptions,
         captionStyle: automation.captionStyle,
         titleOverlayEnabled: automation.enableTitleOverlay,
+        speechBubblesEnabled: automation.enableSpeechBubbles,
         musicEnabled: automation.enableMusic,
         captions: liveCaptions,
-        ttsText: scriptPlan.narrationScript,
+        ttsText: spokenNarration,
         ttsVoice: resolvedVoice,
+        ...(storyBackdropUrl ? { backdropImageUrl: storyBackdropUrl } : {}),
       };
       onPatchScene(patch, true);
 
+      setPipelinePhase({
+        active: true,
+        stage: 'detail_refine',
+        headline: 'Detail Refine · Audio Sync',
+        subtext: `Synchronizing ${resolvedVoice.replace('en-US-', '').replace('en-GB-', '')} voiceover, SFX & ambient score...`,
+        progressPct: 82,
+        canStop: true,
+      });
+
       let rawVoiceBuffer: AudioBuffer | null = null;
+      let ttsSegments: Array<{
+        buffer: AudioBuffer;
+        start: number;
+        end: number;
+        trimStart?: number;
+        trimDur?: number;
+      }> | null = null;
+      let effectiveShots = scaledShots;
+      let effectiveDuration = scriptPlan.duration;
+      let effectiveBubbles = scriptPlan.speechBubbles || [];
       let ttsStatus = 'Captions + Procedural SFX active';
-      if (automation.enableVoiceover && scriptPlan.narrationScript.trim()) {
+      if (automation.enableVoiceover && spokenNarration.trim()) {
         try {
-          const { arrayBuffer, voice, duration } = await api.synthesizeTts(
-            scriptPlan.narrationScript,
-            resolvedVoice
-          );
           const AudioCtx =
             window.AudioContext ||
             (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
           if (AudioCtx) {
             if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
-            rawVoiceBuffer = await ttsCtxRef.current.decodeAudioData(arrayBuffer.slice(0));
-            setTtsInfo({ voice, duration: duration || rawVoiceBuffer.duration });
-            ttsStatus = `Voiceover (${voice})`;
+            const shotsForTts = (scaledShots || []).filter((s) => String(s.captionText || '').trim().length > 0);
+            if (shotsForTts.length >= 2) {
+              const resolveShotVoice = (shot: typeof shotsForTts[number]) => {
+                if (typeof shot.voice === 'string' && shot.voice.trim()) return shot.voice.trim();
+                if (shot.speaker === 'opponent') {
+                  return resolvedVoice === 'en-US-AndrewMultilingualNeural'
+                    ? 'en-GB-RyanNeural'
+                    : 'en-US-AndrewMultilingualNeural';
+                }
+                if (shot.speaker === 'companion') {
+                  return resolvedVoice === 'en-US-AvaMultilingualNeural'
+                    ? 'en-GB-SoniaNeural'
+                    : 'en-US-AvaMultilingualNeural';
+                }
+                return resolvedVoice;
+              };
+              const measureSpeechWindow = (buf: AudioBuffer) => {
+                const sr = buf.sampleRate || 44100;
+                const ch = buf.getChannelData(0);
+                const thresh = 0.012;
+                let firstIdx = -1;
+                let lastIdx = -1;
+                for (let i = 0; i < ch.length; i++) {
+                  if (Math.abs(ch[i]) > thresh) {
+                    firstIdx = i;
+                    break;
+                  }
+                }
+                for (let i = ch.length - 1; i >= 0; i--) {
+                  if (Math.abs(ch[i]) > thresh) {
+                    lastIdx = i;
+                    break;
+                  }
+                }
+                if (firstIdx < 0 || lastIdx <= firstIdx) {
+                  return { trimStart: 0, trimDur: buf.duration };
+                }
+                const leadPad = Math.floor(sr * 0.03);
+                const tailPad = Math.floor(sr * 0.05);
+                const startSample = Math.max(0, firstIdx - leadPad);
+                const endSample = Math.min(ch.length, lastIdx + tailPad);
+                const trimStart = startSample / sr;
+                const trimDur = Math.max(0.25, (endSample - startSample) / sr);
+                return { trimStart, trimDur };
+              };
+              const segResults = await Promise.all(
+                shotsForTts.map(async (shot) => {
+                  const res = await api.synthesizeTts(shot.captionText, resolveShotVoice(shot));
+                  const buf = await ttsCtxRef.current!.decodeAudioData(res.arrayBuffer.slice(0));
+                  const { trimStart, trimDur } = measureSpeechWindow(buf);
+                  return {
+                    scene: shot.scene,
+                    buffer: buf,
+                    trimStart,
+                    trimDur,
+                    voice: res.voice,
+                  };
+                })
+              );
+              // Rebalance shot & caption windows to trimmed Edge-TTS spoken durations with tight <=0.14s breath
+              if (scaledShots && segResults.length >= 2) {
+                const segByScene = new Map(segResults.map((r) => [r.scene, r]));
+                const durationsPerShot = scaledShots.map((s) => {
+                  const hit = segByScene.get(s.scene);
+                  return hit ? hit.trimDur : 1.2;
+                });
+                const rebalanced = rebalanceShotsWithTtsDurations(
+                  scaledShots,
+                  durationsPerShot,
+                  scriptPlan.duration,
+                  0.02,
+                  null
+                );
+                effectiveShots = rebalanced;
+                const rebalancedCaptions = rebalanced
+                  .filter((s) => s.captionText)
+                  .map((s) => ({ start: s.start, end: s.end, text: s.captionText }));
+                const rebalancedBubbles = rebalanced
+                  .filter((s) => s.speechBubble)
+                  .map((s) => ({
+                    start: s.start,
+                    end: s.end,
+                    text: s.speechBubble!,
+                    speaker: s.speaker || 'hero',
+                  }));
+                const packedEnd = Number((rebalanced[rebalanced.length - 1]?.end || scriptPlan.duration).toFixed(1));
+                effectiveDuration = Math.max(scriptPlan.duration, Math.max(4, packedEnd));
+                effectiveBubbles = rebalancedBubbles;
+                const syncUpdate: Partial<ProceduralSceneState> = {
+                  duration: effectiveDuration,
+                  sceneShots: rebalanced,
+                  captions: rebalancedCaptions,
+                  ...(rebalancedBubbles.length > 0 ? { speechBubbles: rebalancedBubbles } : {}),
+                };
+                Object.assign(patch, syncUpdate);
+                onPatchScene(syncUpdate, false);
+                ttsSegments = rebalanced
+                  .map((shot) => {
+                    const hit = segByScene.get(shot.scene);
+                    return hit
+                      ? {
+                          buffer: hit.buffer,
+                          start: shot.start,
+                          end: shot.end,
+                          trimStart: hit.trimStart,
+                          trimDur: hit.trimDur,
+                        }
+                      : null;
+                  })
+                  .filter(
+                    (
+                      item
+                    ): item is {
+                      buffer: AudioBuffer;
+                      start: number;
+                      end: number;
+                      trimStart: number;
+                      trimDur: number;
+                    } => item !== null
+                  );
+              } else {
+                const byScene = new Map(segResults.map((r) => [r.scene, r]));
+                ttsSegments = (scaledShots || [])
+                  .filter((s) => byScene.has(s.scene))
+                  .map((s) => {
+                    const hit = byScene.get(s.scene)!;
+                    return {
+                      buffer: hit.buffer,
+                      start: s.start,
+                      end: s.end,
+                      trimStart: hit.trimStart,
+                      trimDur: hit.trimDur,
+                    };
+                  });
+              }
+              const lastSeg = ttsSegments[ttsSegments.length - 1];
+              const lastDur = lastSeg ? (lastSeg.trimDur ?? lastSeg.buffer.duration) : 0;
+              const coveredDur = lastSeg ? Math.min(effectiveDuration, lastSeg.start + lastDur) : effectiveDuration;
+              setTtsInfo({
+                voice: segResults[0]?.voice || resolvedVoice,
+                duration: Number(coveredDur.toFixed(1)),
+              });
+              ttsStatus = `Edge-TTS Scene-Synced (${segResults[0]?.voice || resolvedVoice})`;
+            } else {
+              const { arrayBuffer, voice, duration } = await api.synthesizeTts(
+                spokenNarration,
+                resolvedVoice
+              );
+              rawVoiceBuffer = await ttsCtxRef.current.decodeAudioData(arrayBuffer.slice(0));
+              setTtsInfo({ voice, duration: duration || rawVoiceBuffer.duration });
+              ttsStatus = `Edge-TTS Voiceover (${voice})`;
+            }
           }
         } catch {
+          ttsSegments = null;
           setTtsInfo(null);
-          ttsStatus = 'Voiceover (Browser Speech Fallback)';
+          ttsStatus = 'Voiceover (Browser Speech Fallback — Python TTS server unavailable)';
         }
       } else {
         stopTtsPlayback();
         setTtsInfo(null);
       }
 
-      if (automation.enableMusic || rawVoiceBuffer) {
+      if (ac.signal.aborted) return;
+
+      let finalAudioBuffer: AudioBuffer | null = rawVoiceBuffer;
+      if (automation.enableMusic || rawVoiceBuffer || (ttsSegments && ttsSegments.length > 0)) {
         try {
           const mixed = await renderMixedSceneAudio({
-            duration: scriptPlan.duration,
+            duration: effectiveDuration,
             mood: scriptPlan.mood,
+            sceneTheme: scriptPlan.sceneTheme,
+            storyLayout: scriptPlan.storyLayout,
+            metaphorTheme: scriptPlan.metaphorTheme,
+            musicStyle: scriptPlan.musicStyle,
             includeMusic: automation.enableMusic,
             includeSfx: true,
             ttsAudioBuffer: rawVoiceBuffer,
+            ttsSegments,
+            sceneShots: effectiveShots || [],
+            speechBubbles: effectiveBubbles,
+            timelapseCounter: scriptPlan.timelapseCounter || null,
+            enabledAssetIds: Array.from(combinedAssetIds),
           });
-          setTtsAudioBuffer(mixed || rawVoiceBuffer);
+          finalAudioBuffer = mixed || rawVoiceBuffer;
+          setTtsAudioBuffer(finalAudioBuffer);
+          ttsAudioBufferRef.current = finalAudioBuffer;
           if (automation.enableMusic) {
-            ttsStatus = `${ttsStatus} + Free Ambient Music`;
+            ttsStatus = `${ttsStatus} + Ambient Music`;
           }
         } catch {
           setTtsAudioBuffer(rawVoiceBuffer);
+          ttsAudioBufferRef.current = rawVoiceBuffer;
         }
       } else {
         setTtsAudioBuffer(null);
+        ttsAudioBufferRef.current = null;
       }
 
+      if (ac.signal.aborted) return;
+
+      setPipelinePhase({
+        active: true,
+        stage: 'complete',
+        headline: 'Refined',
+        subtext: 'Scene synchronized — starting live playback.',
+        progressPct: 100,
+      });
+
       sfxRef.current?.unlock();
+      sfxRef.current?.playAiComplete(false);
       seekTo(0, true);
 
       setMessages((prev) => [
@@ -951,23 +2273,45 @@ export function ProceduralStage({
           id: `a-${Date.now()}`,
           role: 'assistant',
           mode: 'story',
-          text: `Generated "${scriptPlan.title}" (${scriptPlan.duration}s · ${scriptPlan.orientation} · Voice: ${resolvedVoice.replace('en-US-', '').replace('en-GB-', '').replace('Neural', '').replace('Multilingual', '')}). ${ttsStatus}.`,
+          text: `Generated "${scriptPlan.title}" (${effectiveDuration}s · ${resolvedFps} FPS · ${scriptPlan.orientation} · Voice: ${resolvedVoice.replace('en-US-', '').replace('en-GB-', '').replace('Neural', '').replace('Multilingual', '')}). ${ttsStatus}.`,
           source: 'system',
           generatedStoryAssets: generatedStoryAssets.length > 0 ? generatedStoryAssets : undefined,
         },
       ]);
 
       if (automation.autoExportMp4) {
+        const exportSnapshot = applyScenePatch(sceneState, patch);
         setTimeout(() => {
-          void handleExportMp4();
+          void handleExportMp4(exportSnapshot.orientation, false, exportSnapshot, finalAudioBuffer);
         }, 250);
       }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Video generation failed unexpectedly';
+      sfxRef.current?.playAiComplete(true);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          mode: 'story',
+          text: `Video generation error: ${msg}`,
+          source: 'system',
+        },
+      ]);
     } finally {
+      if (refineAbortRef.current === ac) refineAbortRef.current = null;
+      setPipelinePhase(null);
       setStoryGenerating(false);
     }
   };
 
   const handleOpenSandboxWithForge = (blueprint: EquipmentBlueprint) => {
+    const dynamicActions = Array.from(
+      new Set([
+        ...(blueprint.supportedActions || []),
+        ...extractActionsFromDrawCode(blueprint.drawCode || ''),
+      ])
+    ).filter(Boolean);
     onOpenSandbox({
       id: '',
       name: blueprint.name,
@@ -977,7 +2321,7 @@ export function ProceduralStage({
       tags: blueprint.tags,
       gripType: blueprint.gripType,
       anchor: blueprint.anchor,
-      supportedActions: ['Idle', 'Walk', 'Aim', 'Fire'],
+      supportedActions: dynamicActions,
       moods: ['forest_calm', 'horror', 'fantasy'],
       description: blueprint.description,
       transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
@@ -988,7 +2332,13 @@ export function ProceduralStage({
 
   const handleSaveAndEquipForge = (blueprint: EquipmentBlueprint) => {
     if (onSaveCustomAsset) {
-      onSaveCustomAsset({
+      const dynamicActions = Array.from(
+        new Set([
+          ...(blueprint.supportedActions || []),
+          ...extractActionsFromDrawCode(blueprint.drawCode || ''),
+        ])
+      ).filter(Boolean);
+      const saved = onSaveCustomAsset({
         isCustom: true,
         name: blueprint.name,
         assetRole: blueprint.assetRole || 'equipment',
@@ -997,21 +2347,75 @@ export function ProceduralStage({
         tags: blueprint.tags,
         gripType: blueprint.gripType,
         anchor: blueprint.anchor,
+        supportedActions: dynamicActions,
         description: blueprint.description,
         transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
         drawCode: blueprint.drawCode,
       });
-      sfxRef.current?.playWheelToggle(true);
+      if (!blueprint.compileError && blueprint.drawCode?.trim()) {
+        void appendDatasetRecord({
+          kind: 'forge_asset',
+          prompt: blueprint.description || blueprint.name,
+          blueprint: blueprint.detectedBlueprint || {
+            name: blueprint.name,
+            assetRole: blueprint.assetRole,
+            category: blueprint.category,
+            tailoredActions: dynamicActions,
+          },
+          output: {
+            name: saved.name,
+            assetRole: saved.assetRole,
+            category: saved.category,
+            anchor: saved.anchor,
+            gripType: saved.gripType,
+            supportedActions: saved.supportedActions,
+            drawCode: saved.drawCode,
+          },
+        });
+      }
+      sfxRef.current?.playSaveChime();
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          mode: 'forge',
+          text: `Saved & equipped "${saved.name}" (${saved.assetRole}) onto Stage and into ${saved.category}.`,
+          source: 'system',
+        },
+      ]);
     } else {
       handleOpenSandboxWithForge(blueprint);
     }
   };
 
-  const timelineBeats = useMemo(
-    () => getBeatsForTemplate(sceneState.storyTemplate, sceneState.duration),
-    [sceneState.storyTemplate, sceneState.duration]
-  );
-  const activeBeat = getBeatAtTime(currentTime, sceneState.storyTemplate, sceneState.duration);
+  const timelineBeats = useMemo(() => {
+    const shots = Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots : [];
+    if (shots.length >= 2) {
+      return shots.map((s) => ({
+        id: `shot-${s.scene}`,
+        label: s.action || `Scene ${s.scene}`,
+        time: Number(s.start || 0),
+        endTime: Number(s.end || sceneState.duration),
+        scene: s.scene,
+      }));
+    }
+    return getBeatsForTemplate(sceneState.storyTemplate, sceneState.duration).map((b) => ({
+      ...b,
+      endTime: sceneState.duration,
+    }));
+  }, [sceneState.sceneShots, sceneState.storyTemplate, sceneState.duration]);
+
+  const activeBeat = useMemo(() => {
+    if (Array.isArray(sceneState.sceneShots) && sceneState.sceneShots.length >= 2) {
+      let current = timelineBeats[0];
+      for (const b of timelineBeats) {
+        if (currentTime >= b.time - 0.001) current = b;
+      }
+      return current || getBeatAtTime(currentTime, sceneState.storyTemplate, sceneState.duration);
+    }
+    return getBeatAtTime(currentTime, sceneState.storyTemplate, sceneState.duration);
+  }, [sceneState.sceneShots, timelineBeats, currentTime, sceneState.storyTemplate, sceneState.duration]);
   const currentFrame = Math.min(
     sceneState.duration * sceneState.fps - 1,
     Math.floor(currentTime * sceneState.fps)
@@ -1037,16 +2441,37 @@ export function ProceduralStage({
         messages={messages}
         busy={directorBusy}
         storyGenerating={storyGenerating}
+        isExporting={isExporting}
+        exportProgress={exportProgress}
         canUndo={canUndo}
         selectedModel={selectedModel}
-        availableModels={settings.providers.ollama.discovered_models || []}
+        availableModels={[
+          ...(cloudChoiceValue ? [cloudChoiceValue] : []),
+          ...(settings.providers.ollama.discovered_models || []),
+        ]}
         probingOllama={probingOllama}
         settings={settings}
         ttsInfo={ttsInfo}
-        onSelectModel={setSelectedModel}
+        sfxEngine={sfxRef.current}
+        onSelectModel={handleSelectModelPersist}
         onProbeOllama={handleProbeOllama}
         onSendPrompt={handleSendPrompt}
         onApproveStoryProposal={handleApproveStoryProposal}
+        onRewriteScriptDuration={(script, nextDur) =>
+          handleApproveStoryProposal({
+            title: script.title,
+            synopsis: script.narrationScript || script.title,
+            template: script.template,
+            mood: script.mood,
+            sceneTheme: script.sceneTheme,
+            fps: script.fps,
+            orientation: script.orientation,
+            duration: nextDur,
+            suggestedAssetIds: script.assetIds,
+            reply: '',
+            source: script.source,
+          })
+        }
         onGenerateCompleteVideo={handleGenerateCompleteVideo}
         onOpenSandboxWithForge={handleOpenSandboxWithForge}
         onSaveAndEquipForge={handleSaveAndEquipForge}
@@ -1061,26 +2486,38 @@ export function ProceduralStage({
             // ignore
           }
         }}
-        onLoadSceneState={(loaded) => {
+        onLoadSceneState={(loaded, autoExport = false) => {
           onPatchScene(loaded, true);
+          seekTo(0, false);
           setMessages((prev) => [
             ...prev,
             {
               id: `a-${Date.now()}`,
               role: 'assistant',
               mode: aiMode,
-              text: 'Loaded sceneState JSON.',
+              text: autoExport
+                ? `Loaded "${loaded.storyTitle || 'Showcase'}" and started .MP4 export to Gallery.`
+                : 'Loaded sceneState JSON.',
               source: 'system',
             },
           ]);
+          if (autoExport) {
+            void handleExportMp4(loaded.orientation, false, loaded);
+          }
         }}
       />
 
       {/* CENTER STAGE: Top Orientation Bar + Edge-to-Edge Previewer + Bottom Mood & Timeline */}
-      <div className="flex flex-col rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl overflow-hidden shadow-sm min-h-0">
+      <div
+        className={`flex flex-col rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl overflow-hidden shadow-sm min-h-0 ${
+          sceneState.orientation === '16:9' && stageSizeMode === 'm'
+            ? 'self-center w-full max-h-full'
+            : ''
+        }`}
+      >
         <div
-          className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-zinc-200/70 dark:border-white/10 px-3 bg-white/70 dark:bg-black/20 shrink-0 ${
-            compactChrome ? 'py-1.5' : 'py-2'
+          className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-zinc-200/70 dark:border-white/10 px-4 bg-white/70 dark:bg-black/20 shrink-0 min-h-[48px] ${
+            compactChrome ? 'py-2.5' : 'py-3'
           }`}
         >
           <div className="flex items-center gap-2 text-xs font-bold text-zinc-900 dark:text-zinc-100 min-w-0 justify-self-start">
@@ -1091,7 +2528,7 @@ export function ProceduralStage({
               </span>
             )}
             <span className="hidden xl:inline rounded-full bg-zinc-200/70 dark:bg-white/10 px-2 py-0.5 text-[9.5px] font-semibold text-zinc-600 dark:text-zinc-300">
-              {editingVideoTitle ? `Editing Gallery` : 'Live Template'}
+              {aiMode === 'forge' ? 'Forge Studio' : editingVideoTitle ? 'Editing Gallery' : 'AI Director'}
             </span>
           </div>
 
@@ -1145,18 +2582,6 @@ export function ProceduralStage({
               ))}
             </div>
 
-            <WarmTooltip content={`Current story beat (${activeBeat.time.toFixed(1)}s)`} side="bottom">
-              <span
-                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold border ${
-                  activeBeat.scene === 2
-                    ? 'border-emerald-300 dark:border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'border-amber-300 dark:border-[#F5CE4E]/35 bg-amber-50 dark:bg-[#F5CE4E]/15 text-amber-800 dark:text-[#F5CE4E]'
-                }`}
-              >
-                S{activeBeat.scene}: {activeBeat.label}
-              </span>
-            </WarmTooltip>
-
             <WarmTooltip content="Open Fullscreen Lightbox Viewer (or double-click canvas)" side="bottom">
               <button
                 type="button"
@@ -1170,14 +2595,71 @@ export function ProceduralStage({
           </div>
         </div>
 
+        {/* Outside Top Bar for Forge Sandbox (never overlaps previewer) */}
+        {showForgeSandbox && forgedPreviewAsset && (
+          <ForgeTopBar
+            asset={forgedPreviewAsset}
+            isLayer={forgeMeta.isLayer}
+            showDummy={forgeShowDummy}
+            onToggleDummy={() => setForgeShowDummy((v) => !v)}
+            onSaveToLibrary={
+              onSaveCustomAsset
+                ? (a) => {
+                    const dynamicActions =
+                      a.supportedActions && a.supportedActions.length > 0
+                        ? a.supportedActions
+                        : extractActionsFromDrawCode(a.drawCode || '');
+                    const saved = onSaveCustomAsset({
+                      ...a,
+                      supportedActions: dynamicActions,
+                      drawCode: a.drawCode || '',
+                    });
+                    onPatchScene(
+                      { enabledAssetIds: Array.from(new Set([...sceneState.enabledAssetIds, saved.id])) },
+                      true
+                    );
+                    sfxRef.current?.playSaveChime();
+                    if (saved.drawCode?.trim()) {
+                      void appendDatasetRecord({
+                        kind: 'forge_asset',
+                        prompt: saved.description || saved.name,
+                        blueprint: {
+                          name: saved.name,
+                          assetRole: saved.assetRole,
+                          category: saved.category,
+                          tailoredActions: saved.supportedActions,
+                        },
+                        output: {
+                          name: saved.name,
+                          assetRole: saved.assetRole,
+                          category: saved.category,
+                          anchor: saved.anchor,
+                          gripType: saved.gripType,
+                          supportedActions: saved.supportedActions,
+                          drawCode: saved.drawCode,
+                        },
+                      });
+                    }
+                  }
+                : undefined
+            }
+            onOpenFullSandbox={(a) => onOpenSandbox(a)}
+            onClose={() => setForgedPreviewAsset(null)}
+          />
+        )}
+
         {/* Full-Bleed Uncropped Canvas Viewport (no outer dark letterbox gaps on M/L) */}
         <div
           ref={viewportRef}
-          className="flex-1 min-h-0 overflow-hidden p-0 flex items-center justify-center bg-transparent"
+          className={`min-h-0 overflow-hidden p-0 flex items-center justify-center bg-transparent ${
+            !showForgeSandbox && sceneState.orientation === '16:9' && stageSizeMode === 'm'
+              ? 'w-full aspect-video shrink'
+              : 'flex-1'
+          }`}
         >
           <div
             style={{ width: `${displaySize.w}px`, height: `${displaySize.h}px` }}
-            className="group relative overflow-hidden bg-black shadow-2xl shrink-0 transition-[width,height] duration-200 ease-out"
+            className="group relative overflow-hidden rounded-2xl bg-black shadow-2xl shrink-0 transition-[width,height] duration-200 ease-out"
           >
             <canvas
               ref={canvasRef}
@@ -1187,13 +2669,44 @@ export function ProceduralStage({
               className="block h-full w-full cursor-pointer"
             />
 
-            <div className="absolute right-2.5 top-2.5 opacity-0 group-hover:opacity-100 transition-opacity">
+            <RefineFramePreview
+              width={displaySize.w}
+              height={displaySize.h}
+              orientation={sceneState.orientation}
+              isBlankStage={isBlankStage}
+              realtime={effectiveRefineRealtime}
+              backdropImageUrl={sceneState.backdropImageUrl}
+              referenceImageUrl={referenceImageUrl}
+              hasOpenAiKey={Boolean(settings.providers.openai?.api_key?.trim())}
+              openAiModel={settings.providers.openai?.image_model || 'gpt-image-1'}
+              generatingImage={generatingImage}
+              onStopRealtime={handleStopRealtime}
+              onReplayStages={() => void handleReplayRefineStages()}
+              onAttachReference={(url) => void handleAttachReference(url)}
+              onGenerateImage={(p) => void handleGenerateRefineImage(p)}
+              onApplyBackdrop={(url) => onPatchScene({ backdropImageUrl: url }, true)}
+              overlayMode={refineOverlayOpen}
+              onCloseOverlay={() => setRefineOverlayOpen(false)}
+            />
+
+            {showForgeSandbox && forgedPreviewAsset && (
+              <ForgeCenterCanvas
+                asset={forgedPreviewAsset}
+                width={displaySize.w}
+                height={displaySize.h}
+                action={forgeAction}
+                showDummy={forgeShowDummy}
+                recoilTick={forgeRecoilTick}
+              />
+            )}
+
+            <div className="pointer-events-none absolute right-2.5 top-2.5 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
               <WarmTooltip content="Expand in Lightbox" side="left">
                 <button
                   type="button"
                   onClick={() => setCinemaModal(true)}
                   aria-label="Open Lightbox Preview"
-                  className="flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white hover:bg-black/90"
+                  className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-black/65 text-white hover:bg-black/90"
                 >
                   <Maximize2 className="h-3.5 w-3.5" />
                 </button>
@@ -1202,7 +2715,78 @@ export function ProceduralStage({
           </div>
         </div>
 
-        {/* Timeline & Transport Controls */}
+        {/* Outside Bottom Action Bar for Forge Mode (always shown in Forge mode so card matches Story/Edit height, Forge-only controls) */}
+        {(aiMode === 'forge' || showForgeSandbox) && (
+          <ForgeBottomBar
+            action={forgeAction}
+            onSelectAction={(next) => {
+              sfxRef.current?.playActionTick();
+              setForgeAction(next);
+            }}
+            actionButtons={forgeMeta.actionButtons}
+            isFirearm={forgeMeta.isFirearm}
+            onFire={() => {
+              setForgeAction('fire');
+              setForgeRecoilTick((n) => n + 1);
+            }}
+            hasAsset={Boolean(showForgeSandbox && forgedPreviewAsset)}
+            assetName={forgedPreviewAsset?.name || ''}
+            assetRole={forgedPreviewAsset?.assetRole || ''}
+            assetAnchor={forgedPreviewAsset?.anchor || ''}
+            showDummy={forgeShowDummy}
+            onToggleDummy={() => setForgeShowDummy((v) => !v)}
+            onOpenLab={
+              forgedPreviewAsset
+                ? () => onOpenSandbox(forgedPreviewAsset)
+                : undefined
+            }
+            onSaveAsset={
+              forgedPreviewAsset && onSaveCustomAsset
+                ? () => {
+                    const dynamicActions =
+                      forgedPreviewAsset.supportedActions && forgedPreviewAsset.supportedActions.length > 0
+                        ? forgedPreviewAsset.supportedActions
+                        : extractActionsFromDrawCode(forgedPreviewAsset.drawCode || '');
+                    const saved = onSaveCustomAsset({
+                      ...forgedPreviewAsset,
+                      supportedActions: dynamicActions,
+                      drawCode: forgedPreviewAsset.drawCode || '',
+                    });
+                    onPatchScene(
+                      { enabledAssetIds: Array.from(new Set([...sceneState.enabledAssetIds, saved.id])) },
+                      true
+                    );
+                    sfxRef.current?.playSaveChime();
+                    if (saved.drawCode?.trim()) {
+                      void appendDatasetRecord({
+                        kind: 'forge_asset',
+                        prompt: saved.description || saved.name,
+                        blueprint: {
+                          name: saved.name,
+                          assetRole: saved.assetRole,
+                          category: saved.category,
+                          tailoredActions: saved.supportedActions,
+                        },
+                        output: {
+                          name: saved.name,
+                          assetRole: saved.assetRole,
+                          category: saved.category,
+                          anchor: saved.anchor,
+                          gripType: saved.gripType,
+                          supportedActions: saved.supportedActions,
+                          drawCode: saved.drawCode,
+                        },
+                      });
+                    }
+                  }
+                : undefined
+            }
+            compactChrome={compactChrome}
+          />
+        )}
+
+        {/* Timeline & Transport Controls (hidden in Forge mode so video UI doesn't clutter Asset Forge) */}
+        {aiMode !== 'forge' && (
         <div
           className={`border-t border-zinc-200/80 dark:border-white/10 px-4 bg-white dark:bg-[#181B24] shrink-0 ${
             compactChrome ? 'py-1.5 space-y-1.5' : 'py-2.5 space-y-2'
@@ -1270,9 +2854,9 @@ export function ProceduralStage({
 
             {/* Story Mood Pills Centered at Bottom of Video Previewer */}
             <div className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5">
-              {(Object.keys(MOOD_PRESETS) as MoodId[]).map((mId) => {
+              {(['forest_calm', 'horror', 'fantasy'] as const).map((mId) => {
                 const active = sceneState.mood === mId;
-                const moodTip: Record<MoodId, string> = {
+                const moodTip: Record<'forest_calm' | 'horror' | 'fantasy', string> = {
                   forest_calm: 'Warm twilight forest ambiance & golden fireflies',
                   horror: 'Cold mist, crimson danger tone & tense chimes',
                   fantasy: 'Violet aurora palette & arcane shimmer accents',
@@ -1315,9 +2899,9 @@ export function ProceduralStage({
               aria-label="Timeline scrubber"
               className="w-full h-1.5 accent-[#F5CE4E] cursor-pointer"
             />
-            <div className="flex items-center justify-between gap-1 overflow-x-auto pb-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-1 pb-0.5">
               {timelineBeats.map((beat) => {
-                const isAct = activeBeat.id === beat.id;
+                const isAct = activeBeat.id === beat.id && currentTime < sceneState.duration - 0.05;
                 return (
                   <WarmTooltip key={beat.id} content={`Jump to Scene ${beat.scene} — ${beat.label} (${beat.time.toFixed(1)}s)`} side="top">
                     <button
@@ -1330,14 +2914,29 @@ export function ProceduralStage({
                           : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
                       }`}
                     >
-                      {beat.time.toFixed(1)}s {beat.label}
+                      {beat.time.toFixed(1)}s S{beat.scene} {beat.label}
                     </button>
                   </WarmTooltip>
                 );
               })}
+              <WarmTooltip content={`Video End (${sceneState.duration.toFixed(1)}s)`} side="top">
+                <button
+                  type="button"
+                  disabled={isExporting}
+                  onClick={() => seekTo(sceneState.duration, false)}
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold transition-colors whitespace-nowrap ${
+                    currentTime >= sceneState.duration - 0.05
+                      ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
+                  }`}
+                >
+                  {sceneState.duration.toFixed(1)}s End
+                </button>
+              </WarmTooltip>
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* RIGHT PANEL: Collapsible Scene Inspector (Collapsed 52px Rail vs Full Inspector) */}
@@ -1455,6 +3054,173 @@ export function ProceduralStage({
               />
             </div>
 
+            {(() => {
+              const activeStatefulAssets = sceneState.enabledAssetIds
+                .map((id) => assetCatalog.find((a) => a.id === id))
+                .filter((a): a is StudioAsset => Boolean(a && (a.supportedActions?.length || (a.drawCode && extractActionsFromDrawCode(a.drawCode).length))));
+              if (activeStatefulAssets.length === 0) return null;
+              return (
+                <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-2.5 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    Active Asset Actions / States
+                  </div>
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-zinc-200/70 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.03] px-2 py-1 text-[10.5px]">
+                    <span className="font-semibold text-zinc-700 dark:text-zinc-200">Hero & Talk</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => onPatchScene({ heroVisible: sceneState.heroVisible === false })}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                          sceneState.heroVisible !== false
+                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-rose-500/20 text-rose-600 dark:text-rose-300'
+                        }`}
+                      >
+                        {sceneState.heroVisible !== false ? 'Hero: Shown' : 'Hero: Hidden'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => onPatchScene({ speechBubblesEnabled: sceneState.speechBubblesEnabled === false })}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                          sceneState.speechBubblesEnabled !== false
+                            ? 'bg-amber-500/20 text-amber-700 dark:text-[#F5CE4E]'
+                            : 'bg-zinc-200/60 dark:bg-white/10 text-zinc-500'
+                        }`}
+                      >
+                        {sceneState.speechBubblesEnabled !== false ? 'Talk: On' : 'Talk: Off'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeStatefulAssets.map((a) => {
+                      const opts =
+                        a.supportedActions && a.supportedActions.length > 0
+                          ? a.supportedActions
+                          : extractActionsFromDrawCode(a.drawCode || '');
+                      const currentVal = sceneState.customAssetActions?.[a.id] || '';
+                      return (
+                        <div key={a.id} className="flex items-center justify-between gap-2 text-[10.5px]">
+                          <span className="truncate font-semibold text-zinc-700 dark:text-zinc-200">
+                            {a.name}
+                          </span>
+                          <select
+                            disabled={isExporting}
+                            value={currentVal}
+                            onChange={(e) => {
+                              sfxRef.current?.playActionTick();
+                              onPatchScene(
+                                {
+                                  customAssetActions: {
+                                    ...(sceneState.customAssetActions || {}),
+                                    [a.id]: e.target.value,
+                                  },
+                                },
+                                false
+                              );
+                            }}
+                            className="max-w-[120px] rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-0.5 text-[10px] font-mono text-zinc-800 dark:text-zinc-100"
+                          >
+                            <option value="">Auto (Scene)</option>
+                            {opts.map((act) => (
+                              <option key={act} value={act.toLowerCase()}>
+                                {act}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Chiaroscuro Metaphor Layout + Animation-Matched CC0 Music */}
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-2.5 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <span>Chiaroscuro Layout &amp; Music</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextCh = !sceneState.chiaroscuroMode;
+                    sfxRef.current?.playWheelToggle(nextCh);
+                    onPatchScene({
+                      chiaroscuroMode: nextCh,
+                      skinId: nextCh ? 'luminescent_minimal' : 'default',
+                    });
+                  }}
+                  className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold border transition-colors ${
+                    sceneState.chiaroscuroMode
+                      ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-600 dark:text-[#F5CE4E]'
+                      : 'border-zinc-200 dark:border-white/15 text-zinc-500'
+                  }`}
+                >
+                  {sceneState.chiaroscuroMode ? 'Minimal Glow ✓' : 'Minimal Glow'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <select
+                  aria-label="Story Spatial Layout"
+                  disabled={isExporting}
+                  value={sceneState.storyLayout || 'standard'}
+                  onChange={(e) => {
+                    const val = e.target.value as StoryLayoutId;
+                    sfxRef.current?.playActionTick();
+                    onPatchScene({
+                      storyLayout: val,
+                      chiaroscuroMode: val !== 'standard' ? true : sceneState.chiaroscuroMode,
+                      skinId: val !== 'standard' ? 'luminescent_minimal' : sceneState.skinId,
+                    });
+                  }}
+                  className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                >
+                  <option value="standard">Standard Stage</option>
+                  <option value="split_lr">Split Left / Right</option>
+                  <option value="split_tb">Split Top / Bottom (VS)</option>
+                  <option value="incline_climb">Incline Climb (Boulder / FAIL)</option>
+                  <option value="cutaway_roots">Cutaway Roots</option>
+                  <option value="interior_comic">Interior Comic / Court</option>
+                </select>
+                <select
+                  aria-label="Copyright-Free Music Profile"
+                  disabled={isExporting}
+                  value={sceneState.musicStyle || 'auto'}
+                  onChange={(e) => {
+                    sfxRef.current?.playActionTick();
+                    onPatchScene({ musicStyle: e.target.value as MusicStyleId }, false);
+                  }}
+                  className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                >
+                  <option value="auto">Music: Auto (Animation)</option>
+                  {Object.values(OPEN_CC0_AUDIO_PROFILES).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label.replace(' (CC0)', '')}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {sceneState.storyLayout && sceneState.storyLayout !== 'standard' && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Left / Top Label"
+                    value={sceneState.leftLabel || ''}
+                    onChange={(e) => onPatchScene({ leftLabel: e.target.value }, false)}
+                    className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-mono text-zinc-800 dark:text-zinc-100"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Right / Bottom Label"
+                    value={sceneState.rightLabel || ''}
+                    onChange={(e) => onPatchScene({ rightLabel: e.target.value }, false)}
+                    className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-mono text-zinc-800 dark:text-zinc-100"
+                  />
+                </div>
+              )}
+            </div>
+
             {/* Camera Zoom + Speed Multiplier */}
             <div className="grid grid-cols-2 gap-2">
               <WarmTooltip content="Camera focal zoom (0.85x wide to 1.35x close-up)" side="top" className="block w-full">
@@ -1500,7 +3266,12 @@ export function ProceduralStage({
           </div>
 
           {/* Slide Commit MP4 Export Footer */}
-          <div className="border-t border-zinc-200/80 dark:border-white/10 p-3 bg-white dark:bg-[#181B24] shrink-0">
+          <div className="border-t border-zinc-200/80 dark:border-white/10 p-3 bg-white dark:bg-[#181B24] shrink-0 space-y-2">
+            {Boolean(sceneState.ttsText.trim()) && !ttsInfo && !isExporting && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
+                Edge-TTS offline — .MP4 export will include music &amp; SFX only (no voiceover).
+              </div>
+            )}
             <SlideCommitExport
               isExporting={isExporting}
               progress={exportProgress}

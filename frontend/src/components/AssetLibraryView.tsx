@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Check,
   Filter,
@@ -6,15 +6,21 @@ import {
   FolderPlus,
   Plus,
   Search,
+  Star,
   Wrench,
 } from 'lucide-react';
 import {
   ASSET_CATEGORIES,
+  MAX_ASSETS_PER_FOLDER,
   createCustomFolder,
   deleteCustomFolder,
   getFolderStructure,
+  getRagReferenceAssetIds,
+  partitionCategoryIntoSets,
+  toggleRagReferenceAsset,
   type StudioAsset,
 } from '../procedural/assets/assetRegistry.js';
+import { AssetHoverPreview } from './AssetHoverPreview';
 import { CurvedPocketCard, type PocketTone } from './CurvedPocketCard';
 import { HoldButton } from './HoldButton';
 import { WarmTooltip } from './WarmTooltip';
@@ -29,14 +35,22 @@ interface Props {
 }
 
 const CATEGORY_TONE: Record<string, PocketTone> = {
-  'Companions & Mounts': 'amber',
-  'Weapons & Tools': 'pink',
-  'Lighting & Props': 'sky',
-  'Packs & Gear': 'emerald',
+  Characters: 'sky',
+  NPCs: 'pink',
+  Animals: 'amber',
+  Companions: 'emerald',
+  Mounts: 'amber',
+  Vehicles: 'sky',
+  Weapons: 'pink',
+  Tools: 'slate',
   Costumes: 'slate',
-  'Characters & NPCs': 'sky',
-  'Backgrounds & Worlds': 'emerald',
-  'Effects & Overlays': 'amber',
+  'Packs & Gear': 'emerald',
+  Lighting: 'amber',
+  Props: 'sky',
+  Backgrounds: 'emerald',
+  Worlds: 'sky',
+  Effects: 'amber',
+  Overlays: 'pink',
 };
 
 const EXTRA_TONES: PocketTone[] = ['sky', 'amber', 'emerald', 'pink', 'slate'];
@@ -53,13 +67,21 @@ export function AssetLibraryView({
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>('All');
   const [selectedTag, setSelectedTag] = useState<string>('All');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'active' | 'custom'>('all');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'custom_first' | 'name_asc'>('newest');
   const [query, setQuery] = useState('');
 
   const [folderTick, setFolderTick] = useState(0);
   const [showFolderForm, setShowFolderForm] = useState(false);
+  const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set(getRagReferenceAssetIds()));
+  const [starredOnly, setStarredOnly] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newSubCategoryName, setNewSubCategoryName] = useState('');
   const [folderErr, setFolderErr] = useState('');
+
+  // Hover preview state
+  const [hoveredAsset, setHoveredAsset] = useState<StudioAsset | null>(null);
+  const [hoverRect, setHoverRect] = useState<DOMRect | null>(null);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const enabledSet = useMemo(() => new Set(enabledAssetIds), [enabledAssetIds]);
   const folderStruct = useMemo(
@@ -70,8 +92,17 @@ export function AssetLibraryView({
 
   const activeSubCategories = useMemo(() => {
     if (selectedCategory === 'All') return [];
-    return folderStruct.subCategoriesByCategory[selectedCategory] || [];
-  }, [folderStruct, selectedCategory]);
+    const presentSubs = new Set(
+      catalog.filter((a) => a.category === selectedCategory).map((a) => a.subCategory).filter(Boolean)
+    );
+    const structSubs = folderStruct.subCategoriesByCategory[selectedCategory] || [];
+    return structSubs.filter((s) => presentSubs.has(s) || !ASSET_CATEGORIES.includes(selectedCategory));
+  }, [catalog, folderStruct, selectedCategory]);
+
+  const visibleCategories = useMemo(() => {
+    const populated = new Set(catalog.map((a) => a.category));
+    return folderStruct.categories.filter((cat) => populated.has(cat) || !ASSET_CATEGORIES.includes(cat));
+  }, [catalog, folderStruct.categories]);
 
   const allTags = useMemo(() => {
     const counts = new Map<string, number>();
@@ -95,6 +126,7 @@ export function AssetLibraryView({
       if (selectedTag !== 'All' && !(a.tags || []).includes(selectedTag)) return false;
       if (scopeFilter === 'active' && !enabledSet.has(a.id)) return false;
       if (scopeFilter === 'custom' && !a.isCustom) return false;
+      if (starredOnly && !starredIds.has(a.id)) return false;
       if (!q) return true;
       return (
         a.name.toLowerCase().includes(q) ||
@@ -103,7 +135,7 @@ export function AssetLibraryView({
         (a.tags || []).some((t) => t.includes(q))
       );
     });
-  }, [catalog, selectedCategory, selectedSubCategory, selectedTag, scopeFilter, enabledSet, query]);
+  }, [catalog, selectedCategory, selectedSubCategory, selectedTag, scopeFilter, enabledSet, query, starredOnly, starredIds]);
 
   const groupedFolders = useMemo(() => {
     const cats =
@@ -118,14 +150,35 @@ export function AssetLibraryView({
     );
 
     return cats
-      .map((cat) => {
-        const items = filteredAssets.filter((a) => a.category === cat);
-        const structSubs = folderStruct.subCategoriesByCategory[cat] || [];
-        const subCats = Array.from(new Set([...structSubs, ...items.map((a) => a.subCategory)]));
-        const isEmptyCustom = items.length === 0 && !ASSET_CATEGORIES.includes(cat);
-        return { category: cat, items, subCats, isEmptyCustom };
+      .flatMap((cat) => {
+        const items = filteredAssets
+          .filter((a) => a.category === cat)
+          .slice()
+          .sort((a, b) => {
+            const ta = a.createdAt ?? 0;
+            const tb = b.createdAt ?? 0;
+            if (sortOrder === 'newest') return tb - ta || a.name.localeCompare(b.name);
+            if (sortOrder === 'oldest') return ta - tb || a.name.localeCompare(b.name);
+            if (sortOrder === 'custom_first') {
+              if (a.isCustom !== b.isCustom) return a.isCustom ? -1 : 1;
+              return tb - ta || a.name.localeCompare(b.name);
+            }
+            return a.name.localeCompare(b.name);
+          });
+        if (items.length === 0) {
+          const isEmptyCustom = !ASSET_CATEGORIES.includes(cat);
+          const structSubs = folderStruct.subCategoriesByCategory[cat] || [];
+          return [{ category: cat, baseCategory: cat, items: [], subCats: structSubs, isEmptyCustom }];
+        }
+        return partitionCategoryIntoSets(cat, items, MAX_ASSETS_PER_FOLDER).map((set) => ({
+          category: set.folderName,
+          baseCategory: set.baseCategory,
+          items: set.items,
+          subCats: Array.from(new Set(set.items.map((a) => a.subCategory).filter(Boolean))),
+          isEmptyCustom: false,
+        }));
       })
-      .filter((f) => f.items.length > 0 || (!hasNarrowFilter && !ASSET_CATEGORIES.includes(f.category)));
+      .filter((f) => f.items.length > 0 || (!hasNarrowFilter && !ASSET_CATEGORIES.includes(f.baseCategory)));
   }, [
     folderStruct,
     filteredAssets,
@@ -133,6 +186,7 @@ export function AssetLibraryView({
     selectedSubCategory,
     selectedTag,
     scopeFilter,
+    sortOrder,
     query,
   ]);
 
@@ -153,6 +207,21 @@ export function AssetLibraryView({
     setNewSubCategoryName('');
     setShowFolderForm(false);
     onFoldersChanged?.();
+  };
+
+  const handleAssetHoverEnter = (item: StudioAsset, e: React.MouseEvent<HTMLElement>) => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    hoverTimerRef.current = setTimeout(() => {
+      setHoveredAsset(item);
+      setHoverRect(rect);
+    }, 180);
+  };
+
+  const handleAssetHoverLeave = () => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    setHoveredAsset(null);
+    setHoverRect(null);
   };
 
   return (
@@ -210,6 +279,32 @@ export function AssetLibraryView({
               <option value="custom">Custom Saved Only</option>
             </select>
 
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as 'newest' | 'oldest' | 'custom_first' | 'name_asc')}
+              aria-label="Sort assets"
+              className="rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0D0F17] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none"
+            >
+              <option value="newest">Sort: Newest First</option>
+              <option value="oldest">Sort: Oldest First</option>
+              <option value="custom_first">Sort: Custom First</option>
+              <option value="name_asc">Sort: Name A–Z</option>
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setStarredOnly((v) => !v)}
+              title="Show only Starred RAG Reference assets used to guide new AI asset generation"
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                starredOnly
+                  ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
+                  : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0D0F17] text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]'
+              }`}
+            >
+              <Star className={`h-3.5 w-3.5 ${starredOnly || starredIds.size > 0 ? 'fill-[#F5CE4E] text-[#F5CE4E]' : ''}`} />
+              Refs ({starredIds.size})
+            </button>
+
             <WarmTooltip content="Create a new Category Folder or Sub-Category" side="bottom">
               <button
                 type="button"
@@ -233,12 +328,12 @@ export function AssetLibraryView({
                   onOpenSandboxForAsset({
                     id: '',
                     name: '',
-                    category: selectedCategory === 'All' ? 'Weapons & Tools' : selectedCategory,
-                    subCategory: selectedSubCategory === 'All' ? 'Custom' : selectedSubCategory,
-                    tags: ['custom'],
+                    category: selectedCategory === 'All' ? 'Weapons' : selectedCategory,
+                    subCategory: selectedSubCategory === 'All' ? 'General' : selectedSubCategory,
+                    tags: [],
                     gripType: 'single_hand',
                     anchor: 'primaryGrip',
-                    supportedActions: ['Idle', 'Walk', 'Aim', 'Stand'],
+                    supportedActions: [],
                     moods: ['forest_calm', 'horror', 'fantasy'],
                     description: '',
                     transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
@@ -295,7 +390,7 @@ export function AssetLibraryView({
         {/* Category Pills + Optional Sub-Category Strip */}
         <div className="space-y-1.5 pt-2 border-t border-zinc-200/70 dark:border-white/10">
           <div className="flex flex-wrap items-center gap-1.5">
-            {['All', ...folderStruct.categories].map((cat) => {
+            {['All', ...visibleCategories].map((cat) => {
               const active = selectedCategory === cat;
               return (
                 <button
@@ -350,10 +445,11 @@ export function AssetLibraryView({
             {groupedFolders.map((folder, idx) => (
               <CurvedPocketCard
                 key={folder.category}
-                tone={CATEGORY_TONE[folder.category] || EXTRA_TONES[idx % EXTRA_TONES.length]}
+                tone={CATEGORY_TONE[folder.baseCategory] || EXTRA_TONES[idx % EXTRA_TONES.length]}
                 delay={idx * 0.04}
                 title={folder.category}
                 subtitle={`Sub-categories: ${folder.subCats.join(' · ') || 'Custom'}`}
+
                 slices={folder.items.map((item) => {
                   const isEnabled = enabledSet.has(item.id);
                   return {
@@ -363,8 +459,34 @@ export function AssetLibraryView({
                     label: item.name,
                     meta: `${item.subCategory} · ${item.anchor}`,
                     onClick: () => onToggleAsset(item.id),
+                    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => handleAssetHoverEnter(item, e),
+                    onMouseLeave: handleAssetHoverLeave,
                     action: (
                       <div className="flex items-center gap-1">
+                        <WarmTooltip
+                          content={
+                            starredIds.has(item.id)
+                              ? 'Unstar RAG reference'
+                              : `Star ${item.name} as RAG reference for new AI asset generation`
+                          }
+                          side="top"
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setStarredIds(new Set(toggleRagReferenceAsset(item.id)));
+                            }}
+                            aria-label="Toggle RAG Reference Star"
+                            className={`flex h-6 w-6 items-center justify-center rounded-full border transition-colors ${
+                              starredIds.has(item.id)
+                                ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-[#F5CE4E]'
+                                : 'border-zinc-200 dark:border-white/15 bg-zinc-100 dark:bg-[#11131A] text-zinc-500 dark:text-zinc-400 hover:border-[#F5CE4E]'
+                            }`}
+                          >
+                            <Star className={`h-3 w-3 ${starredIds.has(item.id) ? 'fill-[#F5CE4E]' : ''}`} />
+                          </button>
+                        </WarmTooltip>
                         <WarmTooltip content={`Inspect & tune ${item.name} in Asset Lab`} side="top">
                           <button
                             type="button"
@@ -378,14 +500,12 @@ export function AssetLibraryView({
                             <Wrench className="h-3 w-3" />
                           </button>
                         </WarmTooltip>
-                        {item.isCustom && (
-                          <HoldButton
-                            compact
-                            holdMs={750}
-                            label={`Hold to delete ${item.name}`}
-                            onConfirm={() => onDeleteCustomAsset(item.id)}
-                          />
-                        )}
+                        <HoldButton
+                          compact
+                          holdMs={750}
+                          label={`Hold to delete ${item.name}`}
+                          onConfirm={() => onDeleteCustomAsset(item.id)}
+                        />
                         <WarmTooltip content={isEnabled ? `Remove ${item.name}` : `Add ${item.name} to scene`} side="top">
                           <button
                             type="button"
@@ -417,12 +537,12 @@ export function AssetLibraryView({
                         onOpenSandboxForAsset({
                           id: '',
                           name: '',
-                          category: folder.category,
-                          subCategory: folder.subCats[0] || 'Custom',
+                          category: folder.baseCategory,
+                          subCategory: folder.subCats[0] || 'General',
                           tags: [],
                           gripType: 'single_hand',
                           anchor: 'primaryGrip',
-                          supportedActions: ['Idle', 'Walk', 'Aim', 'Stand'],
+                          supportedActions: [],
                           moods: ['forest_calm', 'horror', 'fantasy'],
                           description: '',
                           transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
@@ -433,7 +553,7 @@ export function AssetLibraryView({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#1A1D27] px-3 py-1.5 text-[11px] font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[#F5CE4E]"
                     >
                       <Plus className="h-3.5 w-3.5 text-[#F5CE4E]" />
-                      New Asset in {folder.category}
+                      New Asset in {folder.baseCategory}
                     </button>
                     {folder.isEmptyCustom && (
                       <HoldButton
@@ -455,6 +575,13 @@ export function AssetLibraryView({
           </div>
         )}
       </div>
+
+      {/* Floating Hover Preview — fixed overlay, portal-free */}
+      <AssetHoverPreview
+        asset={hoveredAsset}
+        anchorRect={hoverRect}
+        catalogForRender={catalog}
+      />
     </div>
   );
 }

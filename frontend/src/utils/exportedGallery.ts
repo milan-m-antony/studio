@@ -5,11 +5,13 @@ export interface ExportedVideoRecord {
   title: string;
   filename: string;
   orientation: '9:16' | '16:9';
+  fps?: 24 | 30 | 60;
   mood: string;
   duration: number;
   sizeBytes: number;
   createdAt: number;
   blob: Blob;
+  bytes?: ArrayBuffer;
   sceneState?: ProceduralSceneState;
 }
 
@@ -37,8 +39,10 @@ function openGalleryDb(): Promise<IDBDatabase> {
 export async function saveExportedVideo(
   input: Omit<ExportedVideoRecord, 'id' | 'createdAt'>
 ): Promise<ExportedVideoRecord> {
+  const bytes = await input.blob.arrayBuffer();
   const record: ExportedVideoRecord = {
     ...input,
+    bytes,
     id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     createdAt: Date.now(),
   };

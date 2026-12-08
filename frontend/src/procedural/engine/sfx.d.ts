@@ -11,5 +11,12 @@ export class ProceduralSfxEngine {
   playToolShot(mood: string): void;
   playWheelTick(): void;
   playWheelToggle(enabled: boolean): void;
+  playAiComplete(isError?: boolean): void;
+  playPassDetect(): void;
+  playSaveChime(): void;
+  playActionTick(): void;
+  playUploadSnap(): void;
+  playBubblePop(): void;
+  playTimelapseTick(): void;
   syncPlayback(seconds: number, state: ProceduralSceneState, allowAudio: boolean): void;
 }
