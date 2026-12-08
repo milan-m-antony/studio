@@ -1,78 +1,100 @@
-# Studio
+<div align="center">
 
-A procedural 2.5D HTML5 Canvas animation studio with a 3-mode **Hybrid AI Director** (**Story Studio**, **Edit**, and **Forge** powered by Gemini + local Ollama with automatic cross-engine failover), interactive **Action & 2.5D/3D Sandbox**, **16-Category Folder Asset Library** (auto-split into `10`-asset sets with **Starred RAG** reference pinning), **CC0 Music & Foley Auto-Mixer**, browser **WebCodecs `.MP4`** export, and **Edge-TTS / Web Speech** narration.
+# 🎬 Studio
 
----
+**Procedural 2.5D HTML5 Canvas Animation Studio · Hybrid Gemini + Ollama AI Director · Client-Side WebCodecs `.MP4` Export**
 
-## Features
+![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Edge--TTS-009688?style=for-the-badge&logo=fastapi&logoColor=white)
+![WebCodecs](https://img.shields.io/badge/Export-H.264%20.MP4-F5CE4E?style=for-the-badge)
 
-- **Procedural 2.5D Canvas Engine (`frontend/src/procedural/engine/`)**
-  - Layered parallax environments (`forest_calm`, `horror`, `fantasy`, `workshop`, `market`, `arena`, `cyber`, `cosmic`, `mountain`) with volumetric moonbeams, central VFX (`fx.js`), and radial-halo particles.
-  - Multi-template choreography (`rescue`, `chase`, `standoff`, `discovery`) + custom character spotlighting across `12s`–`300s` timelines (with automatic short-script expansion for `30s+` videos).
-  - Automated CC0 music & acoustic foley mixer (`audioMixer.js`, `sfx.js`) with optional custom `.mp3`/`.wav` CC0 track auto-matching in **Settings → Engine**.
-
-- **3-Mode Hybrid AI Studio (`frontend/src/components/AiSceneDirectorSidebar.tsx`)**
-  - **Hybrid Routing & Live Telemetry**: Persisted `Auto Hybrid` / `Gemini Priority` / `Ollama Priority` modes with automatic failover, a live header status pill (`Gemini` / `Ollama` with hover breakdown), and an **Engine Monitor & Run History** panel in Settings.
-  - **Story Studio**: Pitch a story concept (`12s`–`300s`), auto-expand short scripts to match target duration, toggle voiceover/music/captions/title/bubbles, and generate & render the full scene.
-  - **Edit**: Modify mood, orientation (`9:16` / `16:9`), duration/story length, regenerate 2.5D backgrounds, camera zoom/speed, and assets with immediate live Stage re-rendering.
-  - **Forge**: Generate and iteratively refine custom `<canvas>` assets across **Equipment**, **Character**, **Background**, and **Overlay / FX** guided by **Starred Library RAG** references.
-
-- **16-Category Asset Library & Action Sandbox (`AssetLibraryView.tsx`, `AssetSandboxView.tsx`)**
-  - `16` separated categories (`Characters`, `NPCs`, `Animals`, `Companions`, `Mounts`, `Vehicles`, `Weapons`, `Tools`, `Costumes`, `Packs & Gear`, `Lighting`, `Props`, `Backgrounds`, `Worlds`, `Effects`, `Overlays`) auto-partitioned into `10`-asset sets (`#1`, `#2`, ...), with Starred RAG reference pinning.
-  - Sandbox **Detect from Code** (AI + heuristic metadata extraction), **Copy AI Format** templates, **Approve & Save / Discard** draft workflow, and in-place editing of both custom and built-in assets.
-
-- **Client-Side `.MP4` Export & Voice Narration**
-  - Slide-to-commit **WebCodecs** H.264 `.MP4` export (`mp4Exporter.js`, `SlideCommitExport.tsx`) with burned-in captions, title overlay, and mixed audio track.
-  - Optional FastAPI **Edge-TTS** backend (`backend/main.py`) with automatic browser **Web Speech API** cue-synced fallback when offline.
+</div>
 
 ---
 
-## Project Structure
+## ✨ Overview
 
-```text
-Studio/
-├── backend/
-│   ├── main.py              # FastAPI server for settings & Edge-TTS synthesis
-│   └── requirements.txt     # Python dependencies (fastapi, uvicorn, edge-tts)
-├── frontend/
-│   ├── src/
-│   │   ├── components/      # Stage, AI Studio, Sandbox, Library, Settings UI
-│   │   ├── procedural/
-│   │   │   ├── assets/      # Built-in & custom localStorage asset registry
-│   │   │   ├── director/    # Ollama AI & deterministic local parsers
-│   │   │   ├── engine/      # Canvas timeline, characters, environment, SFX, audio mixer
-│   │   │   ├── export/      # WebCodecs MP4 encoder
-│   │   │   └── state/       # Scene state, action beats, mood presets
-│   │   ├── App.tsx
-│   │   ├── api.ts
-│   │   └── types.ts
-│   └── package.json
-└── start_studio.bat         # Windows launcher for backend + frontend
+**Studio** is a browser-first procedural 2.5D animation and short-film creation suite. Write or pitch a story idea, forge custom articulated Canvas 2.5D characters, props, worlds, and weather FX with AI or code, mix CC0 music and Edge-TTS narration automatically, and export crisp **24 / 30 / 60 FPS `.MP4`** videos directly in the browser via **WebCodecs**.
+
+---
+
+## 🚀 Core Capabilities
+
+| Area | Highlights |
+| :--- | :--- |
+| **🧠 3-Mode Hybrid AI Director** | **Story Studio**, **Edit**, and **Forge** powered by **Gemini (Cloud)** + **Ollama (Local)** with persisted routing (`Auto Hybrid`, `Gemini Priority`, `Ollama Priority`), automatic cross-engine failover, and live header + Settings runtime telemetry. |
+| **🎨 Procedural 2.5D & 3D Engine** | Layered parallax worlds (`forest_calm`, `horror`, `fantasy`, `workshop`, `market`, `arena`, `cyber`, `cosmic`, `mountain`), central VFX (`fx.js`), custom character spotlighting, and `12s`–`300s` timelines with automatic short-script expansion. |
+| **🗂️ 16-Category Asset Library** | Cleanly separated categories (`Characters`, `NPCs`, `Animals`, `Companions`, `Mounts`, `Vehicles`, `Weapons`, `Tools`, `Costumes`, `Packs & Gear`, `Lighting`, `Props`, `Backgrounds`, `Worlds`, `Effects`, `Overlays`) auto-partitioned into `10`-asset folder sets with **Starred RAG** reference pinning. |
+| **🛠️ Asset Lab & Action Sandbox** | Live action tester (`2D` & `3D Three.js`), **Copy AI Format** 2.5D templates, **Detect from Code** (AI + heuristic metadata extraction), **Approve & Save / Discard** draft workflow, and in-place editing of both custom and built-in assets. |
+| **🔊 CC0 Auto-Mixer & `.MP4` Export** | Automatic scene-matched CC0 music profiles (`audioMixer.js`) + acoustic foley (`sfx.js`), optional custom `.mp3`/`.wav` CC0 track auto-matching in Settings, **Edge-TTS** scene-synced voiceover (`backend/main.py`) with Web Speech fallback, and WebCodecs H.264/AAC export (`mp4Exporter.js`). |
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+  User["Creator Prompt / Code / Image"] --> Director["Hybrid AI Director (Gemini + Ollama)"]
+  Director -->|"Starred RAG + Sandbox Validation"| Registry["16-Category Asset Registry (10-Asset Sets)"]
+  Director -->|"Shots, Actions & Captions"| Engine["Procedural 2.5D Canvas Engine (renderAt)"]
+  Registry --> Engine
+  Engine --> Audio["CC0 Audio Mixer + Foley + Edge-TTS"]
+  Engine --> Export["WebCodecs H.264/AAC .MP4 Exporter"]
+  Audio --> Export
 ```
 
 ---
 
-## Getting Started
+## 📁 Project Structure
+
+```text
+Studio/
+├── .agents/                    # Workspace coding standards & verification skills
+├── AGENTS.md                   # Mandatory agent workspace contract
+├── README.md
+├── start_studio.bat            # Windows launcher for backend + frontend
+├── backend/
+│   ├── main.py                 # FastAPI Edge-TTS & health check server (port 8000)
+│   └── requirements.txt        # Python dependencies (fastapi, uvicorn, edge-tts)
+├── dataset/
+│   └── studio_finetune.jsonl   # Verified asset & story training pairs
+└── frontend/
+    ├── src/
+    │   ├── components/         # Stage, AI Studio, Library, Sandbox, Gallery, Settings
+    │   ├── procedural/
+    │   │   ├── assets/         # 16-category catalog, 10-asset sets, Starred RAG, compiler
+    │   │   ├── director/       # Hybrid Gemini/Ollama director, Vision Pass 1/2, telemetry
+    │   │   ├── engine/         # Timeline, characters, environment, fx, audioMixer, sfx, 3D
+    │   │   ├── export/         # WebCodecs H.264/AAC .MP4 exporter
+    │   │   └── state/          # Scene state, shot pacing, mood presets
+    │   ├── App.tsx
+    │   ├── api.ts
+    │   └── types.ts
+    ├── tests/
+    │   └── engine.test.mjs     # Deterministic Node engine test suite
+    └── package.json
+```
+
+---
+
+## ⚡ Getting Started
 
 ### Prerequisites
-- **Node.js** (v18+) & **npm**
-- **Python** (3.10+) *(optional, for Edge-TTS voice synthesis)*
-- **Ollama** *(optional, for local LLM direction/forging at `http://localhost:11434`)*
+- **Node.js** `v18+` & **npm**
+- **Python** `3.10+` *(optional — for Edge-TTS neural voiceovers)*
+- **Ollama** *(optional — for local LLM directing at `http://localhost:11434`)*
+- **Gemini / OpenAI / Groq / OpenRouter API Key** *(optional — configurable in **Settings → Engine**)*
 
-### 1. Frontend
+### 1. Run the Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Build for production:
-```bash
-cd frontend
-npm run build
-```
-
-### 2. Backend (Optional Edge-TTS Server)
+### 2. Run the Edge-TTS Backend *(Optional)*
 ```bash
 cd backend
 python -m venv .venv
@@ -81,4 +103,16 @@ pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-Or run `start_studio.bat` on Windows to launch the studio stack.
+> **Windows Quick Launch:** Run `start_studio.bat` from the repository root to start the Studio stack.
+
+---
+
+## 🧪 Verification & Production Build
+
+On Windows PowerShell, use `npm.cmd` inside `frontend/`:
+
+```bash
+cd frontend
+npm.cmd test
+npm.cmd run build
+```
