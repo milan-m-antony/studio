@@ -39,6 +39,11 @@ import {
   type UploadedImageDetection,
   type UploadedImageInfo,
 } from '../procedural/director/ollamaDirector.js';
+import {
+  applyIncrementalManifestEdit,
+  planProductionFromScript,
+  type ProductionManifest,
+} from '../procedural/director/productionPlanner.js';
 import { generateRefinedBackdrop } from '../procedural/director/imageSynth';
 import { OPEN_CC0_AUDIO_PROFILES, renderMixedSceneAudio } from '../procedural/engine/audioMixer.js';
 import { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
@@ -289,6 +294,7 @@ export function ProceduralStage({
   const ttsSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const lastSpokenCueRef = useRef<number>(-1);
   const exportAbortRef = useRef<AbortController | null>(null);
+  const latestManifestRef = useRef<ProductionManifest | null>(null);
 
   // Refine Frame realtime progression + ChatGPT / reference backdrop state
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
@@ -1441,6 +1447,32 @@ export function ProceduralStage({
         }
       }
 
+      if (
+        latestManifestRef.current &&
+        /\bscene\s*#?\d+\b/i.test(promptText) &&
+        /\b(rain|snow|dark|eclipse|sun|bright|night|clear|fly|punch|kick|heat\s+vision|laser|city|metropolis|cosmic|space|forest|workshop|cyber|arena|ocean|market)\b/i.test(promptText)
+      ) {
+        const inc = applyIncrementalManifestEdit(latestManifestRef.current, promptText);
+        if (inc.modifiedSceneNumbers.length > 0) {
+          latestManifestRef.current = inc.manifest;
+          onPatchScene(inc.patch, true);
+          const firstTarget = inc.manifest.sceneShots.find((s) => s.scene === inc.modifiedSceneNumbers[0]);
+          if (firstTarget) seekTo(firstTarget.start + 0.1, true);
+          sfxRef.current?.playAiComplete(false);
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: 'assistant',
+              mode: 'edit',
+              text: `Incrementally updated Scene ${inc.modifiedSceneNumbers.join(', ')} (preserved unaffected scenes and assets).`,
+              source: 'system',
+            },
+          ]);
+          return;
+        }
+      }
+
       const res = await directSceneWithAI(promptText, sceneState, {
         baseUrl: ollamaBaseUrl,
         model: activeModelName,
@@ -1862,6 +1894,7 @@ export function ProceduralStage({
       const generatedStoryAssets: EquipmentBlueprint[] = synth.generatedBlueprints;
       const combinedAssetIds = new Set<string>(synth.matchedAssetIds);
       const savedGeneratedMeta: Array<{ id: string; assetRole: string }> = [];
+      const newlySavedStudioAssets: StudioAsset[] = [];
       if (onSaveCustomAsset) {
         // Apply scene-adaptive action upgrades (e.g. Walk/Run/Fly/Roar/Celebrate) to matched Library assets
         if (Array.isArray(synth.adaptedAssets) && synth.adaptedAssets.length > 0) {
@@ -1905,8 +1938,46 @@ export function ProceduralStage({
           existingNames.add(saved.name.toLowerCase());
           combinedAssetIds.add(saved.id);
           savedGeneratedMeta.push({ id: saved.id, assetRole: saved.assetRole || 'equipment' });
+          newlySavedStudioAssets.push(saved);
         }
       }
+
+      // Run Production Planner to organize per-scene BGs, multi-actor choreography, interactions, FX/SFX, environment state & licence checks
+      const expandedCatalog = [...assetCatalog, ...newlySavedStudioAssets];
+      const productionManifest = await planProductionFromScript(
+        {
+          title: scriptPlan.title,
+          narrationScript: spokenNarration,
+          duration: scriptPlan.duration,
+          fps: resolvedFps,
+          orientation: scriptPlan.orientation,
+          mood: scriptPlan.mood,
+          sceneTheme: scriptPlan.sceneTheme,
+          template: scriptPlan.template,
+          musicStyle: scriptPlan.musicStyle,
+          scenes: scaledShotsBase || scriptPlan.scenes || [],
+        },
+        {
+          duration: scriptPlan.duration,
+          assetCatalog: expandedCatalog,
+          executeGeneration: true,
+          allowAiSynthesis: false,
+          onSaveCustomAsset: onSaveCustomAsset
+            ? (assetInput) => {
+                const created = onSaveCustomAsset(assetInput);
+                combinedAssetIds.add(created.id);
+                return created;
+              }
+            : undefined,
+        }
+      );
+      latestManifestRef.current = productionManifest;
+      for (const id of productionManifest.enabledAssetIds || []) {
+        combinedAssetIds.add(id);
+      }
+      const manifestShotMap = new Map(
+        (productionManifest.sceneShots || []).map((s) => [s.scene, s])
+      );
 
       const bindingMap = new Map(
         (synth.sceneAssetBindings || []).map((b) => [b.scene, b])
@@ -1914,7 +1985,7 @@ export function ProceduralStage({
       const scaledShots = scaledShotsBase
         ? scaledShotsBase.map((s) => {
             const b = bindingMap.get(s.scene);
-            if (!b) return s;
+            const mShot = manifestShotMap.get(s.scene);
             const roleMatchedGenerated = savedGeneratedMeta
               .filter(
                 (item) =>
@@ -1924,14 +1995,35 @@ export function ProceduralStage({
                   s.camera === 'impact_closeup'
               )
               .map((item) => item.id);
-            const mergedIds = Array.from(new Set([...(b.activeAssetIds || []), ...roleMatchedGenerated]));
+            const mergedIds = Array.from(
+              new Set([
+                ...(b?.activeAssetIds || []),
+                ...(mShot?.activeAssetIds || []),
+                ...roleMatchedGenerated,
+              ])
+            );
             return {
               ...s,
+              ...(mShot
+                ? {
+                    bgTheme: mShot.bgTheme || s.bgTheme,
+                    bgAssetId: mShot.bgAssetId,
+                    speaker: mShot.speaker || s.speaker,
+                    voice: mShot.voice || s.voice,
+                    actors: mShot.actors,
+                    interactions: mShot.interactions,
+                    fxEvents: mShot.fxEvents,
+                    sfxEvents: mShot.sfxEvents,
+                    environmentState: mShot.environmentState,
+                    cameraPath: mShot.cameraPath,
+                    transitionIn: mShot.transitionIn,
+                  }
+                : {}),
               activeAssetIds: mergedIds,
-              focalEntity: b.focalEntity || 'auto',
+              focalEntity: mShot?.focalEntity || b?.focalEntity || 'auto',
             };
           })
-        : undefined;
+        : productionManifest.sceneShots;
 
       if (ac.signal.aborted) return;
 

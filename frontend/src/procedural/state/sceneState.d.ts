@@ -111,6 +111,88 @@ export interface HybridFxState {
   rainStreaks: boolean;
 }
 
+export type TransitionType = 'cut' | 'fade' | 'crossfade' | 'wipe' | 'impact' | 'whip';
+
+export interface SceneTransitionConfig {
+  type: TransitionType;
+  durationSec?: number;
+}
+
+export interface SceneEnvironmentState {
+  sunVisible?: boolean;
+  skyTint?: string;
+  ambientBrightness?: number;
+  weatherMode?: 'none' | 'rain' | 'snow' | 'dust' | 'embers' | 'storm';
+  weatherIntensity?: number;
+}
+
+export interface ActorActionStep {
+  action: string;
+  startPct: number;
+  endPct: number;
+}
+
+export interface ActorPathWaypoint {
+  tPct: number;
+  xPct: number;
+  yPct: number;
+}
+
+export interface SceneActorInstance {
+  instanceId: string;
+  assetId: string;
+  role: 'hero' | 'opponent' | 'companion' | 'crowd' | 'prop' | 'machine';
+  xPct?: number;
+  yPct?: number;
+  scale?: number;
+  facing?: 'left' | 'right';
+  path?: ActorPathWaypoint[];
+  actionSequence?: ActorActionStep[];
+}
+
+export interface SceneInteractionEvent {
+  type: 'strike' | 'beam' | 'pickup' | 'collide' | 'drain' | 'rescue';
+  sourceId: string;
+  targetId: string;
+  startPct: number;
+  endPct: number;
+  color?: string;
+  intensity?: number;
+}
+
+export interface SceneFxEvent {
+  fxType: 'impact_sparks' | 'explosion_flash' | 'energy_charge' | 'heat_vision' | 'dust_burst' | 'shockwave' | 'sun_return';
+  targetId?: string;
+  xPct?: number;
+  yPct?: number;
+  startPct: number;
+  endPct: number;
+  color?: string;
+  intensity?: number;
+}
+
+export interface SceneSfxEvent {
+  type: string;
+  assetId?: string;
+  tPct?: number;
+  startPct?: number;
+  endPct?: number;
+  intensity?: number;
+  volume?: number;
+  variation?: string;
+  actorId?: string;
+  targetId?: string;
+  triggerEvent?: string;
+}
+
+export interface SceneCameraPath {
+  startXPct?: number;
+  startYPct?: number;
+  endXPct?: number;
+  endYPct?: number;
+  shake?: number;
+}
+
 export interface SceneShot {
   scene: number;
   start: number;
@@ -118,6 +200,7 @@ export interface SceneShot {
   camera: ShotCameraAngle;
   action: string;
   bgTheme?: 'forest' | 'market' | 'workshop' | 'arena' | 'cyber' | 'cosmic' | 'mountain';
+  bgAssetId?: string;
   visualCue: string;
   captionText: string;
   activeAssetIds?: string[];
@@ -127,6 +210,13 @@ export interface SceneShot {
   panTarget?: ShotPanTarget;
   panX?: number;
   panY?: number;
+  cameraPath?: SceneCameraPath;
+  transitionIn?: SceneTransitionConfig;
+  environmentState?: SceneEnvironmentState;
+  actors?: SceneActorInstance[];
+  interactions?: SceneInteractionEvent[];
+  fxEvents?: SceneFxEvent[];
+  sfxEvents?: SceneSfxEvent[];
   emotion?: Partial<CharacterEmotionState>;
   lightSource?: Partial<SceneLightSource>;
   ambientParticleMode?: AmbientParticleMode;

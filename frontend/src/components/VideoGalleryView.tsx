@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Download, Film, FolderX, Loader2, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Film,
+  FolderX,
+  Loader2,
+  SlidersHorizontal,
+  Trash2,
+  Youtube,
+} from 'lucide-react';
 import { type ExportedVideoRecord } from '../utils/exportedGallery';
 import { HoldButton } from './HoldButton';
 import { WarmTooltip } from './WarmTooltip';
@@ -22,6 +35,103 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function fmtYtTimestamp(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+function buildYouTubeMetadata(v: ExportedVideoRecord): {
+  title: string;
+  description: string;
+  hashtags: string;
+} {
+  const baseTitle = (
+    v.sceneState?.storyTitle ||
+    v.title ||
+    v.filename.replace(/\.mp4$/i, '')
+  )
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const isShort = v.orientation === '9:16' && v.duration <= 61;
+
+  const ytTitle = isShort
+    ? `${baseTitle}${baseTitle.toLowerCase().includes('#shorts') ? '' : ' #Shorts'}`.slice(0, 100)
+    : `${baseTitle} — 2.5D Animated Story`.slice(0, 100);
+
+  const captions = Array.isArray(v.sceneState?.captions)
+    ? v.sceneState!.captions.map((c) => String(c?.text || '').trim()).filter(Boolean)
+    : [];
+  const shots = Array.isArray(v.sceneState?.sceneShots) ? v.sceneState!.sceneShots : [];
+  const storySummary =
+    captions.length > 0
+      ? captions.slice(0, 3).join(' ')
+      : shots
+          .slice(0, 3)
+          .map((s) => String(s?.captionText || s?.visualCue || '').trim())
+          .filter(Boolean)
+          .join(' ');
+
+  const moodTagMap: Record<string, string[]> = {
+    forest_calm: ['#Forest', '#Atmospheric', '#CalmVibes'],
+    horror: ['#Horror', '#DarkStory', '#Suspense'],
+    fantasy: ['#Fantasy', '#Lore', '#Magic'],
+    candlelit_room: ['#Cozy', '#Storytime', '#Cinematic'],
+    rainy_streetlamp: ['#Noir', '#RainyNight', '#Moody'],
+    sunset_isolation: ['#Emotional', '#Motivation', '#LifeLessons'],
+  };
+  const themeTagMap: Record<string, string[]> = {
+    forest: ['#Nature', '#Adventure'],
+    arena: ['#Action', '#Battle'],
+    cyber: ['#Cyberpunk', '#SciFi'],
+    cosmic: ['#Space', '#SciFi'],
+    workshop: ['#Craft', '#HardWork'],
+    market: ['#Worldbuilding'],
+    mountain: ['#Journey', '#Mindset'],
+  };
+
+  const titleWords = baseTitle
+    .split(/[^a-zA-Z0-9]+/)
+    .filter((w) => w.length >= 4)
+    .slice(0, 3)
+    .map((w) => `#${w.charAt(0).toUpperCase() + w.slice(1)}`);
+
+  const tagSet = new Set<string>([
+    ...(isShort ? ['#Shorts'] : []),
+    '#Animation',
+    '#2DAnimation',
+    '#AnimatedShort',
+    '#Storytelling',
+    ...(moodTagMap[v.mood] || []),
+    ...(themeTagMap[v.sceneState?.sceneTheme || ''] || []),
+    ...titleWords,
+  ]);
+  const hashtags = Array.from(tagSet).slice(0, 10).join(' ');
+
+  const chapters =
+    shots.length >= 2
+      ? shots
+          .slice(0, 6)
+          .map((s) => `${fmtYtTimestamp(s.start)} ${String(s.action || `Scene ${s.scene}`).replace(/_/g, ' ')}`)
+          .join('\n')
+      : '';
+
+  const descParts = [
+    storySummary || `Watch "${baseTitle}" — a ${Math.round(v.duration)}s procedural 2.5D animated story.`,
+    chapters ? `Chapters:\n${chapters}` : '',
+    'Like & subscribe for more procedural 2.5D animated stories!',
+    hashtags,
+  ].filter(Boolean);
+
+  return {
+    title: ytTitle,
+    description: descParts.join('\n\n'),
+    hashtags,
+  };
+}
+
 export function VideoGalleryView({
   videos,
   onEditVideo,
@@ -33,7 +143,19 @@ export function VideoGalleryView({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [renderingId, setRenderingId] = useState<string | null>(null);
   const [downloadOri, setDownloadOri] = useState<Record<string, '9:16' | '16:9'>>({});
+  const [ytOpenMap, setYtOpenMap] = useState<Record<string, boolean>>({});
+  const [copiedKey, setCopiedKey] = useState<string>('');
   const [videoUrls, setVideoUrls] = useState<Map<string, string>>(() => new Map());
+
+  const handleCopyText = (key: string, text: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(text);
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((prev) => (prev === key ? '' : prev));
+    }, 1800);
+  };
 
   useEffect(() => {
     const nextMap = new Map<string, string>();
@@ -192,6 +314,102 @@ export function VideoGalleryView({
                       })}
                     </div>
                   </div>
+
+                  {/* YouTube Title, Description & Hashtags (Gallery-only) */}
+                  {(() => {
+                    const yt = buildYouTubeMetadata(v);
+                    const isOpen = Boolean(ytOpenMap[v.id]);
+                    return (
+                      <div className="rounded-2xl border border-zinc-200/70 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#0D0F16] overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setYtOpenMap((prev) => ({ ...prev, [v.id]: !prev[v.id] }))
+                          }
+                          className="w-full flex items-center justify-between gap-2 px-3 py-1.5 text-[10.5px] font-bold text-zinc-700 dark:text-zinc-200 hover:text-red-500 dark:hover:text-[#F5CE4E]"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Youtube className="h-3.5 w-3.5 text-red-500" />
+                            <span>YouTube Title, Description &amp; Hashtags</span>
+                          </span>
+                          {isOpen ? (
+                            <ChevronUp className="h-3.5 w-3.5 opacity-70" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                          )}
+                        </button>
+
+                        {isOpen && (
+                          <div className="border-t border-zinc-200/70 dark:border-white/10 p-2.5 space-y-2 text-[10.5px]">
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold uppercase tracking-wider text-[9.5px] text-zinc-500">Title</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(`${v.id}:title`, yt.title)}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-[#F5CE4E]"
+                                >
+                                  {copiedKey === `${v.id}:title` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                                  <span>{copiedKey === `${v.id}:title` ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </div>
+                              <div className="rounded-lg bg-white dark:bg-[#161923] border border-zinc-200/70 dark:border-white/10 px-2 py-1 font-semibold text-zinc-900 dark:text-zinc-100 select-all">
+                                {yt.title}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold uppercase tracking-wider text-[9.5px] text-zinc-500">Description</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(`${v.id}:desc`, yt.description)}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-[#F5CE4E]"
+                                >
+                                  {copiedKey === `${v.id}:desc` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                                  <span>{copiedKey === `${v.id}:desc` ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </div>
+                              <pre className="whitespace-pre-wrap font-sans rounded-lg bg-white dark:bg-[#161923] border border-zinc-200/70 dark:border-white/10 px-2 py-1.5 text-[10px] text-zinc-700 dark:text-zinc-300 max-h-28 overflow-y-auto select-all">
+                                {yt.description}
+                              </pre>
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="font-bold uppercase tracking-wider text-[9.5px] text-zinc-500">Hashtags</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyText(`${v.id}:tags`, yt.hashtags)}
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-[#F5CE4E]"
+                                >
+                                  {copiedKey === `${v.id}:tags` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                                  <span>{copiedKey === `${v.id}:tags` ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </div>
+                              <div className="rounded-lg bg-white dark:bg-[#161923] border border-zinc-200/70 dark:border-white/10 px-2 py-1 font-mono text-[10px] text-emerald-700 dark:text-emerald-300 select-all">
+                                {yt.hashtags}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCopyText(
+                                  `${v.id}:all`,
+                                  `TITLE:\n${yt.title}\n\nDESCRIPTION:\n${yt.description}\n\nHASHTAGS:\n${yt.hashtags}`
+                                )
+                              }
+                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0A0B0E] dark:bg-[#F5CE4E] px-3 py-1.5 text-[10.5px] font-bold text-white dark:text-[#0A0B0E]"
+                            >
+                              {copiedKey === `${v.id}:all` ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              <span>{copiedKey === `${v.id}:all` ? 'Copied All YT Fields!' : 'Copy All for YouTube'}</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex items-center gap-1.5 pt-1">
                     <WarmTooltip content="Load this video's exact assets, timeline, and settings onto Stage" side="top">

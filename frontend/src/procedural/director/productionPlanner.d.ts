@@ -1,0 +1,118 @@
+import type { StudioAsset } from '../assets/assetRegistry.js';
+import type { ProceduralSceneState, SceneShot } from '../state/sceneState.js';
+import type { StoryScriptPlan, EquipmentBlueprint } from './ollamaDirector.js';
+
+export interface ProductionManifest {
+  version: number;
+  title: string;
+  narrationScript: string;
+  duration: number;
+  fps: number;
+  orientation: '9:16' | '16:9';
+  mood: ProceduralSceneState['mood'];
+  sceneTheme: ProceduralSceneState['sceneTheme'];
+  template: string;
+  analysis: Record<string, any>;
+  resourcePlan: {
+    visualItems: Array<Record<string, any>>;
+    audioItems: Array<Record<string, any>>;
+    stats: {
+      reused: number;
+      builtin: number;
+      toGenerate: number;
+      blockedAudio: number;
+    };
+  };
+  generatedBlueprints: EquipmentBlueprint[];
+  resolvedByKey: Record<string, any>;
+  enabledAssetIds: string[];
+  sceneShots: SceneShot[];
+  audioTimeline: {
+    musicAssetId: string | null;
+    musicStyle: string;
+    voiceAssignments: Array<{ scene: number; speaker: string; edgeVoice: string }>;
+    sfxCount: number;
+  };
+  validationReport: {
+    passed: boolean;
+    checks: Array<{ name: string; passed: boolean }>;
+    warnings: string[];
+    repairs: string[];
+    licenceManifest: {
+      verifiedAllApproved: boolean;
+      attributions: string[];
+      records: Array<Record<string, any>>;
+    };
+  };
+  licenceManifest: {
+    verifiedAllApproved: boolean;
+    attributions: string[];
+    records: Array<Record<string, any>>;
+  };
+}
+
+export function analyzeScript(
+  scriptPlan: Partial<StoryScriptPlan> | string,
+  options?: { duration?: number }
+): Record<string, any>;
+
+export function inspectAvailableResources(
+  analysis: Record<string, any>,
+  options?: {
+    assetCatalog?: StudioAsset[];
+    starredIds?: string[];
+    audioLibrary?: Array<Record<string, any>>;
+  }
+): Record<string, any>;
+
+export function createResourcePlan(
+  analysis: Record<string, any>,
+  inspection: Record<string, any>,
+  options?: Record<string, any>
+): ProductionManifest['resourcePlan'];
+
+export function executeResourcePlan(
+  resourcePlan: ProductionManifest['resourcePlan'],
+  analysis: Record<string, any>,
+  inspection: Record<string, any>,
+  options?: Record<string, any>
+): Promise<{ resolvedByKey: Record<string, any>; generatedBlueprints: EquipmentBlueprint[] }>;
+
+export function buildSceneBindings(
+  analysis: Record<string, any>,
+  execution: { resolvedByKey: Record<string, any>; generatedBlueprints: EquipmentBlueprint[] }
+): { sceneShots: SceneShot[]; enabledAssetIds: string[] };
+
+export function validateProductionManifest(
+  manifest: Partial<ProductionManifest>
+): ProductionManifest['validationReport'];
+
+export function planProductionFromScript(
+  scriptPlan: Partial<StoryScriptPlan> | string,
+  options?: {
+    duration?: number;
+    assetCatalog?: StudioAsset[];
+    starredIds?: string[];
+    executeGeneration?: boolean;
+    allowAiSynthesis?: boolean;
+    baseUrl?: string;
+    model?: string;
+    cloudAi?: Record<string, any>;
+    onSaveCustomAsset?: (asset: Partial<StudioAsset> & { name: string; drawCode: string }) => StudioAsset;
+    timeoutMs?: number;
+  }
+): Promise<ProductionManifest>;
+
+export function manifestToScenePatch(
+  manifest: ProductionManifest
+): Partial<ProceduralSceneState>;
+
+export function applyIncrementalManifestEdit(
+  currentManifest: ProductionManifest,
+  editPrompt: string,
+  options?: Record<string, any>
+): {
+  manifest: ProductionManifest;
+  modifiedSceneNumbers: number[];
+  patch: Partial<ProceduralSceneState>;
+};

@@ -5,6 +5,8 @@
  * speech bubbles, and mood, then renders deterministically via OfflineAudioContext for Stage & .MP4 export.
  */
 
+import { validateAudioLicence } from './audioLibrary.js';
+
 const CUSTOM_AUDIO_BANK_KEY = 'studio_cc0_audio_bank_v1';
 
 export function getCustomAudioBank() {
@@ -59,7 +61,16 @@ export function deleteCustomAudioTrack(trackId) {
 }
 
 export function selectBestCustomAudioTrack(kind, contextText = '') {
-  const bank = getCustomAudioBank().filter((t) => t.kind === kind && t.dataUrl);
+  const bank = getCustomAudioBank().filter((t) => {
+    if (!t || t.kind !== kind || !t.dataUrl) return false;
+    // Strict licence policy: reject BLOCKED or REVIEW_REQUIRED unless explicitly verified CC0 / ORIGINAL_PROCEDURAL
+    if (t.license) {
+      const check = validateAudioLicence(t);
+      return check.allowedAutoUse;
+    }
+    // Uploaded via the CC0 Audio Library slot
+    return true;
+  });
   if (bank.length === 0) return null;
   const ctxLower = String(contextText || '').toLowerCase();
   let best = null;
@@ -362,6 +373,147 @@ function scheduleRainBed(offline, dest, dur) {
   src.stop(dur);
 }
 
+/**
+ * Deterministic configurable procedural Web Audio SFX generator for production events.
+ */
+export function scheduleConfiguredSfx(
+  offline,
+  dest,
+  noiseBuf,
+  { type = 'whoosh', startSec = 0, durationSec = 0.6, intensity = 0.85, variation = 'medium', seed = 1 },
+  totalDur
+) {
+  const t = Math.max(0.01, Number(startSec) || 0);
+  if (t >= totalDur - 0.05) return;
+  const span = Math.max(0.12, Math.min(totalDur - t, Number(durationSec) || 0.6));
+  const amp = Math.max(0.05, Math.min(1.4, Number(intensity) || 0.85));
+  const varPitch =
+    variation === 'heavy' ? 0.82 : variation === 'light' ? 1.24 : 0.94 + ((Number(seed) || 1) % 7) * 0.03;
+  const kind = String(type || 'whoosh').toLowerCase();
+
+  if (kind === 'punch_impact' || kind === 'kick_impact' || kind === 'strike') {
+    const startHz = (kind === 'kick_impact' ? 155 : 195) * varPitch;
+    const osc = offline.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(startHz, t);
+    osc.frequency.exponentialRampToValueAtTime(36, Math.min(totalDur, t + Math.min(0.24, span)));
+    const env = offline.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.3 * amp, t + 0.008);
+    env.gain.exponentialRampToValueAtTime(0.0001, Math.min(totalDur, t + Math.min(0.32, span)));
+    osc.connect(env).connect(dest);
+    osc.start(t);
+    osc.stop(Math.min(totalDur, t + 0.34));
+
+    const nSrc = offline.createBufferSource();
+    nSrc.buffer = noiseBuf;
+    const bp = offline.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = kind === 'kick_impact' ? 680 * varPitch : 1120 * varPitch;
+    const nEnv = offline.createGain();
+    nEnv.gain.setValueAtTime(0.0001, t);
+    nEnv.gain.linearRampToValueAtTime(0.18 * amp, t + 0.005);
+    nEnv.gain.exponentialRampToValueAtTime(0.0001, Math.min(totalDur, t + 0.16));
+    nSrc.connect(bp).connect(nEnv).connect(dest);
+    nSrc.start(t);
+    nSrc.stop(Math.min(totalDur, t + 0.18));
+    return;
+  }
+
+  if (kind === 'heat_vision' || kind === 'laser' || kind === 'laser_beam') {
+    const endT = Math.min(totalDur, t + Math.max(0.45, span));
+    [220 * varPitch, 440 * varPitch, 1320 * varPitch].forEach((freq, i) => {
+      const osc = offline.createOscillator();
+      osc.type = i === 1 ? 'sawtooth' : 'sine';
+      osc.frequency.setValueAtTime(freq * 1.15, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.92, endT);
+      const lp = offline.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2600;
+      const env = offline.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime((0.09 * amp) / (i + 1), t + 0.06);
+      env.gain.setValueAtTime((0.08 * amp) / (i + 1), Math.max(t + 0.06, endT - 0.08));
+      env.gain.exponentialRampToValueAtTime(0.0001, endT);
+      osc.connect(lp).connect(env).connect(dest);
+      osc.start(t);
+      osc.stop(endT + 0.02);
+    });
+    return;
+  }
+
+  if (kind === 'machine_hum' || kind === 'drain') {
+    const endT = Math.min(totalDur, t + Math.max(0.8, span));
+    [58 * varPitch, 87 * varPitch].forEach((freq, idx) => {
+      const osc = offline.createOscillator();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      const lp = offline.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 210;
+      const env = offline.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(0.1 * amp, Math.min(endT, t + 0.25));
+      env.gain.setValueAtTime(0.09 * amp, Math.max(t + 0.25, endT - 0.25));
+      env.gain.exponentialRampToValueAtTime(0.0001, endT);
+      osc.connect(lp).connect(env).connect(dest);
+      osc.start(t);
+      osc.stop(endT + 0.02);
+    });
+    return;
+  }
+
+  if (kind === 'energy_charge' || kind === 'charge') {
+    const endT = Math.min(totalDur, t + Math.max(0.6, span));
+    const osc = offline.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(160 * varPitch, t);
+    osc.frequency.exponentialRampToValueAtTime(980 * varPitch, endT);
+    const env = offline.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.16 * amp, Math.max(t + 0.1, endT - 0.05));
+    env.gain.exponentialRampToValueAtTime(0.0001, endT + 0.04);
+    osc.connect(env).connect(dest);
+    osc.start(t);
+    osc.stop(Math.min(totalDur, endT + 0.06));
+    return;
+  }
+
+  if (kind === 'explosion' || kind === 'energy_blast' || kind === 'opening_impact') {
+    scheduleImpactBoom(offline, dest, noiseBuf, t, totalDur);
+    if (kind === 'explosion' || kind === 'energy_blast') {
+      const endT = Math.min(totalDur, t + Math.max(0.7, span));
+      const nSrc = offline.createBufferSource();
+      nSrc.buffer = noiseBuf;
+      const lp = offline.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1800, t);
+      lp.frequency.exponentialRampToValueAtTime(140, endT);
+      const env = offline.createGain();
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(0.28 * amp, t + 0.03);
+      env.gain.exponentialRampToValueAtTime(0.0001, endT);
+      nSrc.connect(lp).connect(env).connect(dest);
+      nSrc.start(t);
+      nSrc.stop(endT + 0.02);
+    }
+    return;
+  }
+
+  if (kind === 'car_crash' || kind === 'electrical_discharge' || kind === 'mechanical_move') {
+    scheduleMetallicClash(offline, dest, noiseBuf, t, totalDur);
+    if (kind === 'car_crash') scheduleImpactBoom(offline, dest, noiseBuf, t + 0.03, totalDur);
+    return;
+  }
+
+  if (kind === 'flight' || kind === 'wind' || kind === 'flight_wind' || kind === 'cinematic_transition' || kind === 'transition_sweep') {
+    scheduleWhoosh(offline, dest, noiseBuf, t, totalDur);
+    return;
+  }
+
+  scheduleWhoosh(offline, dest, noiseBuf, t, totalDur);
+}
+
 export async function renderMixedSceneAudio({
   duration = 12.0,
   mood = 'forest_calm',
@@ -586,6 +738,42 @@ export async function renderMixedSceneAudio({
         const shotText = `${shot.action || ''} ${shot.visualCue || ''} ${shot.camera || ''}`.toLowerCase();
         if (shot.speechBubble) {
           scheduleBubblePop(offline, sfxMaster, st + 0.08, dur);
+        }
+        if (shot.transitionIn?.type && shot.transitionIn.type !== 'cut') {
+          scheduleConfiguredSfx(
+            offline,
+            sfxMaster,
+            noiseBuf,
+            { type: shot.transitionIn.type === 'impact' ? 'explosion' : 'cinematic_transition', startSec: st, durationSec: 0.35, intensity: 0.65 },
+            dur
+          );
+        }
+        // Structured event-triggered SFX synchronized to exact percentages inside this scene
+        if (Array.isArray(shot.sfxEvents) && shot.sfxEvents.length > 0) {
+          shot.sfxEvents.forEach((ev, evIdx) => {
+            const p0 = Number.isFinite(Number(ev.tPct))
+              ? Number(ev.tPct)
+              : Number.isFinite(Number(ev.startPct))
+              ? Number(ev.startPct)
+              : 0.1;
+            const p1 = Number.isFinite(Number(ev.endPct)) ? Number(ev.endPct) : Math.min(1, p0 + 0.25);
+            const evStart = st + Math.max(0, Math.min(1, p0)) * span;
+            const evDur = Math.max(0.25, (p1 - p0) * span);
+            scheduleConfiguredSfx(
+              offline,
+              sfxMaster,
+              noiseBuf,
+              {
+                type: ev.type,
+                startSec: evStart,
+                durationSec: evDur,
+                intensity: ev.intensity ?? 0.85,
+                variation: ev.variation || (evIdx % 2 === 0 ? 'medium' : 'heavy'),
+                seed: Number(shot.scene || 1) * 17 + evIdx,
+              },
+              dur
+            );
+          });
         }
         if (/\b(sword|blade|clash|slash|strike|axe|weapon)\b/.test(shotText)) {
           scheduleMetallicClash(offline, sfxMaster, noiseBuf, st + Math.min(0.28, span * 0.2), dur);

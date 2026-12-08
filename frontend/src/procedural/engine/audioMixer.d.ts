@@ -57,6 +57,21 @@ export function resolveMusicStyleForAnimation(opts?: {
   sceneShots?: SceneShot[];
 }): Exclude<MusicStyleId, 'auto'>;
 
+export function scheduleConfiguredSfx(
+  offline: BaseAudioContext,
+  dest: AudioNode,
+  noiseBuf: AudioBuffer,
+  opts: {
+    type?: string;
+    startSec?: number;
+    durationSec?: number;
+    intensity?: number;
+    variation?: 'light' | 'medium' | 'heavy' | string;
+    seed?: number;
+  },
+  totalDur: number
+): void;
+
 export function renderMixedSceneAudio(opts: {
   duration?: number;
   mood?: MoodId | string;

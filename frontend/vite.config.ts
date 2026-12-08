@@ -7,6 +7,8 @@ import path from 'node:path';
 
 let ollamaStartPromise: Promise<boolean> | null = null;
 let ttsStartPromise: Promise<boolean> | null = null;
+let ollamaLastFailedAt = 0;
+let ttsLastFailedAt = 0;
 
 function pingLocalEndpoint(url: string, timeoutMs = 900): Promise<boolean> {
   return new Promise((resolve) => {
@@ -34,23 +36,34 @@ function findOllamaBinary(): string {
 async function ensureOllamaRunning(): Promise<boolean> {
   if (await pingLocalEndpoint('http://127.0.0.1:11434/api/tags', 800)) return true;
   if (ollamaStartPromise) return ollamaStartPromise;
+  if (Date.now() - ollamaLastFailedAt < 30000) return false;
+
+  const bin = findOllamaBinary();
+  if (process.platform === 'win32' && bin === 'ollama') {
+    // Avoid repeatedly spawning failing console probes when Ollama is not installed at standard path
+    ollamaLastFailedAt = Date.now();
+    return false;
+  }
 
   ollamaStartPromise = (async () => {
     try {
-      const child = spawn(findOllamaBinary(), ['serve'], {
+      const child = spawn(bin, ['serve'], {
         detached: true,
         stdio: 'ignore',
         windowsHide: true,
+        shell: false,
       });
       child.unref();
     } catch {
+      ollamaLastFailedAt = Date.now();
       return false;
     }
 
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 30; i++) {
       await new Promise((r) => setTimeout(r, 600));
       if (await pingLocalEndpoint('http://127.0.0.1:11434/api/tags', 1000)) return true;
     }
+    ollamaLastFailedAt = Date.now();
     return false;
   })().finally(() => {
     ollamaStartPromise = null;
@@ -63,7 +76,9 @@ function findBackendPython(backendDir: string): string {
   const candidates =
     process.platform === 'win32'
       ? [
+          path.join(backendDir, '.venv', 'Scripts', 'pythonw.exe'),
           path.join(backendDir, '.venv', 'Scripts', 'python.exe'),
+          'pythonw',
           'python',
           'python3',
         ]
@@ -75,16 +90,20 @@ function findBackendPython(backendDir: string): string {
   for (const c of candidates) {
     if (!path.isAbsolute(c) || fs.existsSync(c)) return c;
   }
-  return 'python';
+  return process.platform === 'win32' ? 'pythonw' : 'python';
 }
 
 async function ensureTtsBackendRunning(): Promise<boolean> {
   if (await pingLocalEndpoint('http://127.0.0.1:8000/api/health', 700)) return true;
   if (ttsStartPromise) return ttsStartPromise;
+  if (Date.now() - ttsLastFailedAt < 25000) return false;
 
   ttsStartPromise = (async () => {
     const backendDir = path.resolve(__dirname, '..', 'backend');
-    if (!fs.existsSync(path.join(backendDir, 'main.py'))) return false;
+    if (!fs.existsSync(path.join(backendDir, 'main.py'))) {
+      ttsLastFailedAt = Date.now();
+      return false;
+    }
     try {
       const pyBin = findBackendPython(backendDir);
       const child = spawn(
@@ -95,10 +114,12 @@ async function ensureTtsBackendRunning(): Promise<boolean> {
           detached: true,
           stdio: 'ignore',
           windowsHide: true,
+          shell: false,
         }
       );
       child.unref();
     } catch {
+      ttsLastFailedAt = Date.now();
       return false;
     }
 
@@ -106,6 +127,7 @@ async function ensureTtsBackendRunning(): Promise<boolean> {
       await new Promise((r) => setTimeout(r, 400));
       if (await pingLocalEndpoint('http://127.0.0.1:8000/api/health', 900)) return true;
     }
+    ttsLastFailedAt = Date.now();
     return false;
   })().finally(() => {
     ttsStartPromise = null;

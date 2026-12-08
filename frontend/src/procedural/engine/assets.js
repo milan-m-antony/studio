@@ -810,6 +810,9 @@ export function renderCustomSceneLayer(ctx, asset, env) {
   const actionStr = String(safeEnv.action || 'idle').toLowerCase();
   const tNum = Number.isFinite(Number(safeEnv.t)) ? Number(safeEnv.t) : 0;
   const progressNum = (tNum * 0.45) % 1;
+  const actionProgressNum = Number.isFinite(Number(safeEnv.actionProgress))
+    ? Math.max(0, Math.min(1, Number(safeEnv.actionProgress)))
+    : progressNum;
   const wNum = Number(safeEnv.width) || 640;
   const hNum = Number(safeEnv.height) || 360;
   const gYNum = Number(safeEnv.groundY) || 280;
@@ -827,6 +830,7 @@ export function renderCustomSceneLayer(ctx, asset, env) {
     scale: layerScale,
     t: tNum,
     progress: progressNum,
+    actionProgress: actionProgressNum,
     intensity: actionStr === 'heavy' ? 1.0 : actionStr === 'medium' ? 0.65 : actionStr === 'light' ? 0.35 : 0.7,
     ...yaw,
   };
@@ -892,6 +896,7 @@ export function renderCustomSceneLayer(ctx, asset, env) {
             scale: s,
             t: tNum,
             progress: progressNum,
+            actionProgress: actionProgressNum,
             width: wNum,
             height: hNum,
             groundY: gYNum,

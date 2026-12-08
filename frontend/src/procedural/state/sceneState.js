@@ -804,6 +804,117 @@ export function applyScenePatch(currentState, patch) {
     next.captions = cleanCaptions;
   }
 
+const VALID_BG_THEMES = ['forest', 'market', 'workshop', 'arena', 'cyber', 'cosmic', 'mountain'];
+const VALID_TRANSITION_TYPES = ['cut', 'fade', 'crossfade', 'wipe', 'impact', 'whip'];
+
+function sanitizeShotEnvironmentState(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out = {};
+  if (typeof raw.sunVisible === 'boolean') out.sunVisible = raw.sunVisible;
+  if (typeof raw.skyTint === 'string' && raw.skyTint.trim()) out.skyTint = raw.skyTint.trim().slice(0, 32);
+  if (raw.ambientBrightness !== undefined) {
+    out.ambientBrightness = Number(clampNumber(raw.ambientBrightness, 0.05, 1.5, 1.0).toFixed(2));
+  }
+  if (typeof raw.weatherMode === 'string' && ['none', 'rain', 'snow', 'dust', 'embers', 'storm'].includes(raw.weatherMode)) {
+    out.weatherMode = raw.weatherMode;
+  }
+  if (raw.weatherIntensity !== undefined) {
+    out.weatherIntensity = Number(clampNumber(raw.weatherIntensity, 0, 1.5, 0.5).toFixed(2));
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeShotActors(rawList) {
+  if (!Array.isArray(rawList)) return undefined;
+  const validRoles = ['hero', 'opponent', 'companion', 'crowd', 'prop', 'machine'];
+  const list = rawList
+    .slice(0, 24)
+    .map((a, i) => {
+      if (!a || !a.assetId) return null;
+      const out = {
+        instanceId: String(a.instanceId || `${a.assetId}_${i + 1}`).slice(0, 64),
+        assetId: String(a.assetId).trim(),
+        role: validRoles.includes(a.role) ? a.role : 'companion',
+      };
+      if (a.xPct !== undefined) out.xPct = Number(clampNumber(a.xPct, -0.2, 1.2, 0.5).toFixed(3));
+      if (a.yPct !== undefined) out.yPct = Number(clampNumber(a.yPct, -0.2, 1.2, 0.78).toFixed(3));
+      if (a.scale !== undefined) out.scale = Number(clampNumber(a.scale, 0.25, 4.0, 1.0).toFixed(2));
+      if (a.facing === 'left' || a.facing === 'right') out.facing = a.facing;
+      if (Array.isArray(a.path) && a.path.length > 0) {
+        out.path = a.path.slice(0, 12).map((pt) => ({
+          tPct: Number(clampNumber(pt?.tPct, 0, 1, 0).toFixed(3)),
+          xPct: Number(clampNumber(pt?.xPct, -0.2, 1.2, 0.5).toFixed(3)),
+          yPct: Number(clampNumber(pt?.yPct, -0.2, 1.2, 0.78).toFixed(3)),
+        }));
+      }
+      if (Array.isArray(a.actionSequence) && a.actionSequence.length > 0) {
+        out.actionSequence = a.actionSequence
+          .slice(0, 12)
+          .filter((st) => st && st.action)
+          .map((st) => ({
+            action: String(st.action).trim().slice(0, 32),
+            startPct: Number(clampNumber(st.startPct, 0, 1, 0).toFixed(3)),
+            endPct: Number(clampNumber(st.endPct, 0, 1, 1).toFixed(3)),
+          }));
+      }
+      return out;
+    })
+    .filter(Boolean);
+  return list.length > 0 ? list : undefined;
+}
+
+function sanitizeShotEventsArray(rawList, kind) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return undefined;
+  if (kind === 'interactions') {
+    const out = rawList
+      .slice(0, 16)
+      .filter((ev) => ev && ev.sourceId && ev.targetId)
+      .map((ev) => ({
+        type: String(ev.type || 'strike').slice(0, 24),
+        sourceId: String(ev.sourceId).trim(),
+        targetId: String(ev.targetId).trim(),
+        startPct: Number(clampNumber(ev.startPct, 0, 1, 0).toFixed(3)),
+        endPct: Number(clampNumber(ev.endPct, 0, 1, 1).toFixed(3)),
+        ...(typeof ev.color === 'string' && ev.color.trim() ? { color: ev.color.trim().slice(0, 24) } : {}),
+        ...(ev.intensity !== undefined ? { intensity: Number(clampNumber(ev.intensity, 0, 2, 1).toFixed(2)) } : {}),
+      }));
+    return out.length > 0 ? out : undefined;
+  }
+  if (kind === 'fx') {
+    const out = rawList
+      .slice(0, 16)
+      .filter((ev) => ev && ev.fxType)
+      .map((ev) => ({
+        fxType: String(ev.fxType).trim().slice(0, 32),
+        ...(ev.targetId ? { targetId: String(ev.targetId).trim() } : {}),
+        ...(ev.xPct !== undefined ? { xPct: Number(clampNumber(ev.xPct, 0, 1, 0.5).toFixed(3)) } : {}),
+        ...(ev.yPct !== undefined ? { yPct: Number(clampNumber(ev.yPct, 0, 1, 0.5).toFixed(3)) } : {}),
+        startPct: Number(clampNumber(ev.startPct, 0, 1, 0).toFixed(3)),
+        endPct: Number(clampNumber(ev.endPct, 0, 1, 1).toFixed(3)),
+        ...(typeof ev.color === 'string' && ev.color.trim() ? { color: ev.color.trim().slice(0, 24) } : {}),
+        ...(ev.intensity !== undefined ? { intensity: Number(clampNumber(ev.intensity, 0, 2, 1).toFixed(2)) } : {}),
+      }));
+    return out.length > 0 ? out : undefined;
+  }
+  const out = rawList
+    .slice(0, 24)
+    .filter((ev) => ev && ev.type)
+    .map((ev) => ({
+      type: String(ev.type).trim().slice(0, 40),
+      ...(ev.assetId ? { assetId: String(ev.assetId).trim() } : {}),
+      ...(ev.tPct !== undefined ? { tPct: Number(clampNumber(ev.tPct, 0, 1, 0).toFixed(3)) } : {}),
+      ...(ev.startPct !== undefined ? { startPct: Number(clampNumber(ev.startPct, 0, 1, 0).toFixed(3)) } : {}),
+      ...(ev.endPct !== undefined ? { endPct: Number(clampNumber(ev.endPct, 0, 1, 1).toFixed(3)) } : {}),
+      ...(ev.intensity !== undefined ? { intensity: Number(clampNumber(ev.intensity, 0, 1.5, 0.8).toFixed(2)) } : {}),
+      ...(ev.volume !== undefined ? { volume: Number(clampNumber(ev.volume, 0, 1.5, 0.7).toFixed(2)) } : {}),
+      ...(ev.variation ? { variation: String(ev.variation).slice(0, 24) } : {}),
+      ...(ev.actorId ? { actorId: String(ev.actorId).trim() } : {}),
+      ...(ev.targetId ? { targetId: String(ev.targetId).trim() } : {}),
+      ...(ev.triggerEvent ? { triggerEvent: String(ev.triggerEvent).slice(0, 40) } : {}),
+    }));
+  return out.length > 0 ? out : undefined;
+}
+
 const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
 
   if (Array.isArray(patch.sceneShots)) {
@@ -860,6 +971,45 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
       if (typeof s?.speechBubble === 'string' && s.speechBubble.trim()) {
         shotObj.speechBubble = s.speechBubble.trim().slice(0, 120);
       }
+      if (typeof s?.speaker === 'string' && ['hero', 'opponent', 'companion', 'narrator'].includes(s.speaker)) {
+        shotObj.speaker = s.speaker;
+      }
+      if (typeof s?.voice === 'string' && s.voice.trim()) {
+        shotObj.voice = s.voice.trim().slice(0, 64);
+      }
+      if (VALID_BG_THEMES.includes(s?.bgTheme)) {
+        shotObj.bgTheme = s.bgTheme;
+      }
+      if (typeof s?.bgAssetId === 'string' && s.bgAssetId.trim()) {
+        shotObj.bgAssetId = s.bgAssetId.trim().slice(0, 96);
+      }
+      if (s?.cameraPath && typeof s.cameraPath === 'object') {
+        shotObj.cameraPath = {
+          ...(s.cameraPath.startXPct !== undefined ? { startXPct: Number(clampNumber(s.cameraPath.startXPct, 0, 1, 0.5).toFixed(3)) } : {}),
+          ...(s.cameraPath.startYPct !== undefined ? { startYPct: Number(clampNumber(s.cameraPath.startYPct, 0, 1, 0.5).toFixed(3)) } : {}),
+          ...(s.cameraPath.endXPct !== undefined ? { endXPct: Number(clampNumber(s.cameraPath.endXPct, 0, 1, 0.5).toFixed(3)) } : {}),
+          ...(s.cameraPath.endYPct !== undefined ? { endYPct: Number(clampNumber(s.cameraPath.endYPct, 0, 1, 0.5).toFixed(3)) } : {}),
+          ...(s.cameraPath.shake !== undefined ? { shake: Number(clampNumber(s.cameraPath.shake, 0, 2, 0).toFixed(2)) } : {}),
+        };
+      }
+      if (s?.transitionIn && typeof s.transitionIn === 'object' && VALID_TRANSITION_TYPES.includes(s.transitionIn.type)) {
+        shotObj.transitionIn = {
+          type: s.transitionIn.type,
+          ...(s.transitionIn.durationSec !== undefined
+            ? { durationSec: Number(clampNumber(s.transitionIn.durationSec, 0.05, 1.5, 0.25).toFixed(2)) }
+            : {}),
+        };
+      }
+      const cleanEnv = sanitizeShotEnvironmentState(s?.environmentState);
+      if (cleanEnv) shotObj.environmentState = cleanEnv;
+      const cleanActors = sanitizeShotActors(s?.actors);
+      if (cleanActors) shotObj.actors = cleanActors;
+      const cleanInteractions = sanitizeShotEventsArray(s?.interactions, 'interactions');
+      if (cleanInteractions) shotObj.interactions = cleanInteractions;
+      const cleanFx = sanitizeShotEventsArray(s?.fxEvents, 'fx');
+      if (cleanFx) shotObj.fxEvents = cleanFx;
+      const cleanSfx = sanitizeShotEventsArray(s?.sfxEvents, 'sfx');
+      if (cleanSfx) shotObj.sfxEvents = cleanSfx;
       if (s?.leftScore !== undefined) {
         shotObj.leftScore = Number(clampNumber(s.leftScore, 0, 9999, 0));
       }

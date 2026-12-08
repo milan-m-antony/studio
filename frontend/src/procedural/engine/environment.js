@@ -1102,6 +1102,81 @@ export function drawEnvironmentBackdrop(ctx, metrics, t, camX, palette, mood, sc
     ctx.stroke();
   }
   ctx.restore();
+
+  if (extra?.environmentState && typeof extra.environmentState === 'object') {
+    drawEnvironmentStateOverlay(ctx, metrics, t, extra.environmentState);
+  }
+}
+
+export function drawEnvironmentStateOverlay(ctx, metrics, t, envState) {
+  if (!ctx || !envState || typeof envState !== 'object') return;
+  const { width: W, height: H, groundY, scale } = metrics;
+  ctx.save();
+  if (typeof envState.skyTint === 'string' && envState.skyTint.trim()) {
+    ctx.globalAlpha = 0.42;
+    ctx.fillStyle = envState.skyTint.trim();
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, groundY + H * 0.35);
+  }
+  if (envState.ambientBrightness !== undefined && envState.ambientBrightness < 0.95) {
+    const dim = clamp(1 - Number(envState.ambientBrightness), 0, 0.85);
+    ctx.globalAlpha = dim * 0.72;
+    ctx.fillStyle = '#03050c';
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+  }
+  if (envState.sunVisible === false) {
+    // Eclipse corona silhouette in upper sky
+    const sx = W * 0.72;
+    const sy = H * 0.2;
+    const rg = ctx.createRadialGradient(sx, sy, 10 * scale, sx, sy, 32 * scale);
+    rg.addColorStop(0, '#020308');
+    rg.addColorStop(0.55, '#020308');
+    rg.addColorStop(0.75, 'rgba(148, 163, 184, 0.22)');
+    rg.addColorStop(1, 'rgba(2, 3, 8, 0)');
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 32 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (envState.sunVisible === true) {
+    const sx = W * 0.72;
+    const sy = H * 0.2;
+    const pulse = 1 + Math.sin(t * 2.5) * 0.08;
+    const rg = ctx.createRadialGradient(sx, sy, 4 * scale, sx, sy, 46 * scale * pulse);
+    rg.addColorStop(0, 'rgba(254, 249, 195, 0.98)');
+    rg.addColorStop(0.35, 'rgba(253, 224, 71, 0.72)');
+    rg.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 46 * scale * pulse, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (envState.weatherMode === 'snow' || envState.weatherMode === 'rain') {
+    const count = Math.round(clamp(envState.weatherIntensity ?? 0.6, 0.1, 1.5) * 28);
+    ctx.globalAlpha = 0.55;
+    if (envState.weatherMode === 'snow') {
+      ctx.fillStyle = '#e0f2fe';
+      for (let i = 0; i < count; i++) {
+        const fx = ((seededRandom(i * 11 + 1) * W * 1.2 + Math.sin(t * 1.4 + i) * 14 * scale) % W + W) % W;
+        const fy = (seededRandom(i * 17 + 3) * H + t * 42 * scale) % Math.max(40, groundY);
+        ctx.beginPath();
+        ctx.arc(fx, fy, 1.8 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = '#93c5fd';
+      ctx.lineWidth = 1.2 * scale;
+      for (let i = 0; i < count; i++) {
+        const rx = (seededRandom(i * 13 + 2) * W + t * 90) % W;
+        const ry = (seededRandom(i * 19 + 5) * H + t * 320) % Math.max(40, groundY);
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 4 * scale, ry + 13 * scale);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
 }
 
 export function drawEnvironmentForeground(ctx, metrics, t, camX, palette, mood, sceneTheme = 'forest') {
@@ -1301,6 +1376,92 @@ export function drawProgressiveBike(ctx, x, groundY, scale, t, buildProgress = 1
       ctx.arc(sx, sy, 1.8 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+  ctx.restore();
+}
+
+export function drawLightweightCrowdActor(ctx, x, groundY, scale, t, action = 'panic', facing = 'right', seed = 1) {
+  ctx.save();
+  ctx.translate(x, groundY);
+  if (facing === 'left') ctx.scale(-1, 1);
+  const isPanic = /panic|run|flee|look/i.test(String(action));
+  const bob = isPanic ? Math.abs(Math.sin(t * 7.5 + seed * 1.7)) * 3 * scale : Math.sin(t * 2 + seed) * 1.1 * scale;
+  const s = 0.72 * scale;
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(0, 1.2 * s, 9 * s, 2.8 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 1.4 * s;
+  // Legs
+  const stride = isPanic ? Math.sin(t * 9 + seed) * 6 * s : 2 * s;
+  ctx.beginPath();
+  ctx.moveTo(-2 * s, -20 * s - bob);
+  ctx.lineTo(-3 * s - stride, 0);
+  ctx.moveTo(2 * s, -20 * s - bob);
+  ctx.lineTo(3 * s + stride, 0);
+  ctx.stroke();
+  // Torso & head
+  ctx.beginPath();
+  ctx.roundRect(-5 * s, -42 * s - bob, 10 * s, 22 * s, 4 * s);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, -49 * s - bob, 5.2 * s, 0, Math.PI * 2);
+  ctx.fill();
+  // Raised arms when panicking or looking up at sky
+  ctx.beginPath();
+  ctx.moveTo(2 * s, -38 * s - bob);
+  ctx.lineTo(9 * s, isPanic ? -52 * s - bob : -28 * s - bob);
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function drawLightweightCarActor(ctx, x, groundY, scale, t, action = 'drive', facing = 'right') {
+  ctx.save();
+  ctx.translate(x, groundY);
+  if (facing === 'left') ctx.scale(-1, 1);
+  const isCrashed = /crash|wreck|tilt/i.test(String(action));
+  if (isCrashed) ctx.rotate(-0.18);
+  const s = scale;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(0, 1.5 * s, 26 * s, 4 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Body
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.6 * s;
+  ctx.beginPath();
+  ctx.roundRect(-24 * s, -18 * s, 48 * s, 13 * s, 4 * s);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#475569';
+  ctx.beginPath();
+  ctx.roundRect(-14 * s, -27 * s, 26 * s, 10 * s, 3 * s);
+  ctx.fill();
+  ctx.stroke();
+  // Headlight beam
+  if (!isCrashed) {
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+    ctx.beginPath();
+    ctx.moveTo(24 * s, -12 * s);
+    ctx.lineTo(54 * s, -18 * s);
+    ctx.lineTo(54 * s, -2 * s);
+    ctx.closePath();
+    ctx.fill();
+  } else if (Math.sin(t * 8) > 0) {
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.65)';
+    ctx.beginPath();
+    ctx.arc(14 * s, -19 * s, 4.5 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Wheels
+  ctx.fillStyle = '#090b10';
+  for (const wx of [-14 * s, 14 * s]) {
+    ctx.beginPath();
+    ctx.arc(wx, -4 * s, 5.2 * s, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }

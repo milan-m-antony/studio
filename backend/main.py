@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import subprocess
 import tempfile
@@ -85,7 +86,12 @@ def _synthesize_wav_sync(script_text: str, voice: Optional[str] = None) -> tuple
             "pcm_s16le",
             str(clean_wav),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0,
+        )
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpeg WAV conversion failed: {proc.stderr.strip()}")
         duration = _get_audio_duration(clean_wav)

@@ -39,6 +39,9 @@ import {
 import {
   drawEnvironmentBackdrop,
   drawEnvironmentForeground,
+  drawEnvironmentStateOverlay,
+  drawLightweightCarActor,
+  drawLightweightCrowdActor,
   drawProgressiveBike,
   easeInOutCubic,
   lerp,
@@ -830,6 +833,205 @@ function resolveCustomAssetAction(asset, shotText, shotAction, defaultAction, mo
   return (pick([/walk/, /trot/, /hover/, /glow/, /idle/]) || actions[0]).toLowerCase();
 }
 
+function evaluateActorPath(actor, shotProg, W, H, groundY) {
+  const path = Array.isArray(actor?.path) && actor.path.length > 0 ? actor.path : null;
+  if (!path) {
+    const x = clampNumber(Number(actor?.xPct ?? 0.5) * W, -W * 0.2, W * 1.2, W * 0.5);
+    const y = Number.isFinite(Number(actor?.yPct)) ? Number(actor.yPct) * H : groundY;
+    return { x, y };
+  }
+  const sorted = path.slice().sort((a, b) => (a.tPct ?? a.tFrac ?? 0) - (b.tPct ?? b.tFrac ?? 0));
+  if (shotProg <= (sorted[0].tPct ?? sorted[0].tFrac ?? 0)) {
+    return {
+      x: Number(sorted[0].xPct ?? 0.5) * W,
+      y: Number.isFinite(Number(sorted[0].yPct)) ? Number(sorted[0].yPct) * H : groundY,
+    };
+  }
+  const last = sorted[sorted.length - 1];
+  if (shotProg >= (last.tPct ?? last.tFrac ?? 1)) {
+    return {
+      x: Number(last.xPct ?? 0.5) * W,
+      y: Number.isFinite(Number(last.yPct)) ? Number(last.yPct) * H : groundY,
+    };
+  }
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const a = sorted[i];
+    const b = sorted[i + 1];
+    const t0 = Number(a.tPct ?? a.tFrac ?? 0);
+    const t1 = Number(b.tPct ?? b.tFrac ?? 1);
+    if (shotProg >= t0 && shotProg <= t1) {
+      const u = t1 > t0 ? smoothstep(t0, t1, shotProg) : 0;
+      return {
+        x: lerp(Number(a.xPct ?? 0.5) * W, Number(b.xPct ?? 0.5) * W, u),
+        y: lerp(
+          Number.isFinite(Number(a.yPct)) ? Number(a.yPct) * H : groundY,
+          Number.isFinite(Number(b.yPct)) ? Number(b.yPct) * H : groundY,
+          u
+        ),
+      };
+    }
+  }
+  return { x: W * 0.5, y: groundY };
+}
+
+function evaluateActorAction(actor, asset, shotProg, _shotText, defaultAction, mood) {
+  const seq = Array.isArray(actor?.actionSequence) && actor.actionSequence.length > 0 ? actor.actionSequence : null;
+  let desiredAction = actor?.action || defaultAction;
+  let actionProgress = shotProg;
+  if (seq) {
+    let activeStep = seq[0];
+    for (const step of seq) {
+      const s0 = Number(step.startPct ?? step.startFrac ?? 0);
+      const s1 = Number(step.endPct ?? step.endFrac ?? 1);
+      if (shotProg >= s0 - 1e-6) {
+        activeStep = step;
+        if (shotProg <= s1 + 1e-6) break;
+      }
+    }
+    desiredAction = String(activeStep?.action || desiredAction || defaultAction).trim();
+    const s0 = Number(activeStep?.startPct ?? activeStep?.startFrac ?? 0);
+    const s1 = Math.max(s0 + 0.01, Number(activeStep?.endPct ?? activeStep?.endFrac ?? 1));
+    actionProgress = Math.max(0, Math.min(1, (shotProg - s0) / (s1 - s0)));
+  }
+  const resolved = asset
+    ? resolveCustomAssetAction(asset, desiredAction, desiredAction, defaultAction, mood)
+    : desiredAction.toLowerCase();
+  return { action: resolved, actionProgress };
+}
+
+function renderSceneInteractionsAndFx(ctx, glowCtx, metrics, activeShot, shotProg, t, actorPosMap) {
+  const { width: W, height: H, groundY, scale } = metrics;
+  const shotDur = Math.max(0.4, Number(activeShot?.end ?? 2) - Number(activeShot?.start ?? 0));
+  const interactions = Array.isArray(activeShot?.interactions) ? activeShot.interactions : [];
+  for (const ev of interactions) {
+    const s0 = ev.startPct != null ? Number(ev.startPct) : (ev.offsetSec != null ? Number(ev.offsetSec) / shotDur : 0);
+    const s1 = ev.endPct != null ? Number(ev.endPct) : (ev.durationSec != null ? s0 + Number(ev.durationSec) / shotDur : 1);
+    if (shotProg < s0 || shotProg > s1) continue;
+    const localP = s1 > s0 ? Math.max(0, Math.min(1, (shotProg - s0) / (s1 - s0))) : 0.5;
+    const src = actorPosMap.get(ev.sourceId || ev.sourceActorId);
+    const dst = actorPosMap.get(ev.targetId || ev.targetActorId);
+    const sx = src ? src.x : W * 0.35;
+    const sy = src ? src.y - 44 * scale * (src.scale || 1) : groundY - 46 * scale;
+    const tx = dst ? dst.x : W * 0.72;
+    const ty = dst ? dst.y - 40 * scale * (dst.scale || 1) : groundY - 44 * scale;
+
+    if (ev.type === 'beam' || ev.type === 'heat_vision' || ev.type === 'drain') {
+      const beamCol = ev.color || (ev.type === 'drain' ? '#a855f7' : '#ef4444');
+      const eyeY = sy - 14 * scale;
+      const pulse = 1 + Math.sin(t * 28) * 0.25;
+      for (const targetCtx of glowCtx ? [ctx, glowCtx] : [ctx]) {
+        targetCtx.save();
+        targetCtx.lineCap = 'round';
+        targetCtx.strokeStyle = beamCol;
+        targetCtx.globalAlpha = 0.42;
+        targetCtx.lineWidth = 8.5 * scale * pulse;
+        targetCtx.beginPath();
+        targetCtx.moveTo(sx, eyeY);
+        targetCtx.lineTo(tx, ty);
+        targetCtx.stroke();
+        targetCtx.strokeStyle = '#fef08a';
+        targetCtx.globalAlpha = 0.92;
+        targetCtx.lineWidth = 2.8 * scale;
+        targetCtx.beginPath();
+        targetCtx.moveTo(sx, eyeY);
+        targetCtx.lineTo(tx, ty);
+        targetCtx.stroke();
+        targetCtx.restore();
+      }
+      drawHitSplatter(ctx, tx, ty, tx >= sx ? 1 : -1, scale * 0.9, 0.85, t, false);
+    } else if (ev.type === 'strike' || ev.type === 'punch_impact' || ev.type === 'kick_impact' || ev.type === 'collide') {
+      const dir = tx >= sx ? 1 : -1;
+      drawSlashArc(ctx, (sx + tx) * 0.5, (sy + ty) * 0.5, dir, scale * 0.95, localP, ev.color || '#fde047', glowCtx);
+      if (localP > 0.35) {
+        drawHitSplatter(ctx, tx, ty, dir, scale * 0.85, ev.intensity ?? 0.9, t, false);
+        drawImpactCracks(ctx, tx, Math.min(groundY, ty + 32 * scale), scale * 0.8, 0.7, Math.floor(t * 10));
+      }
+    }
+  }
+
+  const fxEvents = Array.isArray(activeShot?.fxEvents) ? activeShot.fxEvents : [];
+  for (const fx of fxEvents) {
+    const s0 = fx.startPct != null ? Number(fx.startPct) : (fx.offsetSec != null ? Number(fx.offsetSec) / shotDur : 0);
+    const s1 = fx.endPct != null ? Number(fx.endPct) : (fx.durationSec != null ? s0 + Number(fx.durationSec) / shotDur : 1);
+    if (shotProg < s0 || shotProg > s1) continue;
+    const localP = s1 > s0 ? Math.max(0, Math.min(1, (shotProg - s0) / (s1 - s0))) : 0.5;
+    const targetActor = (fx.targetId || fx.targetActorId) ? actorPosMap.get(fx.targetId || fx.targetActorId) : null;
+    const fxX = targetActor ? targetActor.x : clampNumber(Number(fx.xPct ?? fx.targetX ?? 0.5) * W, 0, W, W * 0.5);
+    const fxY = targetActor
+      ? targetActor.y - 38 * scale * (targetActor.scale || 1)
+      : clampNumber(Number(fx.yPct ?? fx.targetY ?? 0.5) * H, 0, H, groundY - 40 * scale);
+    const kind = fx.fxType || fx.type;
+
+    if (kind === 'explosion_flash' || kind === 'explosion' || kind === 'shockwave' || kind === 'sun_return') {
+      const rad = (24 + localP * 115) * scale * (fx.intensity ?? 1);
+      const alpha = Math.max(0, (1 - localP * 0.72) * 0.88);
+      for (const targetCtx of glowCtx ? [ctx, glowCtx] : [ctx]) {
+        targetCtx.save();
+        const grad = targetCtx.createRadialGradient(fxX, fxY, 2 * scale, fxX, fxY, rad);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.35, fx.color || '#fde047');
+        grad.addColorStop(0.75, 'rgba(249, 115, 22, 0.45)');
+        grad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+        targetCtx.globalAlpha = alpha;
+        targetCtx.fillStyle = grad;
+        targetCtx.beginPath();
+        targetCtx.arc(fxX, fxY, rad, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.restore();
+      }
+    } else if (kind === 'energy_charge') {
+      const rad = (48 * (1 - localP * 0.45)) * scale;
+      ctx.save();
+      ctx.globalAlpha = 0.45 + 0.4 * Math.sin(t * 14);
+      ctx.strokeStyle = fx.color || '#38bdf8';
+      ctx.lineWidth = 2.4 * scale;
+      ctx.beginPath();
+      ctx.arc(fxX, fxY, Math.max(4, rad), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'impact_sparks' || kind === 'sparks' || kind === 'dust_burst') {
+      drawDustPlume(ctx, fxX, groundY, 1, scale, fx.intensity ?? 0.85, t);
+      drawHitSplatter(ctx, fxX, fxY, 1, scale * 0.85, fx.intensity ?? 0.85, t, false);
+    } else if (kind === 'heat_beam') {
+      const hx = clampNumber(Number(fx.targetX ?? 0.7) * W, 0, W, W * 0.7);
+      const hy = clampNumber(Number(fx.targetY ?? 0.54) * H, 0, H, groundY - 40 * scale);
+      const heroPt = actorPosMap.get('hero_1');
+      if (heroPt) {
+        drawHitSplatter(ctx, hx, hy, 1, scale * 0.85, 0.85, t, false);
+      }
+    }
+  }
+}
+
+function renderSceneTransition(ctx, W, H, activeShot, t) {
+  const trans = activeShot?.transitionIn;
+  if (!trans || !trans.type || trans.type === 'cut') return;
+  const dur = clampNumber(trans.durationSec, 0.08, 1.2, 0.25);
+  const age = Math.max(0, t - Number(activeShot?.start ?? 0));
+  if (age >= dur) return;
+  const p = clampNumber(age / dur, 0, 1, 1);
+
+  ctx.save();
+  if (trans.type === 'fade' || trans.type === 'fade_black' || trans.type === 'crossfade') {
+    ctx.fillStyle = '#05060b';
+    ctx.globalAlpha = (1 - p) * 0.85;
+    ctx.fillRect(0, 0, W, H);
+  } else if (trans.type === 'wipe') {
+    ctx.fillStyle = '#05060b';
+    ctx.fillRect(W * p, 0, W * (1 - p), H);
+  } else if (trans.type === 'impact' || trans.type === 'flash') {
+    ctx.fillStyle = '#fef08a';
+    ctx.globalAlpha = (1 - p) * 0.55;
+    ctx.fillRect(0, 0, W, H);
+  } else if (trans.type === 'whip' || trans.type === 'whip_pan') {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+    const barW = W * 0.35 * (1 - p);
+    ctx.fillRect(0, 0, barW, H);
+    ctx.fillRect(W - barW, 0, barW, H);
+  }
+  ctx.restore();
+}
+
 function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   if (!state.captionEnabled || !Array.isArray(state.captions) || state.captions.length === 0) {
     return;
@@ -1537,6 +1739,15 @@ export function renderAt(
       px = clampNumber(W * (0.5 + (Number(shotObj?.panX) || 0)), W * 0.12, W * 0.88, W * 0.5);
       py = clampNumber(groundY - 50 * scale + H * (Number(shotObj?.panY) || 0), Math.max(H * 0.25, groundY - 110 * scale), groundY - 18 * scale, py);
     }
+    if (shotObj?.cameraPath && typeof shotObj.cameraPath === 'object') {
+      const cp = shotObj.cameraPath;
+      const sx = clampNumber(Number(cp.startXPct ?? 0.5) * W, W * 0.1, W * 0.9, px);
+      const ex = clampNumber(Number(cp.endXPct ?? cp.startXPct ?? 0.5) * W, W * 0.1, W * 0.9, sx);
+      const sy = clampNumber(Number(cp.startYPct ?? 0.5) * H, H * 0.1, H * 0.9, py);
+      const ey = clampNumber(Number(cp.endYPct ?? cp.startYPct ?? 0.5) * H, H * 0.1, H * 0.9, sy);
+      px = lerp(sx, ex, easeInOutCubic(prog));
+      py = lerp(sy, ey, easeInOutCubic(prog));
+    }
     py = clampNumber(py, Math.max(H * 0.25, groundY - 110 * scale), groundY - 18 * scale, groundY - 50 * scale);
     return { z, px, py };
   };
@@ -1655,7 +1866,22 @@ export function renderAt(
       : state.sceneTheme || 'forest');
   ctx.save();
   ctx.translate(-panOffsetX * 0.65, -panOffsetY * 0.5);
-  if (customBgs.length > 0) {
+  const explicitBgId = typeof activeShot?.bgAssetId === 'string' ? activeShot.bgAssetId.trim() : '';
+  const explicitBgAsset =
+    explicitBgId && explicitBgId !== '__builtin__'
+      ? catalog.find((a) => a.id === explicitBgId && a.assetRole === 'background' && a.drawCode) || null
+      : null;
+  const activeBgList =
+    explicitBgId === '__builtin__'
+      ? []
+      : explicitBgAsset
+      ? [explicitBgAsset]
+      : explicitBgId
+      ? []
+      : customBgs;
+  const usesCustomBgLayer = activeBgList.length > 0;
+
+  if (usesCustomBgLayer) {
     ctx.fillStyle = palette.skyTop || '#07080d';
     ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
     const fallbackFloor = ctx.createLinearGradient(0, groundY, 0, H * 1.35);
@@ -1663,7 +1889,7 @@ export function renderAt(
     fallbackFloor.addColorStop(1, '#0b0d14');
     ctx.fillStyle = fallbackFloor;
     ctx.fillRect(-W * 0.35, groundY, W * 1.7, H * 0.75);
-    for (const bgAsset of customBgs) {
+    for (const bgAsset of activeBgList) {
       const customBgAct = state.customAssetActions?.[bgAsset.id];
       const resolvedBgAct =
         customBgAct ||
@@ -1681,11 +1907,15 @@ export function renderAt(
         glowCtx,
       });
     }
+    if (activeShot?.environmentState) {
+      drawEnvironmentStateOverlay(ctx, metrics, t, activeShot.environmentState);
+    }
   } else {
     const isTimeLapseCue = /\b(day|night|morning|moon|sun|days|hours|time|grind|progress|build|work)\b/.test(shotText);
     drawEnvironmentBackdrop(ctx, metrics, t, bgCamX, palette, state.mood, resolvedShotTheme, {
       exteriorAlpha: workshopExteriorAlpha,
       timelapseSpeed: isTimeLapseCue ? 0.58 : 0.2,
+      environmentState: activeShot?.environmentState || null,
     });
   }
   drawHybridImageLayersPass(ctx, imageLayers, 'background', metrics, t, panOffsetX, panOffsetY, bgCamX, shotZoom - 1);
@@ -1900,9 +2130,81 @@ export function renderAt(
       ? rawSpeaker
       : '';
 
+  const hasShotActors = Array.isArray(activeShot?.actors) && activeShot.actors.length > 0;
+  const actorPosMap = new Map();
+  const renderedCustomActorIds = new Set();
+  let heroActorSpec = null;
+  if (hasShotActors) {
+    activeShot.actors.forEach((actor, aIdx) => {
+      const { x, y } = evaluateActorPath(actor, shotProg, W, H, groundY);
+      const actorScale = clampNumber(actor.scale, 0.25, 4.0, 1.0);
+      const facing = actor.facing === 'left' ? 'left' : 'right';
+      const actorKey = actor.instanceId || actor.id || actor.assetId;
+      actorPosMap.set(actorKey, { x, y, scale: actorScale, facing });
+
+      if (actor.assetId === '__crowd__') {
+        const { action } = evaluateActorAction(actor, null, shotProg, shotText, 'panic', state.mood);
+        drawLightweightCrowdActor(ctx, x, y, scale * actorScale, t, action, facing, aIdx + 1);
+        return;
+      }
+      if (actor.assetId === '__car__') {
+        const { action } = evaluateActorAction(actor, null, shotProg, shotText, 'drive', state.mood);
+        drawLightweightCarActor(ctx, x, y, scale * actorScale, t, action, facing);
+        return;
+      }
+
+      const actorAsset = catalog.find((a) => a.id === actor.assetId);
+      // Let the primary hero stage pipeline render __hero__ or heroOverrideChar with full physics, actions, grips & companions
+      const isPrimaryHeroSlot =
+        actor.assetId === '__hero__' ||
+        actor.id === 'hero_1' ||
+        (heroOverrideChar && actorAsset && actorAsset.id === heroOverrideChar.id);
+      if (isPrimaryHeroSlot) {
+        if (!heroActorSpec) heroActorSpec = actor;
+        return;
+      }
+
+      if (actorAsset?.drawCode) {
+        renderedCustomActorIds.add(actorAsset.id);
+        const evalRes = evaluateActorAction(
+          actor,
+          actorAsset,
+          shotProg,
+          shotText,
+          activeShot?.action || 'idle',
+          state.mood
+        );
+        const manualAct = state.customAssetActions?.[actorAsset.id];
+        const actToUse = manualAct || evalRes.action;
+        const isJump = /\b(jump|leap|hop|fly)\b/.test(actToUse);
+        const isHit = /\b(hurt|hit|knock|impact)\b/.test(actToUse);
+        const actorSquash = squashStretch(isJump ? 0.3 : 0, isHit ? 0.45 : 0, 0.14);
+        renderCustomSceneLayer(ctx, actorAsset, {
+          x,
+          y,
+          groundY: y,
+          width: W,
+          height: H,
+          camX,
+          t,
+          scale: scale * actorScale * 1.15,
+          state: assetState,
+          palette,
+          action: actToUse,
+          actionProgress: evalRes.actionProgress,
+          squashY: actorSquash.scaleY,
+          leanRad: /\b(run|sprint|dash|fly)\b/.test(actToUse) ? (facing === 'left' ? -0.1 : 0.1) : 0,
+          yawDeg: facing === 'left' ? -90 : 90,
+          glowCtx,
+        });
+      }
+    });
+  }
+
   let fallenAnchors = { graspHandWorld: { x: targetScreenX - 18 * compScale, y: groundY - 22 * compScale } };
-  if (customOpponentChars.length > 0 && !isGhostStory && !isBeastStory) {
-    customOpponentChars.forEach((oppChar, idx) => {
+  const unrenderedOpponents = customOpponentChars.filter((opp) => !renderedCustomActorIds.has(opp.id));
+  if (unrenderedOpponents.length > 0 && !isGhostStory && !isBeastStory) {
+    unrenderedOpponents.forEach((oppChar, idx) => {
       const oppLabel = `${oppChar.name || ''} ${(oppChar.tags || []).join(' ')}`.toLowerCase();
       const isDragonOpp = /\b(dragon|wyvern|drake)\b/.test(oppLabel);
       const isFlyCue = /\b(fly|soar|hover|glide|sky|wing|ridge)\b/.test(shotText);
@@ -2498,19 +2800,30 @@ export function renderAt(
     : heroOverrideChar
     ? (() => {
         const defaultHeroAct = isRunning ? 'run' : isWalking ? 'walk' : hasDiscreteShots ? shotAction : 'idle';
-        const resolvedHeroAct =
-          heroIsTranslating || isRunning || isWalking
-            ? resolveCustomAssetAction(heroOverrideChar, '', defaultHeroAct, defaultHeroAct, state.mood)
-            : state.customAssetActions?.[heroOverrideChar.id] ||
-              resolveCustomAssetAction(heroOverrideChar, shotText, activeShot?.action || '', defaultHeroAct, state.mood);
+        const seqEval = heroActorSpec
+          ? evaluateActorAction(heroActorSpec, heroOverrideChar, shotProg, shotText, defaultHeroAct, state.mood)
+          : null;
+        const resolvedHeroAct = state.customAssetActions?.[heroOverrideChar.id]
+          ? state.customAssetActions[heroOverrideChar.id]
+          : seqEval && Array.isArray(heroActorSpec?.actionSequence) && heroActorSpec.actionSequence.length > 1
+          ? seqEval.action
+          : heroIsTranslating || isRunning || isWalking
+          ? resolveCustomAssetAction(heroOverrideChar, '', defaultHeroAct, defaultHeroAct, state.mood)
+          : resolveCustomAssetAction(heroOverrideChar, shotText, activeShot?.action || '', defaultHeroAct, state.mood);
         const heroDrawX =
-          hasDiscreteShots && customOpponentChars.length === 0 && !isBeastStory && !isGhostStory && template !== 'rescue'
+          hasDiscreteShots && unrenderedOpponents.length === 0 && !isBeastStory && !isGhostStory && template !== 'rescue'
             ? lerp(helperScreenX, W * 0.48, 0.45)
             : helperScreenX;
+        const flyElev =
+          heroActorSpec && Array.isArray(heroActorSpec.path) && heroActorSpec.path.some((pt) => Number.isFinite(Number(pt?.yPct)))
+            ? Math.max(0, groundY - evaluateActorPath(heroActorSpec, shotProg, W, H, groundY).y)
+            : 0;
+        const effectiveHeroY = heroGroundY - flyElev;
+        actorPosMap.set('hero_1', { x: heroDrawX, y: effectiveHeroY, scale: heroScaleMul, facing: 'right' });
         renderCustomSceneLayer(ctx, heroOverrideChar, {
           x: heroDrawX,
-          y: heroGroundY,
-          groundY: heroGroundY,
+          y: effectiveHeroY,
+          groundY: effectiveHeroY,
           width: W,
           height: H,
           camX,
@@ -2519,65 +2832,78 @@ export function renderAt(
           state: assetState,
           palette,
           action: resolvedHeroAct,
+          actionProgress: seqEval ? seqEval.actionProgress : shotProg,
           recoilPulse: recoilT,
           squashY: heroSquash.scaleY,
           leanRad: heroLeanRad,
           glowCtx,
         });
         return {
-          primaryGrip: { x: heroDrawX + 16 * heroS, y: heroGroundY - 46 * heroS },
-          supportGrip: { x: heroDrawX + 8 * heroS, y: heroGroundY - 44 * heroS },
-          handWorld: { x: heroDrawX + 14 * heroS, y: heroGroundY - 44 * heroS },
-          lanternHandWorld: { x: heroDrawX - 10 * heroS, y: heroGroundY - 42 * heroS },
-          headWorld: { x: heroDrawX, y: heroGroundY - 78 * heroS },
-          torsoWorld: { x: heroDrawX, y: heroGroundY - 52 * heroS },
-          groundWorld: { x: heroDrawX, y: heroGroundY },
+          primaryGrip: { x: heroDrawX + 16 * heroS, y: effectiveHeroY - 46 * heroS },
+          supportGrip: { x: heroDrawX + 8 * heroS, y: effectiveHeroY - 44 * heroS },
+          handWorld: { x: heroDrawX + 14 * heroS, y: effectiveHeroY - 44 * heroS },
+          lanternHandWorld: { x: heroDrawX - 10 * heroS, y: effectiveHeroY - 42 * heroS },
+          headWorld: { x: heroDrawX, y: effectiveHeroY - 78 * heroS },
+          torsoWorld: { x: heroDrawX, y: effectiveHeroY - 52 * heroS },
+          groundWorld: { x: heroDrawX, y: effectiveHeroY },
         };
       })()
-    : drawHelperStickMan(ctx, {
-    t: t * tMult,
-    helperScreenX,
-    groundY: heroGroundY,
-    scale: heroS,
-    isRiding,
-    mountBlend,
-    isWalking,
-    isRunning,
-    crouchT,
-    braceBack,
-    rescueBlend,
-    celebrateT,
-    horseAnchors,
-    fallenGraspHandWorld: fallenAnchors.graspHandWorld,
-    hasBackpack,
-    hasTwoHandTool:
-      (effectiveShotgun || useLongbow || (template === 'standoff' && !isArenaCombat)) &&
-      !isRiding &&
-      (!hasDiscreteShots ||
-        shotCam === 'action_tracking' ||
-        shotCam === 'impact_closeup' ||
-        (shotCam === 'hero_closeup' && (useLongbow || effectiveShotgun))),
-    aimT,
-    recoilT,
-    facing: 1,
-    guardT,
-    gestureKind: shotGestureKind,
-    gestureT: shotGestureT,
-    combatPunch: heroCombatPunch,
-    combatKick: heroCombatKick,
-    hooded: !hasHat,
-    skinId: state.skinId,
-    customColor: state.heroColor || '',
-    palette,
-    emotion: activeEmotion,
-    silhouetteMode: effectiveSilhouetteMode,
-    accentColor: effectiveAccentColor,
-    rimLightEnabled: effectiveRimLightEnabled,
-    rimLightColor: effectiveRimLightColor,
-    lightSource: activeLightSource,
-    isTalking: activeSpeaker === 'hero',
-    jumpT: shotJumpT,
-  });
+    : (() => {
+        const seqEval = heroActorSpec
+          ? evaluateActorAction(heroActorSpec, null, shotProg, shotText, activeShot?.action || 'idle', state.mood)
+          : null;
+        const seqAct = seqEval ? seqEval.action : '';
+        const flyElev =
+          heroActorSpec && Array.isArray(heroActorSpec.path) && heroActorSpec.path.some((pt) => Number.isFinite(Number(pt?.yPct)))
+            ? Math.max(0, groundY - evaluateActorPath(heroActorSpec, shotProg, W, H, groundY).y)
+            : 0;
+        const effectiveHeroY = heroGroundY - flyElev;
+        actorPosMap.set('hero_1', { x: helperScreenX, y: effectiveHeroY, scale: heroScaleMul, facing: 'right' });
+        return drawHelperStickMan(ctx, {
+          t: t * tMult,
+          helperScreenX,
+          groundY: effectiveHeroY,
+          scale: heroS,
+          isRiding,
+          mountBlend,
+          isWalking: isWalking || seqAct === 'walk',
+          isRunning: isRunning || seqAct === 'run' || seqAct === 'fly',
+          crouchT,
+          braceBack,
+          rescueBlend,
+          celebrateT: Math.max(celebrateT, seqAct === 'celebrate' ? 0.9 : 0),
+          horseAnchors,
+          fallenGraspHandWorld: fallenAnchors.graspHandWorld,
+          hasBackpack,
+          hasTwoHandTool:
+            (effectiveShotgun || useLongbow || (template === 'standoff' && !isArenaCombat)) &&
+            !isRiding &&
+            (!hasDiscreteShots ||
+              shotCam === 'action_tracking' ||
+              shotCam === 'impact_closeup' ||
+              (shotCam === 'hero_closeup' && (useLongbow || effectiveShotgun))),
+          aimT,
+          recoilT,
+          facing: 1,
+          guardT: Math.max(guardT, seqAct === 'guard' ? 0.9 : 0),
+          gestureKind: seqAct === 'heat_vision' ? 'point' : shotGestureKind,
+          gestureT: seqAct === 'heat_vision' ? 0.9 : shotGestureT,
+          combatPunch: Math.max(heroCombatPunch, seqAct === 'punch' ? 0.9 : 0),
+          combatKick: Math.max(heroCombatKick, seqAct === 'kick' ? 0.9 : 0),
+          hooded: !hasHat,
+          skinId: state.skinId,
+          customColor: state.heroColor || '',
+          palette,
+          emotion: activeEmotion,
+          silhouetteMode: effectiveSilhouetteMode,
+          accentColor: effectiveAccentColor,
+          rimLightEnabled: effectiveRimLightEnabled,
+          rimLightColor: effectiveRimLightColor,
+          lightSource: activeLightSource,
+          isTalking: activeSpeaker === 'hero',
+          jumpT: shotJumpT,
+        });
+      })();
 
   if (hasScarf) {
     drawExplorerScarf(ctx, helperAnchors.torsoWorld, scale, t, palette);
@@ -2635,7 +2961,8 @@ export function renderAt(
     ...helperAnchors,
     ...(horseAnchors || {}),
   };
-  customChars.forEach((charAsset, idx) => {
+  const unrenderedChars = customChars.filter((c) => !renderedCustomActorIds.has(c.id));
+  unrenderedChars.forEach((charAsset, idx) => {
     const defaultCharAct = hasDiscreteShots ? shotAction : isWalking ? 'walk' : 'idle';
     const resolvedCharAct =
       state.customAssetActions?.[charAsset.id] ||
@@ -2773,7 +3100,7 @@ export function renderAt(
   // Pass 3: Foreground & Overlays (leading 2.5D parallax)
   ctx.save();
   ctx.translate(panOffsetX * 0.35, panOffsetY * 0.25);
-  if (customBgs.length === 0) {
+  if (!usesCustomBgLayer) {
     drawEnvironmentForeground(ctx, metrics, t, bgCamX, palette, state.mood, resolvedShotTheme);
   }
   const rawParticleMode =
@@ -2842,6 +3169,11 @@ export function renderAt(
     }
   }
 
+  // Render scene interactions (beams/strikes) & FX events after all actors have resolved world positions
+  if (hasDiscreteShots && activeShot) {
+    renderSceneInteractionsAndFx(ctx, glowCtx, metrics, activeShot, shotProg, t, actorPosMap);
+  }
+
   // Kinetic Edge Speed Lines strictly on heavy combat impacts (outer edge vignette only)
   if (heroCombatPunch > 0.8 || shotAttackBurst > 0.72) {
     const speedIntensity = Math.max(heroCombatPunch, shotAttackBurst) * 0.22;
@@ -2849,6 +3181,7 @@ export function renderAt(
   }
 
   // Remotion-Style Diagonal Scene-Cut Light Sweep between discrete scenes
+  renderSceneTransition(ctx, W, H, activeShot, t);
   if (hasDiscreteShots && shotIndex > 0 && activeShot) {
     const cutAge = Math.max(0, t - (activeShot.start ?? 0));
     if (cutAge < 0.28) {

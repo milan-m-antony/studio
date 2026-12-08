@@ -41,6 +41,10 @@ import {
   type UploadedImageDetection,
   type UploadedImageInfo,
 } from '../procedural/director/ollamaDirector.js';
+import {
+  buildAssetChatPrompt,
+  selectAndAnalyzeStarredReferences,
+} from '../procedural/director/assetPromptBuilder.js';
 import type { StudioSettings } from '../types';
 import {
   CHARACTER_SKINS,
@@ -277,35 +281,10 @@ for (let i = 0; i < count; i++) {
 };
 
 const NEW_ASSET_REFERENCE_TEMPLATES: Record<AssetRole, string> = {
-  equipment: `/* ============================================================================
- * STUDIO 2D CANVAS ASSET REFERENCE (EQUIPMENT / WEAPON / PROP)
- * Copy this entire comment + starter into any AI chat (Gemini/ChatGPT/Claude)
- * and ask it to generate high-detail Canvas 2D code for your item.
- *
- * VARIABLES IN SCOPE:
- *   ctx, scale, t (seconds), action (lowercase string), recoilPulse (0..1),
- *   state, anchors, width, height, groundY, camX
- *
- * ORIENTATION & QUALITY RULES:
- * 1. Output ONLY top-level JS statements (NO function() wrapper, NO markdown).
- * 2. SIDE-VIEW FACING RIGHT (+X): Weapons/vehicles/props must face RIGHT (+X).
- * 3. Origin (0, 0) is the selected World Anchor (primaryGrip / headWorld / groundWorld).
- * 4. Multiply ALL coordinates, radii, and lineWidths by \`scale\`.
- * 5. ART DETAIL (40-90 lines): Use dark #0f172a outlines (1.5*scale), linear/radial
- *    gradients, bevels, rivets/straps, and specular highlights. Wrap in ctx.save()/restore().
- * 6. ACTIONS: Declare \`@actions: none\` on a \`//\` line for static props (ladder/chest/hat),
- *    or \`Idle, Draw, Fire\` / \`Idle, Slash\` for weapons. Always compare \`act\` lowercase.
- * 7. METADATA HEADERS (optional, auto-detected by Studio):
- *    // @format: layered_25d
- *    // @name: Energy Relic
- *    // @role: equipment
- *    // @category: Weapons
- *    // @subCategory: Relics
- *    // @anchor: primaryGrip
- *    // @gripType: single_hand
- *    // @tags: relic, energy, glow
- * ============================================================================ */
-// @format: layered_25d
+  equipment: `// @format: layered_25d
+// @name: Energy Relic
+// @role: equipment
+// @anchor: primaryGrip
 // @actions: Idle, Glow, Pulse
 const act = String(action || 'idle').toLowerCase();
 const pulse = act === 'pulse' ? 0.5 + 0.5 * Math.sin(t * 7) : 0.65 + 0.35 * Math.sin(t * 3);
@@ -347,40 +326,10 @@ ctx.moveTo(-11 * scale, -5 * scale);
 ctx.lineTo(11 * scale, -5 * scale);
 ctx.stroke();
 ctx.restore();`,
-  character: `/* ============================================================================
- * STUDIO 2D CANVAS ASSET REFERENCE (CHARACTER / CREATURE / NPC)
- * Copy this entire comment + starter into any AI chat (Gemini/ChatGPT/Claude)
- * and ask it to generate a high-detail animated character or creature.
- *
- * VARIABLES IN SCOPE:
- *   ctx, scale, t (seconds), action (lowercase string), recoilPulse (0..1),
- *   state, anchors, width, height, groundY, camX
- *
- * ORIENTATION & QUALITY RULES:
- * 1. Output ONLY top-level JS statements (NO function() wrapper, NO markdown).
- * 2. 2D SIDE-PROFILE FACING RIGHT (+X): The character/creature MUST face RIGHT (+X)
- *    in side-view to match Studio's 2D stage (NEVER draw a flat front-facing pose).
- * 3. Origin (0, 0) is GROUND FEET. Draw UPWARD into negative Y (-75*scale to -95*scale tall).
- * 4. Multiply ALL coordinates, radii, and lineWidths by \`scale\`.
- * 5. ART DETAIL (60-120 lines): Use dark #0f172a ink outlines (1.5*scale), gradients,
- *    2-segment articulated limbs (upper+lower arm/leg, boots/hands), layered armor/clothing,
- *    flowing cape/hair, and a detailed side-profile face (eye sclera/iris/pupil, brow, jaw).
- * 6. ACTIONS: Declare \`@actions:\` on a \`//\` line strictly for what this character is:
- *    - Human: Idle, Walk, Jump, Run, Sit, Crouch
- *    - Winged / Flying: Idle, Fly, Walk, Attack
- *    - Quadruped Animal: Idle, Walk, Jump, Run (+ Attack if predator/dragon)
- *    Normalize \`const act = String(action || 'idle').toLowerCase();\` and make EVERY
- *    action visibly distinct (e.g. bent knees on crouch, seated posture on sit, airborne arc on jump).
- * 7. METADATA HEADERS (optional, auto-detected by Studio):
- *    // @format: layered_25d
- *    // @name: Cyber Scout
- *    // @role: character
- *    // @category: Characters
- *    // @subCategory: Heroes
- *    // @anchor: groundWorld
- *    // @tags: scout, hero, 2.5d
- * ============================================================================ */
-// @format: layered_25d
+  character: `// @format: layered_25d
+// @name: Cyber Scout
+// @role: character
+// @anchor: groundWorld
 // @actions: Idle, Walk, Jump, Run, Sit, Crouch
 const act = String(action || 'idle').toLowerCase();
 const isMove = act === 'walk' || act === 'run';
@@ -511,26 +460,9 @@ ctx.arc(-1 * scale, -44 * scale + bob, 4.2 * scale, 0, Math.PI * 2);
 ctx.fill();
 ctx.stroke();
 ctx.restore();`,
-  background: `/* ============================================================================
- * STUDIO 2D CANVAS ASSET REFERENCE (FULL-STAGE BACKGROUND LAYER)
- * Copy this entire comment + starter into any AI chat (Gemini/ChatGPT/Claude)
- * and ask it to generate a layered parallax scene backdrop.
- *
- * VARIABLES IN SCOPE:
- *   ctx, width, height, groundY, camX, t (seconds), scale, action (lowercase)
- *
- * RULES:
- * 1. Output ONLY top-level JS statements (NO function() wrapper, NO markdown).
- * 2. Fill full canvas: sky from y=0..groundY, ground from y=groundY..height.
- * 3. Use \`camX\` (or \`t\` when \`act === 'pan'\`) for 3+ parallax depth layers.
- * 4. Declare \`@actions: Static, Pan\` on a \`//\` line (or \`none\` if completely static).
- * 5. METADATA HEADERS (optional, auto-detected by Studio):
- *    // @name: Midnight Forest
- *    // @role: background
- *    // @category: Backgrounds
- *    // @subCategory: Forests
- *    // @tags: forest, night, parallax
- * ============================================================================ */
+  background: `// @format: layered_25d
+// @name: Midnight Forest
+// @role: background
 // @actions: Static, Pan
 const panX = String(action || '').toLowerCase() === 'pan' ? t * 28 : (camX || 0);
 const sky = ctx.createLinearGradient(0, 0, 0, groundY);
@@ -540,20 +472,9 @@ ctx.fillStyle = sky;
 ctx.fillRect(0, 0, width, groundY);
 ctx.fillStyle = '#0f172a';
 ctx.fillRect(0, groundY, width, height - groundY);`,
-  overlay: `/* ============================================================================
- * STUDIO 2D CANVAS ASSET REFERENCE (FULL-STAGE OVERLAY / WEATHER / FX)
- * Copy this entire comment + starter into any AI chat (Gemini/ChatGPT/Claude)
- * and ask it to generate rain, snow, embers, fog, lightning, or magic FX.
- *
- * VARIABLES IN SCOPE:
- *   ctx, width, height, groundY, camX, t (seconds), scale, action (lowercase)
- *
- * RULES:
- * 1. Output ONLY top-level JS statements (NO function() wrapper, NO markdown).
- * 2. Draw ONLY transparent/additive particles or effects over (0..width, 0..height).
- * 3. Never fill opaque rectangles over the whole screen.
- * 4. Declare \`@actions: Light, Storm\` or \`Pulse\` on a \`//\` line (or \`none\`).
- * ============================================================================ */
+  overlay: `// @format: layered_25d
+// @name: Golden Sparks FX
+// @role: overlay
 // @actions: Light, Storm
 const isStorm = String(action || '').toLowerCase() === 'storm';
 ctx.save();
@@ -2276,23 +2197,43 @@ export function AssetSandboxView({
               </button>
             </WarmTooltip>
 
-            <WarmTooltip content="Copy this Asset Type's 2.5D format & instructions to paste into any AI" side="bottom">
+            <WarmTooltip
+              content={`Copy a clean AI chat prompt for ${ROLE_TEMPLATES[assetRole].label}, built by analyzing your Starred 2.5D references`}
+              side="bottom"
+            >
               <button
                 type="button"
                 onClick={() => {
-                  const tplCode =
-                    editorCodeMode === '3d' || view3D
-                      ? NEW_3D_REFERENCE_TEMPLATES[assetRole === 'equipment' ? 'equipment' : 'character']
-                      : NEW_ASSET_REFERENCE_TEMPLATES[assetRole];
+                  const is3dMode = editorCodeMode === '3d' || view3D;
+                  const targetPrompt = buildAssetChatPrompt({
+                    role: assetRole,
+                    assetName: name,
+                    description: visionPromptNote.trim() || description.trim(),
+                    anchor,
+                    gripType,
+                    category,
+                    subCategory,
+                    catalog,
+                    is3D: is3dMode,
+                  });
                   if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                    void navigator.clipboard.writeText(tplCode);
+                    void navigator.clipboard.writeText(targetPrompt);
                   }
-                  setSaveNotice(`Copied ${ROLE_TEMPLATES[assetRole].label} 2.5D format — paste into any AI!`);
+                  if (is3dMode) {
+                    setSaveNotice(`Copied ${ROLE_TEMPLATES[assetRole].label} 3D Three.js AI Prompt — paste into any AI chat!`);
+                  } else {
+                    const refStats = selectAndAnalyzeStarredReferences(assetRole, { catalog });
+                    setSaveNotice(
+                      refStats.usedStarred
+                        ? `Copied ${ROLE_TEMPLATES[assetRole].label} AI Prompt (${refStats.starredCount} Starred ref${refStats.starredCount === 1 ? '' : 's'} analyzed) — paste into any AI chat!`
+                        : `Copied ${ROLE_TEMPLATES[assetRole].label} AI Prompt (${refStats.references.length} Library ref${refStats.references.length === 1 ? '' : 's'} analyzed) — star assets to guide style!`
+                    );
+                  }
                 }}
                 className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/15 px-2.5 py-1 text-[10.5px] font-semibold text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]/50 hover:text-[#F5CE4E]"
               >
                 <Copy className="h-3 w-3" />
-                Copy AI Format
+                Copy AI Prompt
               </button>
             </WarmTooltip>
 
