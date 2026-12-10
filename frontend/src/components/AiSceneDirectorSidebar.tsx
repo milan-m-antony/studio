@@ -7,6 +7,7 @@ import {
   Code2,
   Copy,
   Film,
+  FolderOpen,
   Hammer,
   ImagePlus,
   MessageSquare,
@@ -14,6 +15,7 @@ import {
   Music,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   RefreshCw,
   Send,
   SlidersHorizontal,
@@ -32,7 +34,7 @@ import {
   type UploadedImageDetection,
   type UploadedImageInfo,
 } from '../procedural/director/ollamaDirector.js';
-import { compileCustomDrawCode } from '../procedural/assets/assetRegistry.js';
+import { compileCustomDrawCode, type StoryPack } from '../procedural/assets/assetRegistry.js';
 import type { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
 import type {
   EquipmentBlueprint,
@@ -125,6 +127,10 @@ interface Props {
   onNewChat: () => void;
   onPatchScene?: (patch: Partial<ProceduralSceneState>) => void;
   onLoadSceneState: (next: ProceduralSceneState, autoExport?: boolean) => void;
+  storyPacks?: StoryPack[];
+  activePackId?: string;
+  onSelectPack?: (packId: string) => void;
+  onCreatePack?: (name: string) => void;
 }
 
 const MODE_META: Array<{
@@ -294,7 +300,13 @@ export function AiSceneDirectorSidebar({
   onNewChat,
   onPatchScene,
   onLoadSceneState,
+  storyPacks = [],
+  activePackId = '',
+  onSelectPack,
+  onCreatePack,
 }: Props) {
+  const [showNewPackInput, setShowNewPackInput] = useState(false);
+  const [newPackDraft, setNewPackDraft] = useState('');
   const [input, setInput] = useState('');
   const [showJsonPanel, setShowJsonPanel] = useState(false);
   const [jsonDraft, setJsonDraft] = useState('');
@@ -725,6 +737,66 @@ export function AiSceneDirectorSidebar({
           })}
         </div>
       </div>
+
+      {/* Story Pack Scope Selector (Manual / Auto-Pack + Forge-to-Pack) */}
+      {onSelectPack && (
+        <div className="border-b border-zinc-200/70 dark:border-white/10 px-3 py-1.5 bg-[#F8FAFC]/60 dark:bg-[#0D1018]/60 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <FolderOpen className="h-3 w-3 text-[#F5CE4E] shrink-0" />
+            <select
+              value={activePackId}
+              onChange={(e) => onSelectPack(e.target.value)}
+              aria-label="Active Story Pack"
+              className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] px-2 py-1 text-[10px] font-semibold text-zinc-700 dark:text-zinc-200 truncate"
+            >
+              <option value="">Auto-Pack (All Library → New Story Pack)</option>
+              {storyPacks.map((pack) => (
+                <option key={pack.id} value={pack.id}>
+                  Pack: {pack.name} ({pack.assetIds.length})
+                </option>
+              ))}
+            </select>
+            {onCreatePack && (
+              <WarmTooltip content="Create a dedicated Story Pack folder" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setShowNewPackInput((v) => !v)}
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#11131A] px-1.5 py-1 text-[10px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]"
+                >
+                  <Plus className="h-2.5 w-2.5 text-[#F5CE4E]" />
+                  Pack
+                </button>
+              </WarmTooltip>
+            )}
+          </div>
+          {showNewPackInput && onCreatePack && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newPackDraft.trim()) return;
+                onCreatePack(newPackDraft.trim());
+                setNewPackDraft('');
+                setShowNewPackInput(false);
+              }}
+              className="mt-1.5 flex items-center gap-1"
+            >
+              <input
+                type="text"
+                value={newPackDraft}
+                onChange={(e) => setNewPackDraft(e.target.value)}
+                placeholder="Pack name (e.g. Western Pack)..."
+                className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-[#F5CE4E]"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-[#0A0B0E] dark:bg-[#F5CE4E] px-2 py-1 text-[10px] font-bold text-white dark:text-[#0A0B0E]"
+              >
+                Create
+              </button>
+            </form>
+          )}
+        </div>
+      )}
 
       {/* Collapsible JSON Utility */}
       {showJsonPanel && (

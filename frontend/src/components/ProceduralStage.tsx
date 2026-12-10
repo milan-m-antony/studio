@@ -17,7 +17,16 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../api';
-import { extractActionsFromDrawCode, type StudioAsset } from '../procedural/assets/assetRegistry.js';
+import {
+  addAssetToStoryPack,
+  autoCreateOrUpdateStoryPack,
+  extractActionsFromDrawCode,
+  getCatalogForPack,
+  getStoryPacks,
+  saveStoryPack,
+  type StoryPack,
+  type StudioAsset,
+} from '../procedural/assets/assetRegistry.js';
 import {
   pickBestVoiceForStory,
   type EquipmentBlueprint,
@@ -195,6 +204,8 @@ export function ProceduralStage({
   const [directorBusy, setDirectorBusy] = useState(false);
   const [storyGenerating, setStoryGenerating] = useState(false);
   const [probingOllama, setProbingOllama] = useState(false);
+  const [storyPacks, setStoryPacks] = useState<StoryPack[]>(() => getStoryPacks());
+  const [activePackId, setActivePackId] = useState<string>('');
   const cloudChoiceValue = useMemo(() => {
     const c = settings.providers.cloud_ai;
     if (!c?.api_key?.trim()) return '';
@@ -1898,6 +1909,8 @@ export function ProceduralStage({
               baseUrl: settings.providers.cloud_ai.base_url,
             }
           : undefined;
+      const scopedPackCatalog = activePackId ? getCatalogForPack(activePackId, assetCatalog) : [];
+      const synthCatalog = scopedPackCatalog.length > 0 ? scopedPackCatalog : assetCatalog;
       const synth = await synthesizeStoryAssets(
         {
           title: scriptPlan.title,
@@ -1909,7 +1922,7 @@ export function ProceduralStage({
           sceneTheme: scriptPlan.sceneTheme,
         },
         {
-          assetCatalog,
+          assetCatalog: synthCatalog,
           persistToLibrary: false,
           baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
           model: selectedModel,
@@ -1970,7 +1983,7 @@ export function ProceduralStage({
       }
 
       // Run Production Planner to organize per-scene BGs, multi-actor choreography, interactions, FX/SFX, environment state & licence checks
-      const expandedCatalog = [...assetCatalog, ...newlySavedStudioAssets];
+      const expandedCatalog = [...synthCatalog, ...newlySavedStudioAssets];
       const productionManifest = await planProductionFromScript(
         {
           title: scriptPlan.title,
@@ -2012,6 +2025,25 @@ export function ProceduralStage({
       });
       if (hasCustomMount) {
         combinedAssetIds.delete('horse');
+      }
+
+      // Auto-Pack (Option 2): group all matched existing Library assets + newly forged assets into a dedicated Story Pack folder
+      if (activePackId) {
+        const curPack = storyPacks.find((p) => p.id === activePackId);
+        if (curPack) {
+          saveStoryPack({
+            ...curPack,
+            assetIds: Array.from(new Set([...curPack.assetIds, ...Array.from(combinedAssetIds)])),
+          });
+          setStoryPacks(getStoryPacks());
+        }
+      } else {
+        autoCreateOrUpdateStoryPack({
+          title: scriptPlan.title,
+          theme: scriptPlan.sceneTheme || 'general',
+          assetIds: Array.from(combinedAssetIds),
+        });
+        setStoryPacks(getStoryPacks());
       }
       const manifestShotMap = new Map(
         (productionManifest.sceneShots || []).map((s) => [s.scene, s])
@@ -2514,6 +2546,10 @@ export function ProceduralStage({
           },
         });
       }
+      if (activePackId) {
+        addAssetToStoryPack(activePackId, saved.id);
+        setStoryPacks(getStoryPacks());
+      }
       sfxRef.current?.playSaveChime();
       setMessages((prev) => [
         ...prev,
@@ -2595,6 +2631,14 @@ export function ProceduralStage({
         ttsInfo={ttsInfo}
         sfxEngine={sfxRef.current}
         onSelectModel={handleSelectModelPersist}
+        storyPacks={storyPacks}
+        activePackId={activePackId}
+        onSelectPack={setActivePackId}
+        onCreatePack={(name: string) => {
+          const created = saveStoryPack({ name, strictMode: true, assetIds: [] });
+          setStoryPacks(getStoryPacks());
+          setActivePackId(created.id);
+        }}
         onProbeOllama={handleProbeOllama}
         onSendPrompt={handleSendPrompt}
         onApproveStoryProposal={handleApproveStoryProposal}
@@ -2760,7 +2804,11 @@ export function ProceduralStage({
                       { enabledAssetIds: Array.from(new Set([...sceneState.enabledAssetIds, saved.id])) },
                       true
                     );
-                    sfxRef.current?.playSaveChime();
+                    if (activePackId) {
+        addAssetToStoryPack(activePackId, saved.id);
+        setStoryPacks(getStoryPacks());
+      }
+      sfxRef.current?.playSaveChime();
                     if (saved.drawCode?.trim()) {
                       void appendDatasetRecord({
                         kind: 'forge_asset',
@@ -2898,7 +2946,11 @@ export function ProceduralStage({
                       { enabledAssetIds: Array.from(new Set([...sceneState.enabledAssetIds, saved.id])) },
                       true
                     );
-                    sfxRef.current?.playSaveChime();
+                    if (activePackId) {
+        addAssetToStoryPack(activePackId, saved.id);
+        setStoryPacks(getStoryPacks());
+      }
+      sfxRef.current?.playSaveChime();
                     if (saved.drawCode?.trim()) {
                       void appendDatasetRecord({
                         kind: 'forge_asset',

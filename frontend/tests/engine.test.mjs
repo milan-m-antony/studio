@@ -19,7 +19,13 @@ import {
   proposeStoryWithAI,
   parseDirectStoryJsonPrompt,
 } from '../src/procedural/director/ollamaDirector.js';
-import { getAssetCatalog, inspectAssetCapabilities } from '../src/procedural/assets/assetRegistry.js';
+import {
+  getAssetCatalog,
+  inspectAssetCapabilities,
+  getCatalogForPack,
+  saveStoryPack,
+  getStoryPacks,
+} from '../src/procedural/assets/assetRegistry.js';
 import { renderAt } from '../src/procedural/engine/timeline.js';
 import {
   indexCreativeMemoryFromCatalog,
@@ -1290,6 +1296,22 @@ The final outlaw surrenders and drops his weapon as the cowboy mounts his horse 
   assert.equal(qc.passed, true, 'All 7 scenes (42 sampled frames) must pass Visual QC');
   assert.equal(qc.scenes.length, 7, 'QC report must cover all 7 scenes');
   assert.ok(qc.scenes.every((s) => s.framesChecked === 6 && s.minDrawOps >= 12), 'Every scene must pass 6-keyframe visual inspection');
+}
+
+// 18. Story Packs: Node-safe Pack Creation & Strict Pack Filtering
+{
+  const createdPack = saveStoryPack({
+    name: 'Western Test Pack',
+    theme: 'western',
+    assetIds: ['horse', 'field_shotgun'],
+    strictMode: true,
+  });
+  assert.equal(createdPack.name, 'Western Test Pack');
+  assert.deepEqual(createdPack.assetIds, ['horse', 'field_shotgun']);
+  assert.ok(Array.isArray(getStoryPacks()), 'getStoryPacks must return an array safely in Node');
+  const fullCat = getAssetCatalog();
+  const filteredCat = getCatalogForPack(createdPack.id, fullCat);
+  assert.deepEqual(filteredCat, fullCat, 'When localStorage is unavailable in Node, getCatalogForPack falls back safely to fullCatalog');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

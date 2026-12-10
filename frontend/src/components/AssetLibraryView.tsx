@@ -12,12 +12,18 @@ import {
 import {
   ASSET_CATEGORIES,
   MAX_ASSETS_PER_FOLDER,
+  addAssetToStoryPack,
   createCustomFolder,
   deleteCustomFolder,
+  deleteStoryPack,
   getFolderStructure,
   getRagReferenceAssetIds,
+  getStoryPacks,
   partitionCategoryIntoSets,
+  removeAssetFromStoryPack,
+  saveStoryPack,
   toggleRagReferenceAsset,
+  type StoryPack,
   type StudioAsset,
 } from '../procedural/assets/assetRegistry.js';
 import { AssetHoverPreview } from './AssetHoverPreview';
@@ -71,6 +77,10 @@ export function AssetLibraryView({
   const [query, setQuery] = useState('');
 
   const [folderTick, setFolderTick] = useState(0);
+  const [storyPacks, setStoryPacks] = useState<StoryPack[]>(() => getStoryPacks());
+  const [selectedPackId, setSelectedPackId] = useState<string>('');
+  const [showPackForm, setShowPackForm] = useState(false);
+  const [newPackName, setNewPackName] = useState('');
   const [showFolderForm, setShowFolderForm] = useState(false);
   const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set(getRagReferenceAssetIds()));
   const [starredOnly, setStarredOnly] = useState(false);
@@ -116,9 +126,16 @@ export function AssetLibraryView({
       .map(([tag]) => tag);
   }, [catalog]);
 
+  const selectedPack = useMemo(
+    () => storyPacks.find((p) => p.id === selectedPackId) || null,
+    [storyPacks, selectedPackId]
+  );
+
   const filteredAssets = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const packSet = selectedPack ? new Set(selectedPack.assetIds) : null;
     return catalog.filter((a) => {
+      if (packSet && !packSet.has(a.id)) return false;
       if (selectedCategory !== 'All' && a.category !== selectedCategory) return false;
       if (selectedSubCategory !== 'All' && (a.subCategory || 'Custom') !== selectedSubCategory) {
         return false;
@@ -135,7 +152,7 @@ export function AssetLibraryView({
         (a.tags || []).some((t) => t.includes(q))
       );
     });
-  }, [catalog, selectedCategory, selectedSubCategory, selectedTag, scopeFilter, enabledSet, query, starredOnly, starredIds]);
+  }, [catalog, selectedCategory, selectedSubCategory, selectedTag, scopeFilter, enabledSet, query, starredOnly, starredIds, selectedPack]);
 
   const groupedFolders = useMemo(() => {
     const cats =
@@ -305,6 +322,15 @@ export function AssetLibraryView({
               Refs ({starredIds.size})
             </button>
 
+            <button
+              type="button"
+              onClick={() => setShowPackForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/15 bg-[#F4F6FA] dark:bg-[#11131A] px-3 py-1.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:border-[#F5CE4E]"
+            >
+              <FolderPlus className="h-3.5 w-3.5 text-amber-500 dark:text-[#F5CE4E]" />
+              New Pack
+            </button>
+
             <WarmTooltip content="Create a new Category Folder or Sub-Category" side="bottom">
               <button
                 type="button"
@@ -349,6 +375,80 @@ export function AssetLibraryView({
             </WarmTooltip>
           </div>
         </div>
+
+        {/* Story Packs Strip */}
+        {(storyPacks.length > 0 || showPackForm) && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mr-1">
+              Story Packs:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedPackId('')}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border transition-colors ${
+                !selectedPackId
+                  ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                  : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300'
+              }`}
+            >
+              All ({catalog.length})
+            </button>
+            {storyPacks.map((pack) => {
+              const active = selectedPackId === pack.id;
+              return (
+                <div key={pack.id} className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] pl-2.5 pr-1.5 py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPackId(active ? '' : pack.id)}
+                    className={`text-[11px] font-semibold ${active ? 'text-amber-600 dark:text-[#F5CE4E]' : 'text-zinc-700 dark:text-zinc-200'}`}
+                  >
+                    {pack.name} ({pack.assetIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = deleteStoryPack(pack.id);
+                      setStoryPacks(next);
+                      if (selectedPackId === pack.id) setSelectedPackId('');
+                    }}
+                    aria-label={`Delete pack ${pack.name}`}
+                    className="text-[10px] text-zinc-400 hover:text-red-400 px-1"
+                  >
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            {showPackForm && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newPackName.trim()) return;
+                  const created = saveStoryPack({ name: newPackName.trim(), strictMode: true, assetIds: [] });
+                  setStoryPacks(getStoryPacks());
+                  setSelectedPackId(created.id);
+                  setNewPackName('');
+                  setShowPackForm(false);
+                }}
+                className="inline-flex items-center gap-1.5 ml-1"
+              >
+                <input
+                  type="text"
+                  value={newPackName}
+                  onChange={(e) => setNewPackName(e.target.value)}
+                  placeholder="Pack name (e.g. Western Pack)..."
+                  className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#08090F] px-2.5 py-1 text-xs text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-[#F5CE4E]"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-[#0A0B0E] dark:bg-[#F5CE4E] px-2.5 py-1 text-xs font-bold text-white dark:text-[#0A0B0E]"
+                >
+                  Save Pack
+                </button>
+              </form>
+            )}
+          </div>
+        )}
 
         {/* Collapsible New Category / Sub-Category Drawer */}
         {showFolderForm && (
@@ -506,6 +606,37 @@ export function AssetLibraryView({
                           label={`Hold to delete ${item.name}`}
                           onConfirm={() => onDeleteCustomAsset(item.id)}
                         />
+                        {storyPacks.length > 0 && (
+                          <WarmTooltip
+                            content={
+                              selectedPack
+                                ? `Remove ${item.name} from ${selectedPack.name}`
+                                : `Add ${item.name} to ${storyPacks[0].name}`
+                            }
+                            side="top"
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const targetPack = selectedPack || storyPacks[0];
+                                if (!targetPack) return;
+                                const inPack = targetPack.assetIds.includes(item.id);
+                                const updated = inPack
+                                  ? removeAssetFromStoryPack(targetPack.id, item.id)
+                                  : addAssetToStoryPack(targetPack.id, item.id);
+                                setStoryPacks(updated);
+                              }}
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border transition-colors ${
+                                (selectedPack || storyPacks[0]).assetIds.includes(item.id)
+                                  ? 'border-amber-400/50 bg-amber-500/15 text-amber-500 dark:text-[#F5CE4E]'
+                                  : 'border-zinc-200 dark:border-white/15 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
+                              }`}
+                            >
+                              {(selectedPack || storyPacks[0]).assetIds.includes(item.id) ? 'In Pack' : '+ Pack'}
+                            </button>
+                          </WarmTooltip>
+                        )}
                         <WarmTooltip content={isEnabled ? `Remove ${item.name}` : `Add ${item.name} to scene`} side="top">
                           <button
                             type="button"
