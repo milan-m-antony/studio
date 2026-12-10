@@ -174,6 +174,104 @@ export function drawEnvironmentBackdrop(ctx, metrics, t, camX, palette, mood, sc
     return;
   }
 
+  if (sceneTheme === 'western') {
+    const bg = ctx.createLinearGradient(0, -H * 0.25, 0, groundY);
+    bg.addColorStop(0, '#1e1b2e');
+    bg.addColorStop(0.45, '#9a3412');
+    bg.addColorStop(0.82, '#ea580c');
+    bg.addColorStop(1, '#fdba74');
+    ctx.fillStyle = bg;
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+
+    // Warm desert setting sun
+    const sunX = W * 0.72 - camX * 0.05;
+    const sunY = groundY - 82 * scale;
+    const sunG = ctx.createRadialGradient(sunX, sunY, 6 * scale, sunX, sunY, 54 * scale);
+    sunG.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
+    sunG.addColorStop(0.4, 'rgba(251, 146, 60, 0.55)');
+    sunG.addColorStop(1, 'rgba(251, 146, 60, 0)');
+    ctx.fillStyle = sunG;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 54 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Distant canyon mesas (0.14x parallax)
+    const mesaStep = 140 * scale;
+    const mesaOff = -((camX * 0.14) % mesaStep);
+    ctx.fillStyle = '#5b2316';
+    for (let i = -2; i < Math.ceil(W / mesaStep) + 3; i++) {
+      const mx = i * mesaStep + mesaOff;
+      const mh = (46 + seededRandom(i + 3) * 44) * scale;
+      ctx.beginPath();
+      ctx.moveTo(mx, groundY);
+      ctx.lineTo(mx + 22 * scale, groundY - mh);
+      ctx.lineTo(mx + 92 * scale, groundY - mh);
+      ctx.lineTo(mx + 122 * scale, groundY);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Midground wooden frontier buildings / saloon silhouettes (0.36x parallax)
+    const townStep = 128 * scale;
+    const townOff = -((camX * 0.36) % townStep);
+    for (let i = -2; i < Math.ceil(W / townStep) + 3; i++) {
+      const tx = i * townStep + townOff;
+      const th = (58 + seededRandom(i + 19) * 34) * scale;
+      const tw = 74 * scale;
+      const isSaloon = Math.abs(i) % 2 === 0;
+      // Timber facade + stepped Western false-front parapet
+      ctx.fillStyle = '#331b12';
+      ctx.fillRect(tx, groundY - th, tw, th);
+      ctx.fillStyle = '#472518';
+      ctx.fillRect(tx - 5 * scale, groundY - th - 12 * scale, tw + 10 * scale, 12 * scale);
+      ctx.fillRect(tx + 8 * scale, groundY - th - 20 * scale, tw - 16 * scale, 8 * scale);
+      // Porch overhang & support posts
+      ctx.fillStyle = '#24120c';
+      ctx.fillRect(tx - 6 * scale, groundY - 26 * scale, tw + 12 * scale, 4 * scale);
+      ctx.fillRect(tx + 2 * scale, groundY - 22 * scale, 3 * scale, 22 * scale);
+      ctx.fillRect(tx + tw - 5 * scale, groundY - 22 * scale, 3 * scale, 22 * scale);
+      // Warm lit windows + saloon swinging doors
+      ctx.fillStyle = 'rgba(253, 186, 116, 0.56)';
+      ctx.fillRect(tx + 12 * scale, groundY - th + 14 * scale, 15 * scale, 16 * scale);
+      ctx.fillRect(tx + tw - 27 * scale, groundY - th + 14 * scale, 15 * scale, 16 * scale);
+      if (isSaloon) {
+        ctx.fillStyle = '#1e100a';
+        ctx.fillRect(tx + tw * 0.5 - 10 * scale, groundY - 22 * scale, 20 * scale, 22 * scale);
+        ctx.fillStyle = '#7c2d12';
+        ctx.fillRect(tx + tw * 0.5 - 9 * scale, groundY - 18 * scale, 8 * scale, 13 * scale);
+        ctx.fillRect(tx + tw * 0.5 + 1 * scale, groundY - 18 * scale, 8 * scale, 13 * scale);
+      } else {
+        // Saguaro cactus between buildings
+        const cx = tx + tw + 22 * scale;
+        ctx.fillStyle = '#2f3e1e';
+        ctx.fillRect(cx - 2.5 * scale, groundY - 28 * scale, 5 * scale, 28 * scale);
+        ctx.fillRect(cx - 8 * scale, groundY - 20 * scale, 6 * scale, 3 * scale);
+        ctx.fillRect(cx - 8 * scale, groundY - 26 * scale, 3 * scale, 8 * scale);
+        ctx.fillRect(cx + 2.5 * scale, groundY - 16 * scale, 6 * scale, 3 * scale);
+        ctx.fillRect(cx + 6 * scale, groundY - 23 * scale, 3 * scale, 9 * scale);
+      }
+    }
+
+    // Dusty frontier ground & wagon tracks
+    const gGrad = ctx.createLinearGradient(0, groundY, 0, H * 1.25);
+    gGrad.addColorStop(0, '#7c3f1d');
+    gGrad.addColorStop(1, '#3b1d0e');
+    ctx.fillStyle = gGrad;
+    ctx.fillRect(-W * 0.35, groundY, W * 1.7, H * 0.75);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
+    ctx.lineWidth = 2 * scale;
+    for (const ry of [groundY + 14 * scale, groundY + 26 * scale]) {
+      ctx.beginPath();
+      ctx.moveTo(-W * 0.2, ry);
+      ctx.lineTo(W * 1.2, ry);
+      ctx.stroke();
+    }
+    if (extra?.environmentState && typeof extra.environmentState === 'object') {
+      drawEnvironmentStateOverlay(ctx, metrics, t, extra.environmentState);
+    }
+    return;
+  }
+
   if (sceneTheme === 'cyber') {
     const bg = ctx.createLinearGradient(0, -H * 0.25, 0, groundY);
     bg.addColorStop(0, '#040714');
@@ -1174,6 +1272,52 @@ export function drawEnvironmentStateOverlay(ctx, metrics, t, envState) {
         ctx.lineTo(rx - 4 * scale, ry + 13 * scale);
         ctx.stroke();
       }
+    }
+  }
+  if (Number(envState.quakeIntensity) > 0.05 || Number(envState.debrisIntensity) > 0.05) {
+    const qAmt = clamp(envState.quakeIntensity ?? envState.debrisIntensity ?? 0.6, 0, 1.4);
+    const dAmt = clamp(envState.debrisIntensity ?? qAmt, 0, 1.4);
+    // Ground fissures & shaking/tilting crumbling building blocks
+    ctx.globalAlpha = 0.68 * Math.min(1, qAmt + 0.25);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.0 * scale;
+    for (let f = 0; f < 4; f++) {
+      const fx = W * (0.14 + f * 0.23);
+      ctx.beginPath();
+      ctx.moveTo(fx, groundY);
+      ctx.lineTo(fx - 7 * scale, groundY + 12 * scale);
+      ctx.lineTo(fx + 5 * scale, groundY + 24 * scale);
+      ctx.stroke();
+    }
+    // Tilting collapsing building silhouettes on horizon edges
+    const shakeOff = Math.sin(t * 28) * 3.5 * scale * qAmt;
+    for (let b = 0; b < 3; b++) {
+      const bx = b === 0 ? W * 0.08 : b === 1 ? W * 0.82 : W * 0.64;
+      const bw = (32 + b * 9) * scale;
+      const bh = (68 + (b % 2) * 28) * scale;
+      ctx.save();
+      ctx.translate(bx + shakeOff, groundY);
+      ctx.rotate((b % 2 === 0 ? -1 : 1) * 0.09 * dAmt);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+      ctx.fillRect(-bw * 0.5, -bh, bw, bh);
+      ctx.restore();
+    }
+    // Falling concrete debris & rising dust plumes
+    const debrisCount = Math.round(14 * dAmt);
+    for (let d = 0; d < debrisCount; d++) {
+      const dx = (seededRandom(d * 23 + 7) * W * 0.9 + W * 0.05 + Math.sin(t * 2 + d) * 6 * scale);
+      const dy = ((seededRandom(d * 29 + 11) * groundY * 0.75 + t * (125 + d * 11) * scale) % Math.max(40, groundY));
+      const sz = (2.6 + (d % 4) * 1.4) * scale;
+      ctx.fillStyle = d % 2 === 0 ? 'rgba(100, 116, 139, 0.85)' : 'rgba(51, 65, 85, 0.88)';
+      ctx.fillRect(dx, dy, sz, sz * 0.8);
+    }
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+    for (let c = 0; c < 5; c++) {
+      const cx = W * (0.12 + c * 0.19) + Math.sin(t * 1.6 + c) * 8 * scale;
+      const cy = groundY - (8 + (c % 2) * 6) * scale;
+      ctx.beginPath();
+      ctx.arc(cx, cy, (18 + c * 4) * scale * dAmt, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
   ctx.restore();

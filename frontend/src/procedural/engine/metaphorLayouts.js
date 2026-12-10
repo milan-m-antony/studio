@@ -995,9 +995,11 @@ export function renderMetaphorStoryLayout({
 
   // Comic Speech Bubbles (`state.speechBubbles` + `activeShot.speechBubble`)
   const bubbleCue =
-    (Array.isArray(state.speechBubbles) && state.speechBubbles.find((b) => t >= b.start && t <= b.end)) ||
-    (activeShot?.speechBubble ? { text: activeShot.speechBubble, speaker: 'crowd' } : null);
-  if (bubbleCue?.text) {
+    state.speechBubblesEnabled === false
+      ? null
+      : (Array.isArray(state.speechBubbles) && state.speechBubbles.find((b) => t >= b.start && t <= b.end)) ||
+        (activeShot?.speechBubble ? { text: activeShot.speechBubble, speaker: 'crowd' } : null);
+  if (state.speechBubblesEnabled !== false && bubbleCue?.text) {
     const bx = bubbleCue.xPct ? W * bubbleCue.xPct : bubbleCue.speaker === 'hero' ? W * 0.66 : W * 0.42;
     const by = bubbleCue.yPct ? H * bubbleCue.yPct : H * 0.34;
     drawComicSpeechBubble(ctx, bx, by, bubbleCue.text, scale, W * 0.72, 'down');

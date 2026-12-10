@@ -50,6 +50,7 @@ import {
 import { drawKineticSpeedLines, interpolate, noise1D, spring, springOvershoot, squashStretch } from './motionHelpers.js';
 import { drawComicSpeechBubble, drawVolumetricSpotlightCone, renderMetaphorStoryLayout } from './metaphorLayouts.js';
 import { getTheatreValuesAtTime } from './theatreBridge.js';
+import { enforceBiomeWeather, evaluateScenePhysicsAt } from './physicsSolver.js';
 
 let cachedGlowCanvas = null;
 let cachedGlowCtx = null;
@@ -992,6 +993,31 @@ function renderSceneInteractionsAndFx(ctx, glowCtx, metrics, activeShot, shotPro
     } else if (kind === 'impact_sparks' || kind === 'sparks' || kind === 'dust_burst') {
       drawDustPlume(ctx, fxX, groundY, 1, scale, fx.intensity ?? 0.85, t);
       drawHitSplatter(ctx, fxX, fxY, 1, scale * 0.85, fx.intensity ?? 0.85, t, false);
+    } else if (kind === 'falling_debris' || kind === 'collapsing_buildings') {
+      drawDustPlume(ctx, fxX, groundY, 1, scale * 1.15, fx.intensity ?? 0.9, t);
+      ctx.save();
+      ctx.fillStyle = 'rgba(71, 85, 105, 0.9)';
+      for (let d = 0; d < 8; d++) {
+        const dx = fxX + ((d - 3.5) * 16 + Math.sin(t * 3 + d) * 6) * scale;
+        const dy = ((localP * groundY * 0.85 + d * 28 * scale) % Math.max(40, groundY));
+        ctx.fillRect(dx, dy, (4 + (d % 3) * 2) * scale, (3 + (d % 2) * 2) * scale);
+      }
+      ctx.restore();
+    } else if (kind === 'rescue_lift') {
+      const heroPt = actorPosMap.get('hero_1');
+      const rx = heroPt ? heroPt.x : fxX;
+      const ry = heroPt ? heroPt.y - 36 * scale : fxY;
+      for (const targetCtx of glowCtx ? [ctx, glowCtx] : [ctx]) {
+        targetCtx.save();
+        const rg = targetCtx.createRadialGradient(rx, ry, 4 * scale, rx, ry, 48 * scale);
+        rg.addColorStop(0, 'rgba(254, 249, 195, 0.65)');
+        rg.addColorStop(1, 'rgba(250, 204, 21, 0)');
+        targetCtx.fillStyle = rg;
+        targetCtx.beginPath();
+        targetCtx.arc(rx, ry, 48 * scale, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.restore();
+      }
     } else if (kind === 'heat_beam') {
       const hx = clampNumber(Number(fx.targetX ?? 0.7) * W, 0, W, W * 0.7);
       const hy = clampNumber(Number(fx.targetY ?? 0.54) * H, 0, H, groundY - 40 * scale);
@@ -1776,15 +1802,20 @@ export function renderAt(
       pivotY = currCam.py;
     }
 
+    const quakeEnv = clampNumber(activeShot?.environmentState?.quakeIntensity, 0, 1.5, 0);
     const hasImpactCue =
+      quakeEnv > 0.05 ||
       shotCam === 'impact_closeup' ||
-      /\b(impact|clash|hit|strike|burst|boom|explode|shockwave|collide)\b/.test(shotText);
+      /\b(impact|clash|hit|strike|burst|boom|explode|shockwave|collide|earthquake|quake|collaps)\b/.test(shotText);
     if (hasImpactCue) {
-      const impactEnv = hasDiscreteShots
-        ? smoothstep(0.06, 0.24, shotProg) * (1 - smoothstep(0.35, 0.72, shotProg))
-        : isArenaCombat
-        ? Math.abs(Math.sin(t * 6.5))
-        : smoothstep(7.8, 8.6, u) * (1 - smoothstep(8.6, 9.6, u));
+      const impactEnv =
+        quakeEnv > 0.05
+          ? quakeEnv
+          : hasDiscreteShots
+          ? smoothstep(0.06, 0.24, shotProg) * (1 - smoothstep(0.35, 0.72, shotProg))
+          : isArenaCombat
+          ? Math.abs(Math.sin(t * 6.5))
+          : smoothstep(7.8, 8.6, u) * (1 - smoothstep(8.6, 9.6, u));
       const shakeScale = clampNumber(state.cameraShake, 0, 2.0, 1.0);
       shakeX = (Math.sin(t * 58) + 0.45 * Math.sin(t * 91)) * 3.2 * scale * impactEnv * shakeScale;
       shakeY = (Math.cos(t * 47) + 0.35 * Math.cos(t * 79)) * 2.2 * scale * impactEnv * shakeScale;
@@ -1864,8 +1895,6 @@ export function renderAt(
       : /\b(mountain|cliff|summit|peak|ridge|volcano|snow|hill)\b/.test(shotText)
       ? 'mountain'
       : state.sceneTheme || 'forest');
-  ctx.save();
-  ctx.translate(-panOffsetX * 0.65, -panOffsetY * 0.5);
   const explicitBgId = typeof activeShot?.bgAssetId === 'string' ? activeShot.bgAssetId.trim() : '';
   const explicitBgAsset =
     explicitBgId && explicitBgId !== '__builtin__'
@@ -1881,14 +1910,24 @@ export function renderAt(
       : customBgs;
   const usesCustomBgLayer = activeBgList.length > 0;
 
+  ctx.save();
+  if (!usesCustomBgLayer) {
+    ctx.translate(-panOffsetX * 0.65, -panOffsetY * 0.5);
+  }
+
   if (usesCustomBgLayer) {
     ctx.fillStyle = palette.skyTop || '#07080d';
-    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
-    const fallbackFloor = ctx.createLinearGradient(0, groundY, 0, H * 1.35);
+    ctx.fillRect(-W * 0.4, -H * 0.4, W * 1.8, H * 1.8);
+    const fallbackFloor = ctx.createLinearGradient(0, groundY, 0, H * 1.4);
     fallbackFloor.addColorStop(0, palette.groundTop || '#262330');
     fallbackFloor.addColorStop(1, '#0b0d14');
     ctx.fillStyle = fallbackFloor;
-    ctx.fillRect(-W * 0.35, groundY, W * 1.7, H * 0.75);
+    ctx.fillRect(-W * 0.4, groundY, W * 1.8, H * 0.85);
+    // Apply 1.08x overscan centered on stage so custom 0..W x 0..H backgrounds always fill edge-to-edge under pan/shake/tilt
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.5);
+    ctx.scale(1.08, 1.08);
+    ctx.translate(-W * 0.5, -H * 0.5);
     for (const bgAsset of activeBgList) {
       const customBgAct = state.customAssetActions?.[bgAsset.id];
       const resolvedBgAct =
@@ -1907,6 +1946,7 @@ export function renderAt(
         glowCtx,
       });
     }
+    ctx.restore();
     if (activeShot?.environmentState) {
       drawEnvironmentStateOverlay(ctx, metrics, t, activeShot.environmentState);
     }
@@ -1984,6 +2024,36 @@ export function renderAt(
   if (hasDroppedGear && (hasPerSceneBindings || template === 'rescue')) {
     drawDroppedGear(ctx, targetScreenX, groundY, scale);
   }
+  const isContinuityDisarmed = activeShot?.continuity?.opponentWeaponState === 'disarmed_dropped';
+  if (activeShot) {
+    const localShotSec = Math.max(0, t - Number(activeShot.start ?? 0));
+    const phys = evaluateScenePhysicsAt(activeShot, localShotSec, W, H, groundY, scale);
+    for (const wBody of phys.droppedWeapons) {
+      ctx.save();
+      ctx.translate(wBody.x, wBody.y);
+      ctx.rotate(wBody.angleRad);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-wBody.w * 0.5, -wBody.h * 0.5, wBody.w, wBody.h * 0.65);
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(-wBody.w * 0.5, 0, wBody.w * 0.35, wBody.h * 0.75);
+      ctx.restore();
+    }
+    for (const dBody of phys.debrisBodies) {
+      ctx.save();
+      ctx.translate(dBody.x, dBody.y);
+      ctx.rotate(dBody.angleRad);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-dBody.w * 0.5, -dBody.h * 0.5, dBody.w, dBody.h);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(-dBody.w * 0.3, -dBody.h * 0.3, dBody.w * 0.5, dBody.h * 0.4);
+      ctx.restore();
+    }
+    if (isContinuityDisarmed && phys.droppedWeapons.length === 0) {
+      drawDroppedGear(ctx, targetScreenX + 18 * scale, groundY, scale * 0.9);
+    }
+  } else if (isContinuityDisarmed) {
+    drawDroppedGear(ctx, targetScreenX + 18 * scale, groundY, scale * 0.9);
+  }
 
   let horseAnchors = null;
   const hasAnyMount = hasHorse || Boolean(customMountAsset);
@@ -2027,14 +2097,17 @@ export function renderAt(
     const mountNameLow = `${customMountAsset.name || ''} ${(customMountAsset.tags || []).join(' ')}`.toLowerCase();
     const isLargeMount = /\b(horse|camel|elephant|sleigh|car|wagon)\b/.test(mountNameLow);
     const mountScaleMul = isLargeMount ? 1.36 : 1.24;
-    const isMountMoving = hasDiscreteShots
-      ? shotCam === 'wide_establishing' || shotCam === 'action_tracking' || /\b(ride|gallop|trot|run|drive|glide)\b/.test(shotText)
+    const isMountStopped = /\b(stop|stops|stopped|halt|halts|wait|waits|stand|stands)\b/.test(shotText) && !/\b(gallop|ride|rides|riding|trot|charge)\b/.test(shotText);
+    const isMountMoving = isMountStopped
+      ? false
+      : hasDiscreteShots
+      ? shotCam === 'wide_establishing' || shotCam === 'action_tracking' || /\b(ride|rides|riding|gallop|trot|run|drive|glide)\b/.test(shotText)
       : u < 4.7;
     const mountAction = resolveCustomAssetAction(
       customMountAsset,
       shotText,
       activeShot?.action || '',
-      isMountMoving ? 'trot' : 'idle',
+      isMountMoving ? 'gallop' : 'idle',
       state.mood
     );
     const gallopBob = isMountMoving ? Math.sin(t * 10.5) * 2.4 * scale : Math.sin(t * 2.4) * 0.6 * scale;
@@ -2154,13 +2227,18 @@ export function renderAt(
       }
 
       const actorAsset = catalog.find((a) => a.id === actor.assetId);
-      // Let the primary hero stage pipeline render __hero__ or heroOverrideChar with full physics, actions, grips & companions
+      // Let the primary hero / mount stage pipeline render __hero__, heroOverrideChar, or customMountAsset once
       const isPrimaryHeroSlot =
         actor.assetId === '__hero__' ||
         actor.id === 'hero_1' ||
         (heroOverrideChar && actorAsset && actorAsset.id === heroOverrideChar.id);
+      const isPrimaryMountSlot = Boolean(customMountAsset && actorAsset && actorAsset.id === customMountAsset.id);
       if (isPrimaryHeroSlot) {
         if (!heroActorSpec) heroActorSpec = actor;
+        return;
+      }
+      if (isPrimaryMountSlot) {
+        renderedCustomActorIds.add(customMountAsset.id);
         return;
       }
 
@@ -2436,24 +2514,8 @@ export function renderAt(
       isTalking: activeSpeaker === 'opponent',
     });
     fallenAnchors = { graspHandWorld: oppAnchors.handWorld };
-  } else if (template === 'standoff' || template === 'chase') {
-    const isDefeatedInScene =
-      hasDiscreteShots &&
-      ((victoryShotIdx >= 0 && shotIndex >= victoryShotIdx) ||
-        /\b(defeat|fallen|vanquish|knocked|collapse)\b/.test(shotText));
-    const defeatFallProg = isDefeatedInScene
-      ? shotIndex === victoryShotIdx
-        ? smoothstep(0.0, 0.35, shotProg)
-        : 1
-      : 0;
-    const liftVal =
-      compPose === 'fallen'
-        ? 0
-        : compPose === 'kneeling'
-        ? 0.55
-        : isDefeatedInScene
-        ? lerp(0.55, 0, defeatFallProg)
-        : 1;
+  } else if (!hasShotActors && template === 'rescue') {
+    const liftVal = compPose === 'fallen' ? 0 : compPose === 'kneeling' ? 0.55 : 0.2;
     fallenAnchors = drawFallenStickMan(
       ctx,
       targetScreenX,
@@ -2787,15 +2849,26 @@ export function renderAt(
   }
 
   const heroVisible = state.heroVisible !== false;
-  const helperAnchors = !heroVisible
+  const mountHasBuiltInRider = Boolean(
+    customMountAsset &&
+      /\b(riding|rider|cowboy|jockey|knight)\b/i.test(
+        `${customMountAsset.name || ''} ${(customMountAsset.tags || []).join(' ')}`
+      )
+  );
+  const alignedHeroScreenX =
+    isRiding && mountBlend > 0.15 && horseAnchors?.saddleWorld
+      ? lerp(helperScreenX, horseAnchors.saddleWorld.x, mountBlend)
+      : helperScreenX;
+  const hideHeroOnBuiltInRiderMount = mountHasBuiltInRider && isRiding && mountBlend > 0.6;
+  const helperAnchors = !heroVisible || hideHeroOnBuiltInRiderMount
     ? {
-        primaryGrip: { x: helperScreenX + 16 * heroS, y: heroGroundY - 46 * heroS },
-        supportGrip: { x: helperScreenX + 8 * heroS, y: heroGroundY - 44 * heroS },
-        handWorld: { x: helperScreenX + 14 * heroS, y: heroGroundY - 44 * heroS },
-        lanternHandWorld: { x: helperScreenX - 10 * heroS, y: heroGroundY - 42 * heroS },
-        headWorld: { x: helperScreenX, y: heroGroundY - 78 * heroS },
-        torsoWorld: { x: helperScreenX, y: heroGroundY - 52 * heroS },
-        groundWorld: { x: helperScreenX, y: heroGroundY },
+        primaryGrip: { x: alignedHeroScreenX + 16 * heroS, y: heroGroundY - 46 * heroS },
+        supportGrip: { x: alignedHeroScreenX + 8 * heroS, y: heroGroundY - 44 * heroS },
+        handWorld: { x: alignedHeroScreenX + 14 * heroS, y: heroGroundY - 44 * heroS },
+        lanternHandWorld: { x: alignedHeroScreenX - 10 * heroS, y: heroGroundY - 42 * heroS },
+        headWorld: { x: alignedHeroScreenX, y: heroGroundY - 78 * heroS },
+        torsoWorld: { x: alignedHeroScreenX, y: heroGroundY - 52 * heroS },
+        groundWorld: { x: alignedHeroScreenX, y: heroGroundY },
       }
     : heroOverrideChar
     ? (() => {
@@ -2812,14 +2885,15 @@ export function renderAt(
           : resolveCustomAssetAction(heroOverrideChar, shotText, activeShot?.action || '', defaultHeroAct, state.mood);
         const heroDrawX =
           hasDiscreteShots && unrenderedOpponents.length === 0 && !isBeastStory && !isGhostStory && template !== 'rescue'
-            ? lerp(helperScreenX, W * 0.48, 0.45)
-            : helperScreenX;
+            ? lerp(alignedHeroScreenX, W * 0.48, 0.45)
+            : alignedHeroScreenX;
         const flyElev =
           heroActorSpec && Array.isArray(heroActorSpec.path) && heroActorSpec.path.some((pt) => Number.isFinite(Number(pt?.yPct)))
             ? Math.max(0, groundY - evaluateActorPath(heroActorSpec, shotProg, W, H, groundY).y)
             : 0;
         const effectiveHeroY = heroGroundY - flyElev;
         actorPosMap.set('hero_1', { x: heroDrawX, y: effectiveHeroY, scale: heroScaleMul, facing: 'right' });
+        renderedCustomActorIds.add(heroOverrideChar.id);
         renderCustomSceneLayer(ctx, heroOverrideChar, {
           x: heroDrawX,
           y: effectiveHeroY,
@@ -2858,10 +2932,10 @@ export function renderAt(
             ? Math.max(0, groundY - evaluateActorPath(heroActorSpec, shotProg, W, H, groundY).y)
             : 0;
         const effectiveHeroY = heroGroundY - flyElev;
-        actorPosMap.set('hero_1', { x: helperScreenX, y: effectiveHeroY, scale: heroScaleMul, facing: 'right' });
+        actorPosMap.set('hero_1', { x: alignedHeroScreenX, y: effectiveHeroY, scale: heroScaleMul, facing: 'right' });
         return drawHelperStickMan(ctx, {
           t: t * tMult,
-          helperScreenX,
+          helperScreenX: alignedHeroScreenX,
           groundY: effectiveHeroY,
           scale: heroS,
           isRiding,
@@ -2961,7 +3035,23 @@ export function renderAt(
     ...helperAnchors,
     ...(horseAnchors || {}),
   };
-  const unrenderedChars = customChars.filter((c) => !renderedCustomActorIds.has(c.id));
+  const renderedNames = new Set(
+    [
+      heroOverrideChar?.name,
+      ...Array.from(renderedCustomActorIds)
+        .map((id) => catalog.find((a) => a.id === id)?.name)
+        .filter(Boolean),
+    ]
+      .filter(Boolean)
+      .map((n) => String(n).trim().toLowerCase())
+  );
+  const unrenderedChars = customChars.filter((c) => {
+    if (renderedCustomActorIds.has(c.id)) return false;
+    const normName = String(c.name || '').trim().toLowerCase();
+    if (normName && renderedNames.has(normName)) return false;
+    if (normName) renderedNames.add(normName);
+    return true;
+  });
   unrenderedChars.forEach((charAsset, idx) => {
     const defaultCharAct = hasDiscreteShots ? shotAction : isWalking ? 'walk' : 'idle';
     const resolvedCharAct =
@@ -3109,12 +3199,27 @@ export function renderAt(
       : state.ambientParticleMode && state.ambientParticleMode !== 'preset'
       ? state.ambientParticleMode
       : palette.particleMode;
-  const effectiveParticleMode =
-    rawParticleMode === 'rain' &&
-    (state.sceneTheme === 'market' || state.sceneTheme === 'workshop') &&
-    !/\b(rain|storm|downpour|thunder)\b/.test(storyContext)
-      ? 'fireflies'
-      : rawParticleMode;
+  const isDryOrDesertTheme =
+    resolvedShotTheme === 'western' ||
+    resolvedShotTheme === 'arena' ||
+    resolvedShotTheme === 'market' ||
+    resolvedShotTheme === 'workshop' ||
+    state.sceneTheme === 'western' ||
+    /\b(cowboy|western|desert|saloon|outlaw|gunslinger|frontier|mesa|canyon)\b/.test(storyContext);
+  const scriptMentionsRain = /\b(rain|storm|downpour|thunder|monsoon)\b/.test(storyContext);
+  const isWesternOrDesert =
+    resolvedShotTheme === 'western' ||
+    state.sceneTheme === 'western' ||
+    /\b(cowboy|western|desert|saloon|outlaw|gunslinger|frontier|mesa|canyon)\b/.test(storyContext);
+  const effectiveParticleMode = enforceBiomeWeather(
+    isWesternOrDesert ? 'western' : resolvedShotTheme,
+    rawParticleMode,
+    storyContext
+  );
+  const effectiveHybridFx =
+    isDryOrDesertTheme && !scriptMentionsRain && hybridFx?.rainStreaks
+      ? { ...hybridFx, rainStreaks: false }
+      : hybridFx;
   drawMotivatedLightSource(ctx, W, H, t, activeLightSource);
   if (glowCtx && activeLightSource.enabled) {
     drawMotivatedLightSource(glowCtx, W, H, t, activeLightSource);
@@ -3129,9 +3234,12 @@ export function renderAt(
     state.ambientParticleDensity ?? 1.0,
     activeLightSource
   );
-  drawHybridEnvironmentalFx(ctx, glowCtx, metrics, t + 2.4, hybridFx, activeLightSource);
+  drawHybridEnvironmentalFx(ctx, glowCtx, metrics, t + 2.4, effectiveHybridFx, activeLightSource);
   drawHybridImageLayersPass(ctx, imageLayers, 'foreground', metrics, t, panOffsetX, panOffsetY, bgCamX, shotZoom - 1);
   for (const ovAsset of customOverlays) {
+    if (isDryOrDesertTheme && !scriptMentionsRain && /\brain\b/i.test(`${ovAsset.id} ${ovAsset.name || ''}`)) {
+      continue;
+    }
     const resolvedOvAct =
       state.customAssetActions?.[ovAsset.id] ||
       resolveCustomAssetAction(ovAsset, shotText, activeShot?.action || '', 'medium', state.mood);

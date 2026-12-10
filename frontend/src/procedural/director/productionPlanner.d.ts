@@ -23,6 +23,7 @@ export interface ProductionManifest {
       blockedAudio: number;
     };
   };
+  requirementManifest: Array<Record<string, any>>;
   generatedBlueprints: EquipmentBlueprint[];
   resolvedByKey: Record<string, any>;
   enabledAssetIds: string[];
@@ -43,13 +44,59 @@ export interface ProductionManifest {
       attributions: string[];
       records: Array<Record<string, any>>;
     };
+    summary: {
+      totalRequirements: number;
+      availableAssets: number;
+      missingAssets: number;
+      generatedAssets: number;
+      proceduralElements: number;
+      blockedRequirements: number;
+      scenesReady: number;
+      totalScenes: number;
+      allScenesReady: boolean;
+    };
   };
   licenceManifest: {
     verifiedAllApproved: boolean;
     attributions: string[];
     records: Array<Record<string, any>>;
   };
+  selectionReport?: Array<{
+    requiredAsset: string;
+    category: string;
+    selectedAssetId: string | null;
+    selectionReason: string;
+    starred: boolean;
+    supportedActions: string[];
+    compatibility: boolean;
+    missingCapabilities: string[];
+    fallbackDecision: string;
+    status: string;
+  }>;
+  actionMappingNotes?: Array<{
+    actorId: string;
+    requestedAction: string;
+    mappedFallback: string;
+  }>;
 }
+
+export function inspectRenderedFramesQuality(
+  manifest: ProductionManifest | null | undefined,
+  catalog?: StudioAsset[],
+  renderFn?: (...args: any[]) => unknown,
+  createCtxFn?: () => any
+): {
+  passed: boolean;
+  scenes: Array<{
+    scene: number;
+    passed: boolean;
+    framesChecked: number;
+    minDrawOps: number;
+    hasCaption: boolean;
+    actorCount: number;
+  }>;
+  repairedScenes: number[];
+};
 
 export function analyzeScript(
   scriptPlan: Partial<StoryScriptPlan> | string,

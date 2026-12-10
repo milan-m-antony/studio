@@ -486,7 +486,9 @@ export function resetSceneState() {
 }
 
 function syncAssetFlagsAndList(state, patch) {
-  const ids = new Set(Array.isArray(state.enabledAssetIds) ? state.enabledAssetIds : []);
+  const prevEnabled = Array.isArray(state.enabledAssetIds) ? [...state.enabledAssetIds] : [];
+  const prevIds = new Set(prevEnabled);
+  const ids = new Set(prevEnabled);
 
   if (Array.isArray(patch?.enabledAssetIds)) {
     ids.clear();
@@ -545,6 +547,34 @@ function syncAssetFlagsAndList(state, patch) {
     state[flagKey] = ids.has(assetId);
   }
   state.enabledAssetIds = Array.from(ids);
+
+  // Propagate Edit-mode / Inspector asset additions & removals to per-scene bindings so live Stage updates immediately
+  const addedIds = state.enabledAssetIds.filter((id) => !prevIds.has(id));
+  const removedIds = prevEnabled.filter((id) => !ids.has(id));
+  const explicitRemoved = Array.isArray(patch?.removeAssetIds)
+    ? patch.removeAssetIds.map((id) => String(id || '').trim()).filter(Boolean)
+    : [];
+  const removedSet = new Set([...removedIds, ...explicitRemoved]);
+  if (
+    (addedIds.length > 0 || removedSet.size > 0) &&
+    Array.isArray(state.sceneShots) &&
+    state.sceneShots.length > 0 &&
+    !Array.isArray(patch?.sceneShots)
+  ) {
+    state.sceneShots = state.sceneShots.map((shot) => {
+      if (!shot || typeof shot !== 'object') return shot;
+      const nextShot = { ...shot };
+      if (Array.isArray(shot.activeAssetIds)) {
+        const shotIds = new Set(shot.activeAssetIds.filter((id) => !removedSet.has(id)));
+        for (const aId of addedIds) shotIds.add(aId);
+        nextShot.activeAssetIds = Array.from(shotIds);
+      }
+      if (Array.isArray(shot.actors) && removedSet.size > 0) {
+        nextShot.actors = shot.actors.filter((act) => !act || !removedSet.has(act.assetId));
+      }
+      return nextShot;
+    });
+  }
 }
 
 function sanitizeCaptions(rawList) {
@@ -695,6 +725,10 @@ export function applyScenePatch(currentState, patch) {
   }
   if (
     patch.sceneTheme === 'forest' ||
+    patch.sceneTheme === 'western' ||
+    patch.sceneTheme === 'city' ||
+    patch.sceneTheme === 'mountain' ||
+    patch.sceneTheme === 'ocean' ||
     patch.sceneTheme === 'arena' ||
     patch.sceneTheme === 'cyber' ||
     patch.sceneTheme === 'cosmic' ||
@@ -804,7 +838,7 @@ export function applyScenePatch(currentState, patch) {
     next.captions = cleanCaptions;
   }
 
-const VALID_BG_THEMES = ['forest', 'market', 'workshop', 'arena', 'cyber', 'cosmic', 'mountain'];
+const VALID_BG_THEMES = ['forest', 'western', 'city', 'ocean', 'market', 'workshop', 'arena', 'cyber', 'cosmic', 'mountain'];
 const VALID_TRANSITION_TYPES = ['cut', 'fade', 'crossfade', 'wipe', 'impact', 'whip'];
 
 function sanitizeShotEnvironmentState(raw) {

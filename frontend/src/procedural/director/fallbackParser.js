@@ -133,24 +133,67 @@ export function parsePromptLocally(prompt, currentState, assetCatalog = null) {
 
   // Dynamic Asset Metadata Matching (built-in + custom user-saved assets)
   const catalog = Array.isArray(assetCatalog) && assetCatalog.length ? assetCatalog : getAssetCatalog();
-  const activeIds = new Set(currentState?.enabledAssetIds || []);
+  const activeIds = new Set([
+    ...(currentState?.enabledAssetIds || []),
+    ...((currentState?.sceneShots || []).flatMap((sh) => [
+      ...(sh?.activeAssetIds || []),
+      ...((sh?.actors || []).map((a) => a?.assetId).filter(Boolean)),
+    ])),
+  ]);
 
+  // Explicit removal check across all currently active assets (including description/drawCode hints)
+  const explicitRemoveMatch = p.match(/\b(?:remove|delete|hide|disable|drop)\s+(?:the\s+|a\s+|my\s+)?([a-z0-9][a-z0-9 _-]{1,36})$/i);
+  if (explicitRemoveMatch) {
+    const targetPhrase = explicitRemoveMatch[1].trim().toLowerCase();
+    const targetRe = new RegExp(`\\b${escapeRegExp(targetPhrase)}\\b`, 'i');
+    for (const activeId of activeIds) {
+      const asset = catalog.find((a) => a.id === activeId);
+      if (!asset) continue;
+      const hay = `${asset.name || ''} ${asset.id || ''} ${(asset.tags || []).join(' ')} ${asset.description || ''}`.toLowerCase();
+      const isSupermanAlias = targetPhrase === 'superman' && /\b(superman|man of steel|clark kent|krypton|heat vision)\b/.test(hay);
+      if (targetRe.test(hay) || isSupermanAlias) {
+        if (!removeAssetIds.includes(asset.id)) {
+          removeAssetIds.push(asset.id);
+          changes.push(`-${asset.name}`);
+        }
+      }
+    }
+  }
+
+  // First check exact full-name / ID matches so "use Western Riding Horse" targets ONLY that asset, not every asset tagged "horse" or "western"
+  const exactMatchedAssets = [];
   for (const asset of catalog) {
-    const terms = Array.from(
-      new Set([
-        asset.name.toLowerCase(),
-        asset.id.toLowerCase().replace(/_/g, ' '),
-        ...(asset.tags || []).map((t) => String(t).toLowerCase()),
-      ])
-    ).filter((t) => t.length >= 2);
+    const exactTerms = [
+      String(asset.name || '').toLowerCase(),
+      String(asset.id || '').toLowerCase().replace(/_/g, ' '),
+    ].filter((t) => t.length >= 2);
+    const exactHit = exactTerms.find((term) => new RegExp(`\\b${escapeRegExp(term)}\\b`).test(p));
+    if (exactHit) {
+      exactMatchedAssets.push({ asset, matchedTerm: exactHit });
+    }
+  }
 
-    const matchedTerm = terms.find((term) => new RegExp(`\\b${escapeRegExp(term)}\\b`).test(p));
-    const walkOnFoot = asset.id === 'horse' && /\b(on foot|walk|walking|jog|jogging)\b/.test(p);
+  const candidateMatches = exactMatchedAssets.length > 0
+    ? exactMatchedAssets
+    : catalog
+        .map((asset) => {
+          const terms = Array.from(
+            new Set([
+              String(asset.name || '').toLowerCase(),
+              String(asset.id || '').toLowerCase().replace(/_/g, ' '),
+              ...(asset.tags || []).map((t) => String(t).toLowerCase()),
+            ])
+          ).filter((t) => t.length >= 3 && !new Set(['asset', 'custom', 'character', 'equipment', 'background', 'overlay']).has(t));
+          const matchedTerm = terms.find((term) => new RegExp(`\\b${escapeRegExp(term)}\\b`).test(p));
+          const walkOnFoot = asset.id === 'horse' && /\b(on foot|walk|walking|jog|jogging)\b/.test(p);
+          return matchedTerm || walkOnFoot ? { asset, matchedTerm, walkOnFoot } : null;
+        })
+        .filter(Boolean);
 
-    if (!matchedTerm && !walkOnFoot) continue;
-
+  for (const entry of candidateMatches) {
+    const { asset, matchedTerm, walkOnFoot } = entry;
     const negated =
-      walkOnFoot ||
+      Boolean(walkOnFoot) ||
       (matchedTerm
         ? new RegExp(
             `(?:no|without|remove|hide|disable|off|drop)\\s+(?:the\\s+|a\\s+|my\\s+)?${escapeRegExp(matchedTerm)}\\b`
@@ -165,6 +208,11 @@ export function parsePromptLocally(prompt, currentState, assetCatalog = null) {
     if (shouldEnable) {
       addAssetIds.push(asset.id);
       changes.push(`+${asset.name}`);
+      if (asset.isCustom && (asset.gripType === 'mount' || asset.category === 'Mounts' || asset.subCategory === 'Mounts')) {
+        if (!removeAssetIds.includes('horse')) {
+          removeAssetIds.push('horse');
+        }
+      }
     } else {
       removeAssetIds.push(asset.id);
       changes.push(`-${asset.name}`);
@@ -533,8 +581,17 @@ export function detectMetaphorConfigFromPrompt(promptText) {
   const raw = String(promptText || '').trim();
   const p = raw.toLowerCase();
 
+  // Do not hijack multi-scene narrative scripts or action/western/superhero stories into a stickman metaphor layout
+  // unless the user explicitly asks for split-screen / cutaway / chiaroscuro / simply animated.
+  if (
+    /\b(scene\s*1|cowboy|western|outlaw|superman|earthquake|knight|dragon|horse|revolver|saloon|gunslinger)\b/.test(p) &&
+    !/\b(split[\s-]?screen|simply animated|chiaroscuro|cutaway)\b/.test(p)
+  ) {
+    return null;
+  }
+
   const vsMatch = raw.match(/\b([a-z0-9][a-z0-9 '&-]{1,22})\s+(?:vs\.?|versus|over)\s+([a-z0-9][a-z0-9 '&-]{1,22})/i);
-  const isMindsetKeywords = /\b(working hard|working smart|consistency|intensity|ego|confidence|boss|leader|grades|doctor|revenge|trust the timing|boulder|not worth it|fail stairs|tree roots|cutaway|mindset|discipline|simply animated|chiaroscuro|split screen|split-screen)\b/.test(p);
+  const isMindsetKeywords = /\b(working hard|working smart|consistency|intensity|ego|confidence|boss|leader|grades|doctor|trust the timing|boulder|not worth it|fail stairs|tree roots|cutaway|mindset|discipline|simply animated|chiaroscuro|split screen|split-screen)\b/.test(p);
 
   if (!vsMatch && !isMindsetKeywords) {
     return null;
@@ -1013,10 +1070,69 @@ export function buildScriptFromProposalLocally(proposal) {
     linesByThemeAndTpl.discovery;
 
   const targetCount = duration >= 110 ? 14 : duration >= 50 ? 12 : duration >= 40 ? 9 : duration >= 25 ? 6 : 4;
+  const synopsisSentences = String(proposal?.synopsis || '')
+    .split(/\n+|(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 6);
+
   const lines = [];
-  for (let i = 0; i < targetCount; i++) {
-    lines.push(baseLines[i % baseLines.length]);
+  if (synopsisSentences.length >= 2) {
+    for (const s of synopsisSentences) {
+      lines.push(s);
+    }
+  } else {
+    for (let i = 0; i < targetCount; i++) {
+      lines.push(baseLines[i % baseLines.length]);
+    }
   }
+
+  const themeBlob = `${proposal?.title || ''} ${proposal?.synopsis || ''}`;
+  const inferredTheme =
+    /\b(city|metropolis|building|buildings|street|streets|earthquake|downtown|skyscraper)\b/i.test(themeBlob)
+      ? 'city'
+      : /\b(cowboy|western|outlaw|outlaws|horseback|revolver|saloon|frontier|dusty\s+trail)\b/i.test(themeBlob)
+      ? 'western'
+      : /\b(ocean|sea|coral|reef|diver|underwater|harbor)\b/i.test(themeBlob)
+      ? 'ocean'
+      : /\b(space|orbit|galaxy|cosmos|planet|moon)\b/i.test(themeBlob)
+      ? 'cosmic'
+      : /\b(cyber|futuristic|neon|hologram|sci-fi)\b/i.test(themeBlob)
+      ? 'cyber'
+      : sceneTheme;
+
+  const inferStorySceneDirection = (sentence, idx, total) => {
+    const low = sentence.toLowerCase();
+    if (/\b(earthquake|quake|tremor|shaking|shake)\b/.test(low)) {
+      return { action: 'Earthquake Tremor', camera: idx === 0 ? 'wide_establishing' : 'action_tracking', zoomStart: 1.0, zoomEnd: 1.18 };
+    }
+    if (/\b(collaps|crumble|crumbling|falling\s+building|rubble|wreck)\b/.test(low)) {
+      return { action: 'Buildings Collapse', camera: 'wide_establishing', zoomStart: 1.05, zoomEnd: 1.24 };
+    }
+    if (/\b(run|flee|panic|crowd|people|citizens|streets)\b/.test(low)) {
+      return { action: 'Civilians Flee', camera: 'action_tracking', zoomStart: 1.04, zoomEnd: 1.22 };
+    }
+    if (/\b(hear|hears|listen|cry|trapped|under\s+debris|beneath\s+debris)\b/.test(low)) {
+      return { action: 'Hear Distress', camera: 'hero_closeup', zoomStart: 1.35, zoomEnd: 1.62 };
+    }
+    if (/\b(fly|flies|soar|launch|sky|damaged\s+area)\b/.test(low)) {
+      return { action: 'Flight To Ruins', camera: 'action_tracking', zoomStart: 1.06, zoomEnd: 1.26 };
+    }
+    if (/\b(rescue|rescues|save|saves|lift|carries|carry|pull\s+out|safety)\b/.test(low)) {
+      return { action: 'Rescue & Carry', camera: 'impact_closeup', zoomStart: 1.24, zoomEnd: 1.48 };
+    }
+    if (/\b(calm|peace|safe|sun\s+returns|cheers?|quiet)\b/.test(low)) {
+      return { action: 'Calm Resolution', camera: 'victory_wide', zoomStart: 1.12, zoomEnd: 1.0 };
+    }
+    if (/\b(punch|kick|strike|hit|clash|fight|battle)\b/.test(low)) {
+      return { action: 'Combat Strike', camera: 'action_tracking', zoomStart: 1.14, zoomEnd: 1.36 };
+    }
+    if (/\b(heat\s+vision|laser|beam|blast|explod)\b/.test(low)) {
+      return { action: 'Energy Blast', camera: 'impact_closeup', zoomStart: 1.22, zoomEnd: 1.45 };
+    }
+    if (idx === 0) return { action: 'Opening Reveal', camera: 'wide_establishing', zoomStart: 1.18, zoomEnd: 1.02 };
+    if (idx === total - 1) return { action: 'Final Resolution', camera: 'victory_wide', zoomStart: 1.1, zoomEnd: 1.0 };
+    return { action: `Story Beat ${idx + 1}`, camera: idx % 2 === 0 ? 'action_tracking' : 'hero_closeup', zoomStart: 1.04, zoomEnd: 1.2 };
+  };
 
   const captions = computeNarrationWeightedTimings(lines, duration, 0.08).map((c) => ({
     start: c.start,
@@ -1024,76 +1140,34 @@ export function buildScriptFromProposalLocally(proposal) {
     text: c.text,
   }));
 
-  // Frame 0 Hook opens punchy (`hero_closeup` / `action_tracking` with dynamic zoom) so viewers never swipe away
-  const cameraSequence = [
-    'hero_closeup',
-    'action_tracking',
-    'opponent_closeup',
-    'wide_establishing',
-    'impact_closeup',
-    'victory_wide',
-  ];
-  const zoomPunches = [
-    { zoomStart: 1.72, zoomEnd: 1.48 },
-    { zoomStart: 1.06, zoomEnd: 1.22 },
-    { zoomStart: 1.28, zoomEnd: 1.42 },
-    { zoomStart: 0.98, zoomEnd: 1.12 },
-    { zoomStart: 1.22, zoomEnd: 1.44 },
-    { zoomStart: 1.12, zoomEnd: 0.98 },
-  ];
-  const actionLabels =
-    sceneTheme === 'arena'
-      ? [
-          'Stare Intense',
-          'Fighter Advance',
-          'Rival Staredown',
-          'Opening Clash',
-          'Dodge & Counter',
-          'Heavy Exchange',
-          'Guard Up',
-          'Blade Lock',
-          'Leap Strike',
-          'Shockwave Impact',
-          'Dust Settle',
-          'Champion Pose',
-        ]
-      : [
-          'Look Up Shocked',
-          'Scan Trail',
-          'Spot Target',
-          'Sprint Forward',
-          'Dodge Obstacle',
-          'Kneel Examine',
-          'Reach Out',
-          'Steady Pull',
-          'Rise Together',
-          'Final Burst',
-          'Hold Victory',
-          'Stand Tall',
-        ];
-
   const scenes = captions.map((cue, idx) => {
-    const cam = cameraSequence[idx % cameraSequence.length];
-    const act = actionLabels[idx % actionLabels.length] || `Scene ${idx + 1}`;
-    const zp = zoomPunches[idx % zoomPunches.length];
+    const dir = inferStorySceneDirection(cue.text, idx, captions.length);
+    const lowCue = cue.text.toLowerCase();
+    const perSceneTheme =
+      /\b(forest|glade|trees|woods|clearing)\b/.test(lowCue)
+        ? 'forest'
+        : /\b(western|town|dusty\s+trail|saloon|cowboy|horse)\b/.test(lowCue)
+        ? 'western'
+        : inferredTheme;
     return {
       scene: idx + 1,
       start: cue.start,
       end: cue.end,
-      camera: cam,
-      action: act,
-      visualCue: `${act} · ${cam.replace(/_/g, ' ')}`,
+      camera: dir.camera,
+      action: dir.action,
+      bgTheme: perSceneTheme,
+      visualCue: cue.text,
       captionText: cue.text,
-      zoomStart: zp.zoomStart,
-      zoomEnd: zp.zoomEnd,
+      zoomStart: dir.zoomStart,
+      zoomEnd: dir.zoomEnd,
     };
   });
 
   return {
-    title: proposal?.title || 'Forest Tale',
+    title: proposal?.title || 'Story Production',
     template: tpl,
-    mood: proposal?.mood || 'forest_calm',
-    sceneTheme,
+    mood: /\b(earthquake|disaster|collapse|panic)\b/i.test(lines.join(' ')) ? 'horror' : proposal?.mood || 'forest_calm',
+    sceneTheme: inferredTheme,
     fps,
     orientation: proposal?.orientation || '9:16',
     duration,
@@ -1475,10 +1549,10 @@ ctx.restore();`;
   }
 
   let role = options?.assetRole || 'equipment';
-  const isCharacterCreature = /\b(panda|frog|toad|bullfrog|treefrog|amphibian|dragon|bird|eagle|owl|phoenix|elephant|mammoth|rat|mouse|mice|rodent|hamster|gerbil|squirrel|chipmunk|rabbit|bunny|hare|donkey|mule|deer|stag|cow|bull|wolf|fox|lion|tiger|bear|cat|dog|knight|warrior|wizard|mage|ninja|samurai|pirate|astronaut|robot|drone|ghost|monster|character|companion|npc)\b/.test(p);
-  const isGearItem = !isCharacterCreature && /\b(helmet|hat|crown|sword|blade|axe|hammer|spear|bow|gun|rifle|pistol|shield|cloak|cape|armor|staff|wand|lantern|bike|bicycle|car|truck|boat|ship|tree|house|door|portal|chest|campfire)\b/.test(p);
+  const isCharacterCreature = /\b(cowboy|outlaw|outlaws|bandit|sheriff|gunslinger|rider|attacker|panda|frog|toad|bullfrog|treefrog|amphibian|dragon|bird|eagle|owl|phoenix|elephant|mammoth|rat|mouse|mice|rodent|hamster|gerbil|squirrel|chipmunk|rabbit|bunny|hare|donkey|mule|deer|stag|cow|bull|wolf|fox|lion|tiger|bear|cat|dog|knight|warrior|wizard|mage|ninja|samurai|pirate|astronaut|robot|drone|ghost|monster|character|companion|npc)\b/.test(p);
+  const isGearItem = !isCharacterCreature && /\b(helmet|hat|crown|sword|blade|axe|hammer|spear|bow|gun|rifle|pistol|revolver|holster|saddle|shield|cloak|cape|armor|staff|wand|lantern|bike|bicycle|car|truck|boat|ship|tree|house|door|portal|chest|campfire)\b/.test(p);
   if (!options?.assetRole) {
-    if (/(background|backdrop|sky|city|canyon|mountains|ruins|castle|forest|cave)/.test(p)) role = 'background';
+    if (/(background|backdrop|sky|city|canyon|mountains|ruins|castle|forest|cave|western\s+town|dusty\s+trail|clearing)/.test(p)) role = 'background';
     else if (/(rain|snow|lightning|embers|storm|fog|mist|particles|fx|overlay|aura)/.test(p)) role = 'overlay';
     else if (isCharacterCreature || /(character|companion)/.test(p)) role = 'character';
   } else if (role === 'equipment' && !isGearItem && isCharacterCreature) {
@@ -1487,7 +1561,131 @@ ctx.restore();`;
 
   let blueprint;
 
-  if (role === 'background') {
+  if (role === 'background' && /\b(western|cowboy|trail|saloon|mesa|canyon|town)\b/.test(p)) {
+    blueprint = {
+      name: raw.length <= 28 ? raw : 'Western Frontier Trail',
+      assetRole: 'background',
+      category: 'Backgrounds',
+      subCategory: 'Western',
+      anchor: 'groundWorld',
+      gripType: 'background_layer',
+      supportedActions: ['Static', 'Pan'],
+      tags: ['western', 'town', 'trail', 'background', 'sunset'],
+      description: '2.5D Western sunset mesa, wooden frontier town, and dusty trail parallax backdrop.',
+      drawCode: `// @format: layered_25d
+// @actions: Static, Pan
+const act = String(action || 'pan').toLowerCase();
+const W = width || 540, H = height || 960, gY = groundY || H * 0.78;
+const px = act === 'pan' ? (camX || 0) + t * 24 : (camX || 0);
+const sky = ctx.createLinearGradient(0, -H * 0.25, 0, gY);
+sky.addColorStop(0, '#1e1b2e'); sky.addColorStop(0.48, '#9a3412'); sky.addColorStop(1, '#fdba74');
+ctx.fillStyle = sky; ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+const mesaStep = 140 * scale, mesaOff = -((px * 0.14) % mesaStep);
+ctx.fillStyle = '#5b2316';
+for (let i = -2; i < Math.ceil(W / mesaStep) + 3; i++) {
+  const mx = i * mesaStep + mesaOff;
+  ctx.beginPath(); ctx.moveTo(mx, gY); ctx.lineTo(mx + 24 * scale, gY - 56 * scale);
+  ctx.lineTo(mx + 96 * scale, gY - 56 * scale); ctx.lineTo(mx + 124 * scale, gY); ctx.closePath(); ctx.fill();
+}
+const bStep = 115 * scale, bOff = -((px * 0.36) % bStep);
+for (let i = -2; i < Math.ceil(W / bStep) + 3; i++) {
+  const bx = i * bStep + bOff, bh = (56 + (i % 2) * 20) * scale;
+  ctx.fillStyle = '#291711'; ctx.fillRect(bx, gY - bh, 68 * scale, bh);
+  ctx.fillStyle = 'rgba(253,186,116,0.5)'; ctx.fillRect(bx + 14 * scale, gY - bh + 16 * scale, 14 * scale, 16 * scale);
+}
+const gGrad = ctx.createLinearGradient(0, gY, 0, H * 1.2);
+gGrad.addColorStop(0, '#7c3f1d'); gGrad.addColorStop(1, '#3b1d0e');
+ctx.fillStyle = gGrad; ctx.fillRect(-W * 0.35, gY, W * 1.7, H * 0.65);`,
+    };
+  } else if (role === 'character' && /\b(cowboy|outlaw|outlaws|bandit|sheriff|gunslinger|attacker)\b/.test(p)) {
+    const isOutlaw = /\b(outlaw|outlaws|bandit|attacker|villain)\b/.test(p);
+    blueprint = {
+      name: raw.length <= 28 ? raw : isOutlaw ? 'Outlaw Gunslinger' : 'Lone Cowboy Hero',
+      assetRole: 'character',
+      category: 'Characters',
+      subCategory: isOutlaw ? 'Outlaws' : 'Heroes',
+      anchor: 'groundWorld',
+      gripType: isOutlaw ? 'opponent' : 'hero_override',
+      supportedActions: ['Idle', 'Walk', 'Run', 'Draw', 'Shoot', 'Dodge', 'Disarm', 'Stumble'],
+      tags: ['western', isOutlaw ? 'outlaw' : 'cowboy', 'gunslinger', '2.5d'],
+      description: `Detailed 2.5D side-profile ${isOutlaw ? 'Outlaw Gunslinger with bandana' : 'Cowboy with Stetson hat, duster coat & holster'}.`,
+      drawCode: `// @format: layered_25d
+// @actions: Idle, Walk, Run, Draw, Shoot, Dodge, Disarm, Stumble
+const act = String(action || 'idle').toLowerCase();
+const isMove = act === 'walk' || act === 'run';
+const phase = t * (act === 'run' ? 11 : 6);
+const stride = isMove ? Math.sin(phase) * (act === 'run' ? 12 : 8) * scale : 0;
+const dodgeY = act === 'dodge' ? 13 * scale : act === 'stumble' ? 16 * scale : 0;
+const lean = act === 'stumble' ? -0.36 : act === 'run' ? 0.16 : act === 'dodge' ? 0.22 : 0;
+const bob = (isMove ? Math.abs(Math.sin(phase)) * 2.8 : Math.sin(t * 2.2) * 1.2) * scale + dodgeY;
+ctx.save();
+ctx.fillStyle = 'rgba(0,0,0,0.38)';
+ctx.beginPath(); ctx.ellipse(0, 1.5 * scale, 16 * scale, 4.2 * scale, 0, 0, Math.PI * 2); ctx.fill();
+// Far leg & boot
+ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 4.6 * scale; ctx.lineCap = 'round';
+ctx.beginPath(); ctx.moveTo(-2 * scale, -24 * scale + bob); ctx.lineTo(-4 * scale - stride, 0); ctx.stroke();
+ctx.save(); ctx.translate(0, -24 * scale + bob); ctx.rotate(lean);
+// Duster coat torso
+const coat = ctx.createLinearGradient(-10 * scale, -26 * scale, 10 * scale, 4 * scale);
+coat.addColorStop(0, '${isOutlaw ? '#3f3f46' : '#78350f'}'); coat.addColorStop(1, '${isOutlaw ? '#18181b' : '#451a03'}');
+ctx.fillStyle = coat; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5 * scale;
+ctx.beginPath(); ctx.roundRect(-8.5 * scale, -26 * scale, 17 * scale, 30 * scale, 4 * scale); ctx.fill(); ctx.stroke();
+// Holster & belt
+ctx.fillStyle = '#0f172a'; ctx.fillRect(-8.5 * scale, -7 * scale, 17 * scale, 3.6 * scale);
+ctx.fillStyle = '#f59e0b'; ctx.fillRect(2 * scale, -7.5 * scale, 4.5 * scale, 4.5 * scale);
+// Neckerchief / Bandana
+ctx.fillStyle = '${isOutlaw ? '#991b1b' : '#b45309'}';
+ctx.beginPath(); ctx.moveTo(-4 * scale, -25 * scale); ctx.lineTo(7 * scale, -24 * scale); ctx.lineTo(0, -18 * scale); ctx.closePath(); ctx.fill(); ctx.stroke();
+// Head + wide-brim Stetson hat
+ctx.fillStyle = '#fed7aa'; ctx.beginPath(); ctx.arc(1 * scale, -35 * scale, 8.2 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.fillStyle = '${isOutlaw ? '#18181b' : '#451a03'}';
+ctx.beginPath(); ctx.ellipse(1 * scale, -41 * scale, 15 * scale, 3.2 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.beginPath(); ctx.roundRect(-7 * scale, -50 * scale, 16 * scale, 9 * scale, 3 * scale); ctx.fill(); ctx.stroke();
+ctx.restore();
+// Near leg & boot
+ctx.strokeStyle = '#334155'; ctx.lineWidth = 5 * scale;
+ctx.beginPath(); ctx.moveTo(1 * scale, -24 * scale + bob); ctx.lineTo(2 * scale + stride, 0); ctx.stroke();
+// Near arm (draws/shoots revolver on draw/shoot/disarm)
+const armRaise = act === 'shoot' || act === 'draw' || act === 'disarm' ? -43 * scale : -29 * scale;
+ctx.strokeStyle = '${isOutlaw ? '#52525b' : '#92400e'}'; ctx.lineWidth = 4.2 * scale;
+ctx.beginPath(); ctx.moveTo(1 * scale, -44 * scale + bob); ctx.lineTo(14 * scale, armRaise + bob); ctx.stroke();
+if (act === 'shoot' || act === 'draw') {
+  ctx.fillStyle = '#475569'; ctx.fillRect(13 * scale, armRaise + bob - 2.5 * scale, 11 * scale, 3.6 * scale);
+  if (act === 'shoot' && Math.sin(t * 24) > 0.2) {
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(26 * scale, armRaise + bob - 1 * scale, 5 * scale, 0, Math.PI * 2); ctx.fill();
+  }
+}
+ctx.restore();`,
+    };
+  } else if (role === 'equipment' && /\b(revolver|pistol|six[- ]?shooter|holster)\b/.test(p)) {
+    blueprint = {
+      name: raw.length <= 28 ? raw : 'Western Six-Shooter Revolver',
+      assetRole: 'equipment',
+      category: 'Weapons',
+      subCategory: 'Firearms',
+      anchor: 'primaryGrip',
+      gripType: 'single_hand',
+      supportedActions: ['Idle', 'Draw', 'Fire'],
+      tags: ['revolver', 'gun', 'western', 'pistol'],
+      description: 'Detailed blued-steel Western revolver with walnut grip & muzzle flash.',
+      drawCode: `// @format: layered_25d
+// @actions: Idle, Draw, Fire
+const act = String(action || 'idle').toLowerCase();
+ctx.save();
+ctx.fillStyle = '#78350f'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.4 * scale;
+ctx.beginPath(); ctx.roundRect(-5 * scale, -1 * scale, 6 * scale, 10 * scale, 2 * scale); ctx.fill(); ctx.stroke();
+const steel = ctx.createLinearGradient(-2 * scale, -6 * scale, 20 * scale, -1 * scale);
+steel.addColorStop(0, '#94a3b8'); steel.addColorStop(1, '#334155');
+ctx.fillStyle = steel;
+ctx.beginPath(); ctx.roundRect(-2 * scale, -6 * scale, 21 * scale, 4.5 * scale, 1.5 * scale); ctx.fill(); ctx.stroke();
+ctx.fillRect(2 * scale, -5 * scale, 7 * scale, 7 * scale);
+if (act === 'fire' || recoilPulse > 0.25) {
+  ctx.fillStyle = 'rgba(253, 224, 71, 0.92)';
+  ctx.beginPath(); ctx.arc(22 * scale, -4 * scale, 6 * scale, 0, Math.PI * 2); ctx.fill();
+}
+ctx.restore();`,
+    };
+  } else if (role === 'background') {
     const isCyber = /(cyber|neon|city|future|sci)/.test(p);
     blueprint = {
       name: raw.length <= 28 ? raw : isCyber ? 'Neon Skyline Backdrop' : 'Midnight Peaks Backdrop',

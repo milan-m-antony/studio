@@ -295,6 +295,8 @@ export function ProceduralStage({
   const lastSpokenCueRef = useRef<number>(-1);
   const exportAbortRef = useRef<AbortController | null>(null);
   const latestManifestRef = useRef<ProductionManifest | null>(null);
+  const generationSessionIdRef = useRef(0);
+  const proposalSessionIdRef = useRef(0);
 
   // Refine Frame realtime progression + ChatGPT / reference backdrop state
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
@@ -1197,6 +1199,7 @@ export function ProceduralStage({
           ]);
           return;
         }
+        const proposalSessionId = ++proposalSessionIdRef.current;
         const proposal = await proposeStoryWithAI(promptText, sceneState, {
           baseUrl: ollamaBaseUrl,
           model: activeModelName,
@@ -1204,6 +1207,7 @@ export function ProceduralStage({
           assetCatalog,
           cloudAi: cloudAiCfg,
         });
+        if (proposalSessionId !== proposalSessionIdRef.current) return;
         const hasIdeas = Array.isArray(proposal.storyIdeas) && proposal.storyIdeas.length > 0;
         const isError = Boolean(proposal.error);
         sfxRef.current?.playAiComplete(isError);
@@ -1449,8 +1453,9 @@ export function ProceduralStage({
 
       if (
         latestManifestRef.current &&
-        /\bscene\s*#?\d+\b/i.test(promptText) &&
-        /\b(rain|snow|dark|eclipse|sun|bright|night|clear|fly|punch|kick|heat\s+vision|laser|city|metropolis|cosmic|space|forest|workshop|cyber|arena|ocean|market)\b/i.test(promptText)
+        (/\b(scene\s*#?\d+|opening|first\s+scene|final\s+scene|ending|last\s+scene|rescue\s+scene|climax)\b/i.test(promptText) ||
+          /\b(replace|futuristic|civilian|civilians|suspense|suspenseful|camera|angle|dramatic)\b/i.test(promptText)) &&
+        /\b(rain|snow|dark|eclipse|sun|bright|night|clear|fly|punch|kick|heat\s+vision|laser|city|metropolis|cosmic|space|forest|workshop|cyber|arena|ocean|market|suspense|suspenseful|civilian|civilians|camera|angle|dramatic|futuristic|\d+\s*s(?:ec(?:onds?)?)?)\b/i.test(promptText)
       ) {
         const inc = applyIncrementalManifestEdit(latestManifestRef.current, promptText);
         if (inc.modifiedSceneNumbers.length > 0) {
@@ -1560,6 +1565,20 @@ export function ProceduralStage({
       const continuityWarnings = validateSceneContinuity(nextSnap);
       onPatchScene(res.patch, true);
 
+      // Keep production manifest synced with Edit-mode changes so subsequent edits & exports match live Stage
+      if (latestManifestRef.current) {
+        latestManifestRef.current = {
+          ...latestManifestRef.current,
+          duration: nextSnap.duration,
+          mood: nextSnap.mood,
+          sceneTheme: nextSnap.sceneTheme,
+          enabledAssetIds: nextSnap.enabledAssetIds,
+          sceneShots: Array.isArray(nextSnap.sceneShots) && nextSnap.sceneShots.length > 0
+            ? nextSnap.sceneShots
+            : latestManifestRef.current.sceneShots,
+        };
+      }
+
       // Immediately preview modified entrances, mood, theme, or camera/speed edits live on stage
       if (
         diff.animalEntrance ||
@@ -1572,7 +1591,7 @@ export function ProceduralStage({
         diff.enabledAssetIds ||
         diff.captionStyle
       ) {
-        seekTo(0, true);
+        seekTo(res.patch.sceneShotEdit ? timeRef.current : 0, true);
       } else if (res.patch.sceneShotEdit && Array.isArray(nextSnap.sceneShots)) {
         const targetShot = nextSnap.sceneShots.find(
           (s) => s.scene === Number(res.patch.sceneShotEdit?.scene || 1)
@@ -1619,6 +1638,8 @@ export function ProceduralStage({
   };
 
   const handleApproveStoryProposal = async (proposal: StoryProposal) => {
+    const proposalSessionId = ++proposalSessionIdRef.current;
+    ++generationSessionIdRef.current;
     setDirectorBusy(true);
     try {
       const ollamaBaseUrl = settings.providers.ollama.base_url || 'http://localhost:11434';
@@ -1642,6 +1663,7 @@ export function ProceduralStage({
         forceLocal: false,
         cloudAi: cloudAiCfg,
       });
+      if (proposalSessionId !== proposalSessionIdRef.current) return;
 
       sfxRef.current?.playAiComplete(Boolean(scriptPlan.error));
       setMessages((prev) => [
@@ -1682,10 +1704,14 @@ export function ProceduralStage({
     rawScriptPlan: StoryScriptPlan,
     automation: StoryAutomationOptions
   ) => {
+    const genSessionId = ++generationSessionIdRef.current;
+    latestManifestRef.current = null;
     let scriptPlan = rawScriptPlan;
     // Stop any previous playback / speech synthesis and clear stale mixed buffer before new generation
     stopTtsPlayback();
     ttsAudioBufferRef.current = null;
+    setTtsAudioBuffer(null);
+    setTtsInfo(null);
     // Unlock Web Audio synchronously under user click gesture so voiceover + music play automatically when ready
     try {
       sfxRef.current?.unlock();
@@ -1836,7 +1862,7 @@ export function ProceduralStage({
       const resolvedFps =
         automation.fpsMode && automation.fpsMode !== 'auto'
           ? automation.fpsMode
-          : 60;
+          : (scriptPlan.fps || 60);
 
       const scaledShotsBase =
         Array.isArray(scriptPlan.scenes) && scriptPlan.scenes.length > 0
@@ -1851,7 +1877,7 @@ export function ProceduralStage({
             )
           : undefined;
 
-      if (ac.signal.aborted) return;
+      if (ac.signal.aborted || genSessionId !== generationSessionIdRef.current) return;
 
       setPipelinePhase({
         active: true,
@@ -1890,6 +1916,7 @@ export function ProceduralStage({
           cloudAi: synthCloudCfg,
         }
       );
+      if (ac.signal.aborted || genSessionId !== generationSessionIdRef.current) return;
 
       const generatedStoryAssets: EquipmentBlueprint[] = synth.generatedBlueprints;
       const combinedAssetIds = new Set<string>(synth.matchedAssetIds);
@@ -1961,7 +1988,10 @@ export function ProceduralStage({
           duration: scriptPlan.duration,
           assetCatalog: expandedCatalog,
           executeGeneration: true,
-          allowAiSynthesis: false,
+          allowAiSynthesis: true,
+          baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
+          model: selectedModel,
+          cloudAi: synthCloudCfg,
           onSaveCustomAsset: onSaveCustomAsset
             ? (assetInput) => {
                 const created = onSaveCustomAsset(assetInput);
@@ -1974,6 +2004,14 @@ export function ProceduralStage({
       latestManifestRef.current = productionManifest;
       for (const id of productionManifest.enabledAssetIds || []) {
         combinedAssetIds.add(id);
+      }
+      const catalogById = new Map(expandedCatalog.map((a) => [a.id, a]));
+      const hasCustomMount = Array.from(combinedAssetIds).some((id) => {
+        const a = catalogById.get(id);
+        return Boolean(a?.isCustom && (a.gripType === 'mount' || a.category === 'Mounts' || a.subCategory === 'Mounts'));
+      });
+      if (hasCustomMount) {
+        combinedAssetIds.delete('horse');
       }
       const manifestShotMap = new Map(
         (productionManifest.sceneShots || []).map((s) => [s.scene, s])
@@ -2065,6 +2103,8 @@ export function ProceduralStage({
       const resolvedStageTheme =
         scriptPlan.sceneTheme && scriptPlan.sceneTheme !== 'forest'
           ? scriptPlan.sceneTheme
+          : /\b(cowboy|western|outlaw|outlaws|saloon|frontier|dusty\s+trail|horseback)\b/i.test(fullStoryText)
+          ? 'western'
           : /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike)\b/i.test(fullStoryText)
           ? 'workshop'
           : /\b(market|bazaar|marketplace|stall|vendor|shopkeeper|spice\s+market|town\s+square)\b/i.test(fullStoryText)
@@ -2087,7 +2127,7 @@ export function ProceduralStage({
         rightLabel: scriptPlan.rightLabel || '',
         metaphorTheme: scriptPlan.metaphorTheme || 'auto',
         musicStyle: scriptPlan.musicStyle || 'auto',
-        speechBubbles: scriptPlan.speechBubbles || [],
+        speechBubbles: automation.enableSpeechBubbles ? (scriptPlan.speechBubbles || []) : [],
         timelapseCounter: scriptPlan.timelapseCounter,
         skinId: scriptPlan.chiaroscuroMode ? 'luminescent_minimal' : sceneState.skinId,
         fps: resolvedFps,
@@ -2212,13 +2252,22 @@ export function ProceduralStage({
                   const hit = segByScene.get(s.scene);
                   return hit ? hit.trimDur : 1.2;
                 });
-                const rebalanced = rebalanceShotsWithTtsDurations(
+                const rawRebalanced = rebalanceShotsWithTtsDurations(
                   scaledShots,
                   durationsPerShot,
                   scriptPlan.duration,
                   0.02,
-                  null
+                  0.24
                 );
+                const packedEnd = Number((rawRebalanced[rawRebalanced.length - 1]?.end || scriptPlan.duration).toFixed(2));
+                const fitRatio = packedEnd > scriptPlan.duration ? scriptPlan.duration / packedEnd : 1;
+                const rebalanced = fitRatio < 1
+                  ? rawRebalanced.map((sh, i) => ({
+                      ...sh,
+                      start: Number((sh.start * fitRatio).toFixed(2)),
+                      end: i === rawRebalanced.length - 1 ? scriptPlan.duration : Number((sh.end * fitRatio).toFixed(2)),
+                    }))
+                  : rawRebalanced;
                 effectiveShots = rebalanced;
                 const rebalancedCaptions = rebalanced
                   .filter((s) => s.captionText)
@@ -2231,8 +2280,7 @@ export function ProceduralStage({
                     text: s.speechBubble!,
                     speaker: s.speaker || 'hero',
                   }));
-                const packedEnd = Number((rebalanced[rebalanced.length - 1]?.end || scriptPlan.duration).toFixed(1));
-                effectiveDuration = Math.max(scriptPlan.duration, Math.max(4, packedEnd));
+                effectiveDuration = Math.min(scriptPlan.duration, Math.max(4, packedEnd));
                 effectiveBubbles = rebalancedBubbles;
                 const syncUpdate: Partial<ProceduralSceneState> = {
                   duration: effectiveDuration,
@@ -2309,7 +2357,7 @@ export function ProceduralStage({
         setTtsInfo(null);
       }
 
-      if (ac.signal.aborted) return;
+      if (ac.signal.aborted || genSessionId !== generationSessionIdRef.current) return;
 
       let finalAudioBuffer: AudioBuffer | null = rawVoiceBuffer;
       if (automation.enableMusic || rawVoiceBuffer || (ttsSegments && ttsSegments.length > 0)) {
@@ -2330,6 +2378,7 @@ export function ProceduralStage({
             timelapseCounter: scriptPlan.timelapseCounter || null,
             enabledAssetIds: Array.from(combinedAssetIds),
           });
+          if (ac.signal.aborted || genSessionId !== generationSessionIdRef.current) return;
           finalAudioBuffer = mixed || rawVoiceBuffer;
           setTtsAudioBuffer(finalAudioBuffer);
           ttsAudioBufferRef.current = finalAudioBuffer;
@@ -2568,6 +2617,7 @@ export function ProceduralStage({
         onOpenSandboxWithForge={handleOpenSandboxWithForge}
         onSaveAndEquipForge={handleSaveAndEquipForge}
         onUndo={onUndo}
+        onPatchScene={(patch) => onPatchScene(patch, false)}
         onNewChat={() => {
           onReset();
           seekTo(0, false);

@@ -138,24 +138,30 @@ export async function exportProceduralMp4({
     height,
     stage: 'Decoding 2.5D image layers & depth maps...',
   });
-  await preloadHybridSceneAssets(state);
+  await Promise.race([
+    preloadHybridSceneAssets(state),
+    new Promise((resolve) => setTimeout(resolve, 4000)),
+  ]);
 
   let mixedAudioBuffer = ttsAudioBuffer;
   if (state.musicEnabled || ttsAudioBuffer) {
     try {
-      mixedAudioBuffer = await renderMixedSceneAudio({
-        duration,
-        mood: state.mood,
-        storyLayout: state.storyLayout,
-        metaphorTheme: state.metaphorTheme,
-        musicStyle: state.musicStyle,
-        includeMusic: Boolean(state.musicEnabled),
-        includeSfx: true,
-        ttsAudioBuffer,
-        sceneShots: state.sceneShots || [],
-        speechBubbles: state.speechBubbles || [],
-        timelapseCounter: state.timelapseCounter || null,
-      });
+      mixedAudioBuffer = await Promise.race([
+        renderMixedSceneAudio({
+          duration,
+          mood: state.mood,
+          storyLayout: state.storyLayout,
+          metaphorTheme: state.metaphorTheme,
+          musicStyle: state.musicStyle,
+          includeMusic: Boolean(state.musicEnabled),
+          includeSfx: true,
+          ttsAudioBuffer,
+          sceneShots: state.sceneShots || [],
+          speechBubbles: state.speechBubbles || [],
+          timelapseCounter: state.timelapseCounter || null,
+        }),
+        new Promise((resolve) => setTimeout(() => resolve(ttsAudioBuffer), 8000)),
+      ]);
     } catch {
       mixedAudioBuffer = ttsAudioBuffer;
     }
@@ -209,12 +215,27 @@ export async function exportProceduralMp4({
   }
 
   try {
+    let hwAccel = 'no-preference';
+    try {
+      const hwCheck = await VideoEncoder.isConfigSupported({
+        codec: support.codec,
+        width,
+        height,
+        bitrate: Math.max(width, height) >= 1080 ? 10_000_000 : 8_000_000,
+        framerate: fps,
+        hardwareAcceleration: 'prefer-hardware',
+      });
+      if (hwCheck.supported) hwAccel = 'prefer-hardware';
+    } catch {
+      hwAccel = 'no-preference';
+    }
     videoEncoder.configure({
       codec: support.codec,
       width,
       height,
       bitrate: Math.max(width, height) >= 1080 ? 10_000_000 : 8_000_000,
       framerate: fps,
+      hardwareAcceleration: hwAccel,
     });
 
     if (audioEncoder && mixedAudioBuffer) {
@@ -248,14 +269,14 @@ export async function exportProceduralMp4({
         videoFrame.close();
       }
 
-      while (videoEncoder.encodeQueueSize > 12) {
+      while (videoEncoder.encodeQueueSize > 24) {
         if (signal?.aborted) {
           throw new DOMException('Export cancelled by user.', 'AbortError');
         }
-        await new Promise((resolve) => setTimeout(resolve, 8));
+        await new Promise((resolve) => setTimeout(resolve, 6));
       }
 
-      if (onProgress) {
+      if (onProgress && (frame === totalFrames - 1 || frame % Math.max(1, Math.floor(fps / 4)) === 0)) {
         onProgress({
           frame: frame + 1,
           totalFrames,
@@ -266,7 +287,7 @@ export async function exportProceduralMp4({
         });
       }
 
-      if (frame % 3 === 0) {
+      if (frame % 24 === 0) {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
     }

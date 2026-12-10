@@ -1921,8 +1921,6 @@ export function extractActionsFromDrawCode(rawCode) {
         found.add(clean.charAt(0).toUpperCase() + clean.slice(1));
       }
     }
-    // Authoritative list when // @actions: is explicitly declared
-    return Array.from(found);
   }
 
   const eqRe = /\b(?:action|act|stateName|state\.action|state\.state|helpers\.action)\s*===?\s*['"]([a-zA-Z0-9_-]{2,28})['"]/g;
@@ -1930,6 +1928,14 @@ export function extractActionsFromDrawCode(rawCode) {
   while ((m = eqRe.exec(withoutBlockComments)) !== null) {
     const prefix = withoutBlockComments.slice(Math.max(0, m.index - 10), m.index);
     if (/\btypeof\s+$/.test(prefix)) continue;
+    const id = m[1].trim();
+    if (id && !IGNORED_ACTION_TOKENS.has(id.toLowerCase())) {
+      found.add(id.charAt(0).toUpperCase() + id.slice(1));
+    }
+  }
+
+  const includesRe = /\b(?:action|act|stateName)\s*\.includes\(\s*['"]([a-zA-Z0-9_-]{2,28})['"]\s*\)/g;
+  while ((m = includesRe.exec(withoutBlockComments)) !== null) {
     const id = m[1].trim();
     if (id && !IGNORED_ACTION_TOKENS.has(id.toLowerCase())) {
       found.add(id.charAt(0).toUpperCase() + id.slice(1));
@@ -1945,6 +1951,68 @@ export function extractActionsFromDrawCode(rawCode) {
   }
 
   return Array.from(found);
+}
+
+/**
+ * Inspects an asset's actual drawing code and metadata to build a verified capability profile.
+ */
+export function inspectAssetCapabilities(asset, starredSet = null) {
+  if (!asset) return null;
+  const code = String(asset.drawCode || '').trim();
+  const isCustom = Boolean(asset.isCustom || code.length > 0);
+  const ragSet = starredSet instanceof Set ? starredSet : new Set(getRagReferenceAssetIds());
+  const codeActions = code ? extractActionsFromDrawCode(code) : [];
+  const declaredActions = Array.isArray(asset.supportedActions)
+    ? asset.supportedActions.map((a) => String(a || '').trim()).filter(Boolean)
+    : [];
+  const verifiedActions = Array.from(
+    new Set([...(codeActions.length > 0 ? codeActions : []), ...declaredActions])
+  );
+  if (verifiedActions.length === 0) verifiedActions.push('Idle');
+
+  const compiled = code ? compileCustomDrawCode(code) : { fn: null, error: '' };
+  const runtimeCompatible = !code || (Boolean(compiled.fn) && !compiled.error);
+
+  const techniques = [];
+  if (/createLinearGradient|createRadialGradient/.test(code)) techniques.push('gradients');
+  if (/bezierCurveTo|quadraticCurveTo/.test(code)) techniques.push('curves');
+  if (/\b(yawDeg|yawRad|cosYaw|sinYaw)\b/.test(code)) techniques.push('2.5d_yaw');
+  if (/\b(glowCtx|drawRimLight)\b/.test(code)) techniques.push('rim_glow');
+  if (/\bactionProgress\b/.test(code)) techniques.push('action_progress');
+
+  const hay = `${asset.name || ''} ${(asset.tags || []).join(' ')} ${verifiedActions.join(' ')}`.toLowerCase();
+  const availableInteractions = [];
+  if (asset.gripType === 'mount' || asset.category === 'Mounts' || /\b(ride|gallop|mount|saddle)\b/.test(hay)) {
+    availableInteractions.push('mount', 'ride', 'dismount');
+  }
+  if (/\b(shoot|fire|aim|quickdraw|gun|revolver|bow|attack|strike|punch|kick)\b/.test(hay)) {
+    availableInteractions.push('attack', 'shoot', 'disarm');
+  }
+  if (/\b(carry|rescue|hold|lift|talk|beg)\b/.test(hay)) {
+    availableInteractions.push('rescue', 'talk');
+  }
+
+  return {
+    id: asset.id,
+    name: asset.name || asset.id,
+    identity: String(asset.name || asset.id).toLowerCase(),
+    category: asset.category || 'General',
+    subCategory: asset.subCategory || 'General',
+    role: asset.assetRole || 'equipment',
+    gripType: asset.gripType || '',
+    anchor: asset.anchor || 'groundWorld',
+    style: techniques.length >= 2 ? 'layered_25d' : isCustom ? 'custom_canvas' : 'procedural_rig',
+    techniques,
+    declaredActions,
+    codeExtractedActions: codeActions,
+    supportedActions: verifiedActions,
+    availableInteractions: Array.from(new Set(availableInteractions)),
+    drawCodeLength: code.length,
+    runtimeCompatible,
+    compileError: compiled.error || '',
+    starred: ragSet.has(asset.id),
+    validationStatus: !runtimeCompatible ? 'INCOMPATIBLE' : isCustom ? 'VALIDATED' : 'BUILTIN',
+  };
 }
 
 function readStoredFolders() {

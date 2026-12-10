@@ -123,6 +123,7 @@ interface Props {
   onSaveAndEquipForge: (blueprint: EquipmentBlueprint) => void;
   onUndo: () => void;
   onNewChat: () => void;
+  onPatchScene?: (patch: Partial<ProceduralSceneState>) => void;
   onLoadSceneState: (next: ProceduralSceneState, autoExport?: boolean) => void;
 }
 
@@ -245,16 +246,16 @@ function estimateRenderSeconds(
   enableVoiceover: boolean,
   enableMusic: boolean
 ): number {
-  const aiPrepSec = durationSec >= 30 ? 12 : 6;
+  const aiPrepSec = durationSec >= 60 ? 18 : durationSec >= 30 ? 13 : 7;
   const audioSec =
-    (enableVoiceover ? Math.max(2.5, durationSec * 0.14) : 0) +
-    (enableMusic ? Math.max(1.2, durationSec * 0.04) : 0);
+    (enableVoiceover ? Math.max(3.0, durationSec * 0.16) : 0) +
+    (enableMusic ? Math.max(1.5, durationSec * 0.05) : 0);
   if (!autoExportMp4) {
-    return Math.max(4, Math.round(aiPrepSec + audioSec));
+    return Math.max(6, Math.round(aiPrepSec + audioSec));
   }
   const frames = durationSec * fps;
-  const encodeSec = frames * 0.011;
-  return Math.max(6, Math.round(aiPrepSec + audioSec + encodeSec));
+  const encodeSec = frames * 0.014;
+  return Math.max(10, Math.round(aiPrepSec + audioSec + encodeSec));
 }
 
 function formatCameraBadge(camera?: string): string {
@@ -291,6 +292,7 @@ export function AiSceneDirectorSidebar({
   onSaveAndEquipForge,
   onUndo,
   onNewChat,
+  onPatchScene,
   onLoadSceneState,
 }: Props) {
   const [input, setInput] = useState('');
@@ -329,9 +331,9 @@ export function AiSceneDirectorSidebar({
     enableMusic: settings.render_defaults.music_enabled ?? true,
     enableCaptions: settings.render_defaults.caption_enabled ?? true,
     captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bottom',
-    enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? true,
-    enableSpeechBubbles: true,
-    autoExportMp4: true,
+    enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
+    enableSpeechBubbles: false,
+    autoExportMp4: false,
   });
 
   useEffect(() => {
@@ -342,7 +344,7 @@ export function AiSceneDirectorSidebar({
       enableMusic: settings.render_defaults.music_enabled ?? true,
       enableCaptions: settings.render_defaults.caption_enabled ?? true,
       captionStyle: settings.render_defaults.caption_style ?? 'bottom',
-      enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? true,
+      enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
     }));
   }, [
     settings.render_defaults.voiceover_enabled,
@@ -942,7 +944,7 @@ export function AiSceneDirectorSidebar({
                       const activeDur = scriptDurations[msg.id] ?? msg.storyScript!.duration;
                       const activeFps =
                         automation.fpsMode === 'auto'
-                          ? 60
+                          ? (msg.storyScript!.fps || 60)
                           : automation.fpsMode;
                       const totalFrames = Math.round(activeDur * activeFps);
                       const etaSec = estimateRenderSeconds(
@@ -1065,7 +1067,11 @@ export function AiSceneDirectorSidebar({
                                           ? { speechBubblesEnabled: nextVal }
                                           : {};
                                       if (Object.keys(scenePatchMap).length > 0) {
-                                        onLoadSceneState({ ...sceneState, ...scenePatchMap });
+                                        if (onPatchScene) {
+                                          onPatchScene(scenePatchMap);
+                                        } else {
+                                          onLoadSceneState({ ...sceneState, ...scenePatchMap });
+                                        }
                                       }
                                     }}
                                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
@@ -1082,19 +1088,27 @@ export function AiSceneDirectorSidebar({
                               <button
                                 type="button"
                                 onClick={() => {
+                                  const isVisualOnly = !automation.enableVoiceover && automation.enableMusic;
+                                  const nextVoice = isVisualOnly;
+                                  const nextCaps = isVisualOnly;
+                                  const nextTitle = !isVisualOnly;
                                   setAutomation((a) => ({
                                     ...a,
-                                    enableVoiceover: false,
+                                    enableVoiceover: nextVoice,
                                     enableMusic: true,
-                                    enableCaptions: false,
-                                    enableTitleOverlay: true,
+                                    enableCaptions: nextCaps,
+                                    enableTitleOverlay: nextTitle,
                                   }));
-                                  onLoadSceneState({
-                                    ...sceneState,
+                                  const visualPatch: Partial<ProceduralSceneState> = {
                                     musicEnabled: true,
-                                    captionEnabled: false,
-                                    titleOverlayEnabled: true,
-                                  });
+                                    captionEnabled: nextCaps,
+                                    titleOverlayEnabled: nextTitle,
+                                  };
+                                  if (onPatchScene) {
+                                    onPatchScene(visualPatch);
+                                  } else {
+                                    onLoadSceneState({ ...sceneState, ...visualPatch });
+                                  }
                                 }}
                                 title="Switch to Music + Visual Labels / Speech Bubbles mode (like @SimplyAnimatedVisuals)"
                                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
@@ -1157,7 +1171,7 @@ export function AiSceneDirectorSidebar({
                                 aria-label="Frame Rate"
                                 className="rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-1.5 py-1 text-[10px] font-mono"
                               >
-                                <option value="auto">Auto ({msg.storyScript!.fps || 30}fps)</option>
+                                <option value="auto">Auto ({msg.storyScript!.fps || 60}fps)</option>
                                 <option value={24}>24 FPS</option>
                                 <option value={30}>30 FPS</option>
                                 <option value={60}>60 FPS</option>
@@ -1192,7 +1206,7 @@ export function AiSceneDirectorSidebar({
                                 {totalFrames} frames @ {activeFps} FPS ({sceneState.orientation})
                               </span>
                               <span className="font-bold text-amber-600 dark:text-[#F5CE4E]">
-                                Est. ~{etaSec}s
+                                Render ETA ~{etaSec}s · Video {activeDur}s
                               </span>
                             </div>
 

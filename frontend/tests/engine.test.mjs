@@ -1,21 +1,25 @@
 import assert from 'node:assert/strict';
 import {
   createInitialSceneState,
+  applyScenePatch,
   computeNarrationWeightedTimings,
   rebalanceShotsWithTtsDurations,
 } from '../src/procedural/state/sceneState.js';
 import {
   buildStoryProposalLocally,
   buildScriptFromProposalLocally,
+  detectMetaphorConfigFromPrompt,
+  parsePromptLocally,
 } from '../src/procedural/director/fallbackParser.js';
 import {
-  proposeStoryWithAI,
-  buildScriptWithAI,
-  parseDirectStoryJsonPrompt,
-  synthesizeStoryAssets,
   selectLibraryReferenceExamples,
+  retrieveCategorizedReferences,
+  synthesizeStoryAssets,
+  buildScriptWithAI,
+  proposeStoryWithAI,
+  parseDirectStoryJsonPrompt,
 } from '../src/procedural/director/ollamaDirector.js';
-import { getAssetCatalog } from '../src/procedural/assets/assetRegistry.js';
+import { getAssetCatalog, inspectAssetCapabilities } from '../src/procedural/assets/assetRegistry.js';
 import { renderAt } from '../src/procedural/engine/timeline.js';
 import {
   indexCreativeMemoryFromCatalog,
@@ -35,7 +39,13 @@ import {
   planProductionFromScript,
   manifestToScenePatch,
   applyIncrementalManifestEdit,
+  inspectRenderedFramesQuality,
 } from '../src/procedural/director/productionPlanner.js';
+import {
+  enforceBiomeWeather,
+  evaluateScenePhysicsAt,
+} from '../src/procedural/engine/physicsSolver.js';
+import { resolveStructuredEditIntent } from '../src/procedural/director/editRouter.js';
 import {
   analyzeAssetCodeFeatures,
   buildAssetChatPrompt,
@@ -824,6 +834,462 @@ ctx.fillRect(0, groundY, width, height - groundY);`,
   assert.ok(heroDrawn, 'Primary custom hero override must render cleanly even when activeShot.actors contains __hero__');
   assert.ok(oppDrawn, 'Custom opponent must still render cleanly when activeShot.actors contains hero_1');
   assert.ok(staffDrawn, 'Grip equipment must still attach to rendered hero primaryGrip anchor');
+}
+
+// 13. Section 9 Real Story Test: Superman Earthquake & Rescue (30s -> 45s, Edits, Unrelated Story Isolation)
+{
+  const earthquakeSynopsis =
+    'An earthquake strikes a modern city. Buildings begin collapsing. People run through the streets. Superman hears a child trapped beneath debris, flies into the damaged area, rescues the child and carries them to safety. The city slowly becomes calm again.';
+  const quakeScript = buildScriptFromProposalLocally({
+    title: 'Superman: Earthquake Rescue',
+    synopsis: earthquakeSynopsis,
+    duration: 30,
+    fps: 30,
+    orientation: '9:16',
+    mood: 'epic',
+  });
+  assert.equal(quakeScript.sceneTheme, 'city', 'Earthquake city story must select city theme, not forest');
+  assert.equal(quakeScript.scenes.length, 5, 'All 5 story sentences must become discrete scenes');
+  assert.ok(
+    quakeScript.scenes.every((s) => !/Look Up Shocked|Sprint Forward|Guard Up|Dramatic Freeze/i.test(`${s.action} ${s.visualCue}`)),
+    'Script scenes must use real story actions rather than generic hardcoded labels'
+  );
+
+  const quakeManifest = await planProductionFromScript(quakeScript, {
+    duration: 30,
+    assetCatalog: catalog,
+    executeGeneration: true,
+    allowAiSynthesis: false,
+  });
+  assert.equal(quakeManifest.duration, 30, 'Authoritative duration must stay exactly 30s');
+  assert.equal(quakeManifest.fps, 30, 'Authoritative FPS must stay 30fps (900 frames)');
+  assert.equal(quakeManifest.sceneShots[quakeManifest.sceneShots.length - 1].end, 30, 'Final scene must end cleanly at 30.0s');
+  assert.equal(quakeManifest.validationReport.passed, true, 'Earthquake manifest must pass all validation checks');
+
+  const sEarthquake = quakeManifest.sceneShots[0];
+  const sCollapse = quakeManifest.sceneShots[1];
+  const sCivilians = quakeManifest.sceneShots[2];
+  const sRescue = quakeManifest.sceneShots[3];
+  const sCalm = quakeManifest.sceneShots[4];
+
+  assert.ok(sEarthquake.environmentState.quakeIntensity > 0.5, 'Scene 1 earthquake must activate camera/world quakeIntensity');
+  assert.ok(sCollapse.fxEvents.some((f) => (f.fxType || f.type) === 'falling_debris'), 'Collapsing buildings scene must emit falling_debris FX');
+  assert.ok(sCollapse.sfxEvents.some((s) => s.type === 'building_collapse'), 'Collapsing buildings scene must emit building_collapse SFX');
+  assert.ok(sCivilians.actors.some((a) => a.assetId === '__crowd__'), 'Civilians running scene must include crowd actors');
+  assert.ok(sRescue.sfxEvents.some((s) => s.type === 'rescue_chime') && sRescue.fxEvents.some((f) => (f.fxType || f.type) === 'rescue_lift'), 'Rescue scene must bind rescue VFX & SFX');
+  assert.equal(sCalm.environmentState.quakeIntensity, 0, 'Calm ending must clear earthquake intensity');
+
+  const quakeStageState = { ...createInitialSceneState(), ...manifestToScenePatch(quakeManifest) };
+  for (const shot of quakeManifest.sceneShots) {
+    const qCtx = createMockCtx();
+    renderAt(qCtx, 540, 960, (shot.start + shot.end) * 0.5, quakeStageState, false, null, catalog);
+    assert.equal(qCtx.getSaveDepth(), 0, `Earthquake renderAt saveDepth must be 0 at scene ${shot.scene}`);
+    assert.ok(qCtx.getOps().length > 20, `Earthquake scene ${shot.scene} must not render blank`);
+  }
+
+  // Natural-language Story Edits Forge checks
+  const edit45 = applyIncrementalManifestEdit(quakeManifest, 'Change the video to 45 seconds');
+  assert.equal(edit45.manifest.duration, 45, 'Duration edit must rescale manifest cleanly to 45s');
+  assert.equal(edit45.manifest.sceneShots[4].end, 45, 'Last scene must end at 45s after rescale');
+
+  const editCivs = applyIncrementalManifestEdit(edit45.manifest, 'Add two civilians to the rescue scene');
+  const rescueCrowdCount = editCivs.manifest.sceneShots[3].actors.filter((a) => a.assetId === '__crowd__').length;
+  assert.ok(rescueCrowdCount >= 2, 'Adding two civilians to the rescue scene must append 2 crowd actors');
+
+  const editSusp = applyIncrementalManifestEdit(editCivs.manifest, 'Make the opening more suspenseful');
+  assert.equal(editSusp.manifest.sceneShots[0].mood, 'mystery', 'Opening suspense edit must shift Scene 1 mood to mystery');
+
+  const editCam = applyIncrementalManifestEdit(editSusp.manifest, 'Use a different camera angle for the final scene');
+  assert.notEqual(editCam.manifest.sceneShots[4].camera, editSusp.manifest.sceneShots[4].camera, 'Final scene camera edit must switch angle');
+
+  // Unrelated story isolation check (zero leftover Superman/Earthquake assets or SFX)
+  const oceanScript = buildScriptFromProposalLocally({
+    title: 'Coral Reef Discovery',
+    synopsis: 'A calm diver glides through a bright ocean reef. Colorful fish swim past glowing coral. Sunlight shimmers across the peaceful sea.',
+    duration: 18,
+    fps: 30,
+    orientation: '16:9',
+  });
+  const oceanManifest = await planProductionFromScript(oceanScript, { duration: 18, assetCatalog: catalog, executeGeneration: true, allowAiSynthesis: false });
+  assert.equal(oceanManifest.sceneTheme, 'ocean', 'Unrelated ocean story must switch cleanly to ocean theme');
+  assert.ok(
+    oceanManifest.sceneShots.every((sh) => !sh.sfxEvents.some((s) => /earthquake_rumble|building_collapse/.test(s.type))),
+    'Unrelated ocean story must not inherit earthquake/collapse SFX from previous story'
+  );
+}
+
+// 14. Cowboy Western 7-Scene Verification (Western Riding Horse Reuse, Per-Scene Town->Forest Switch, No Fallen Stickman)
+{
+  const westernRidingHorse = {
+    id: 'custom_western_riding_horse',
+    isCustom: true,
+    name: 'Western Riding Horse',
+    assetRole: 'character',
+    category: 'Mounts',
+    subCategory: 'Equine',
+    gripType: 'mount',
+    anchor: 'groundWorld',
+    tags: ['western riding horse', 'horse', 'mount', 'western', 'animal'],
+    supportedActions: ['Idle', 'Walk', 'Gallop', 'Rear', 'Lasso', 'Shoot'],
+    drawCode: `// @format: layered_25d
+// @actions: Idle, Walk, Gallop, Rear, Lasso, Shoot
+const act = String(action || 'idle').toLowerCase();
+const bodyG = ctx.createLinearGradient(-15 * scale, -34 * scale, 15 * scale, -18 * scale);
+bodyG.addColorStop(0, '#9a3412'); bodyG.addColorStop(1, '#451a03');
+ctx.save();
+ctx.fillStyle = bodyG;
+ctx.beginPath(); ctx.ellipse(0, -26 * scale, 20 * scale, 10 * scale, 0, 0, Math.PI * 2); ctx.fill();
+ctx.fillRect(-10 * scale, -22 * scale, 4 * scale, 22 * scale);
+ctx.fillRect(10 * scale, -22 * scale, 4 * scale, 22 * scale);
+// Saddle + Cowboy rider silhouette marker
+ctx.fillStyle = '#78350f'; ctx.fillRect(-7 * scale, -38 * scale, 14 * scale, 8 * scale);
+ctx.fillStyle = '#0f172a'; ctx.fillRect(-5 * scale, -54 * scale, 10 * scale, 16 * scale);
+ctx.restore();`,
+  };
+  const unrelatedStaff = {
+    id: 'arcane_crystal_staff',
+    isCustom: true,
+    name: 'Arcane Crystal Staff',
+    assetRole: 'equipment',
+    anchor: 'primaryGrip',
+    tags: ['arcane', 'magic', 'crystal', 'staff'],
+    drawCode: 'const g = ctx.createLinearGradient(0, 0, 10, 10); ctx.fillStyle = g; ctx.fillRect(0, -30, 4, 60);'.repeat(5),
+  };
+
+  const cowboySynopsis = [
+    'A lone cowboy rides into town on horseback past watching townspeople and a young boy, shrouded in mystery.',
+    'The horse stops at the edge of a dense, tranquil forest glade.',
+    'Outlaws emerge from the trees, their eyes fixed on the lone rider.',
+    'The two sides face off in the center as tension rises.',
+    'With a steady hand, he draws his revolver, ready to defend himself.',
+    'The outlaws charge forward, guns blazing.',
+    'With a swift move, the cowboy disarms one of his attackers and gains control.',
+  ].join(' ');
+
+  const westernScript = buildScriptFromProposalLocally({
+    title: 'Lone Cowboy & Outlaws',
+    synopsis: cowboySynopsis,
+    duration: 60,
+    fps: 30,
+    orientation: '16:9',
+  });
+  assert.equal(westernScript.scenes.length, 7, 'Western script must have all 7 scenes');
+  assert.equal(westernScript.scenes[0].bgTheme, 'western', 'Scene 1 town ride must use western theme');
+  assert.equal(westernScript.scenes[1].bgTheme, 'forest', 'Scene 2 forest glade must switch cleanly to forest theme');
+
+  const westernCatalog = [...catalog, westernRidingHorse, unrelatedStaff];
+  const westernSynth = await synthesizeStoryAssets(westernScript, {
+    assetCatalog: westernCatalog,
+    persistToLibrary: false,
+  });
+  assert.ok(westernSynth.matchedAssetIds.includes('custom_western_riding_horse'), 'Western Riding Horse must be matched automatically');
+  assert.ok(!westernSynth.matchedAssetIds.includes('horse'), 'Built-in generic white horse must NOT replace Western Riding Horse');
+  assert.ok(!westernSynth.matchedAssetIds.includes('arcane_crystal_staff'), 'Unrelated Arcane Crystal Staff must NEVER leak into Western story');
+
+  const westernManifest = await planProductionFromScript(westernScript, {
+    duration: 60,
+    assetCatalog: westernCatalog,
+    executeGeneration: true,
+    allowAiSynthesis: false,
+  });
+  assert.equal(westernManifest.validationReport.passed, true, 'Western production manifest must pass validation');
+  assert.equal(westernManifest.validationReport.summary.allScenesReady, true, 'All 7 Western scenes must be READY');
+  assert.equal(westernManifest.validationReport.summary.blockedRequirements, 0, 'Zero blocked requirements in Western manifest');
+  assert.ok(Array.isArray(westernManifest.requirementManifest) && westernManifest.requirementManifest.length >= 8, '11-category requirementManifest must be populated');
+  assert.ok(westernManifest.sceneShots[0].sfxEvents.some((s) => s.type === 'hoofbeats'), 'Scene 1 ride must schedule hoofbeats SFX');
+  assert.ok(westernManifest.sceneShots[2].actors.filter((a) => a.role === 'opponent').length === 5, 'Scene 3 must spawn 5 distinguishable outlaw actors');
+  assert.ok(westernManifest.sceneShots[0].actors.some((a) => /boy/i.test(a.label || '')), 'Scene 1 must include young boy companion');
+  assert.equal(westernManifest.sceneShots[4].continuity.heroWeaponState, 'drawn', 'Scene 5 must transition heroWeaponState to drawn');
+  assert.equal(westernManifest.sceneShots[5].continuity.heroWeaponState, 'drawn', 'Scene 6 must preserve heroWeaponState drawn continuity');
+  assert.equal(westernManifest.sceneShots[6].continuity.opponentWeaponState, 'disarmed_dropped', 'Scene 7 must track outlaw disarm & dropped weapon continuity');
+  assert.ok(westernManifest.sceneShots[5].sfxEvents.some((s) => s.type === 'gunfire'), 'Scene 6 guns blazing must schedule gunfire SFX');
+  assert.ok(westernManifest.sceneShots[6].sfxEvents.some((s) => s.type === 'weapon_drop'), 'Scene 7 disarm must schedule weapon_drop SFX');
+
+  const wState = {
+    ...createInitialSceneState(),
+    ...manifestToScenePatch(westernManifest),
+    enabledAssetIds: Array.from(new Set([...westernSynth.matchedAssetIds, ...westernManifest.enabledAssetIds])),
+  };
+  for (const sh of westernManifest.sceneShots) {
+    const wCtx = createMockCtx();
+    renderAt(wCtx, 960, 540, (sh.start + sh.end) * 0.5, wState, false, null, westernCatalog);
+    assert.equal(wCtx.getSaveDepth(), 0, `Western renderAt saveDepth must be 0 at scene ${sh.scene}`);
+  }
+}
+
+// 15. Structured Screenplay Parser & Metaphor/Bubble Guard: THE LAST GUNSLINGER (60s · 60fps)
+{
+  const gunslingerPrompt = `TITLE: THE LAST GUNSLINGER 🤠
+
+DURATION: 60 SECONDS
+
+SCENE 1 — THE STRANGER ARRIVES (0–8s)
+A lone cowboy rides through the dusty streets of a forgotten Western town. His black horse slows as he approaches the saloon. Behind the swinging doors, frightened townspeople watch in silence. Nobody knows who he is.
+
+SCENE 2 — TROUBLE IN TOWN (8–16s)
+A young boy runs toward the stranger, begging for help. Five ruthless outlaws have taken control of the town and threatened anyone who stands against them. The cowboy looks toward the distant forest. He knows exactly who they are.
+
+SCENE 3 — THE OUTLAWS APPEAR (16–25s)
+Five outlaws emerge from the trees, spreading across the dusty road. Their leader steps forward, laughing as he recognizes the stranger. The townspeople quickly hide. The cowboy remains perfectly still.
+
+SCENE 4 — THE FINAL WARNING (25–34s)
+The outlaw leader points his weapon at the cowboy and demands that he leave town. The cowboy slowly removes his hat and looks him in the eyes. "You should have stayed away from this town." The wind sweeps dust across the street.
+
+SCENE 5 — THE QUICK DRAW (34–43s)
+The leader reaches for his weapon. In a flash, the cowboy draws his revolver. A gunshot echoes through the town. The leader's weapon flies from his hand and lands in the dirt. The other outlaws freeze in disbelief.
+
+SCENE 6 — FIVE AGAINST ONE (43–51s)
+The remaining outlaws charge. The cowboy dives behind a wooden wagon as gunfire tears through the street. He rolls out, dodges an attack, and disarms one outlaw with a powerful strike. The others begin to panic.
+
+SCENE 7 — THE LAST GUNSLINGER (51–60s)
+The final outlaw drops his weapon and surrenders. The townspeople slowly emerge from hiding. The young boy smiles as the cowboy returns his hat and climbs onto his horse. As the sun sets, he rides toward the horizon. Nobody ever learns his name. But the town remembers its mysterious gunslinger.`;
+
+  assert.equal(
+    detectMetaphorConfigFromPrompt(gunslingerPrompt),
+    null,
+    'Structured Western screenplay must NEVER be hijacked by stickman metaphor layout'
+  );
+
+  const parsedPlan = parseDirectStoryJsonPrompt(gunslingerPrompt, createInitialSceneState());
+  assert.ok(parsedPlan, 'Structured screenplay must parse directly without LLM rewrite');
+  const collapsedPlan = parseDirectStoryJsonPrompt(gunslingerPrompt.replace(/\s+/g, ' '), createInitialSceneState());
+  assert.ok(collapsedPlan && collapsedPlan.scenes.length === 7, 'Single-line pasted screenplay must also preserve all 7 scenes');
+  assert.equal(parsedPlan.title, 'THE LAST GUNSLINGER', 'Title must be preserved cleanly');
+  assert.equal(parsedPlan.duration, 60, 'Duration must be 60s');
+  assert.equal(parsedPlan.fps, 60, 'Default FPS must be 60fps');
+  assert.equal(parsedPlan.storyLayout, 'standard', 'Story layout must remain standard');
+  assert.equal(parsedPlan.sceneTheme, 'western', 'Scene theme must resolve to western');
+  assert.equal(parsedPlan.scenes.length, 7, 'All 7 scenes must be preserved');
+  assert.equal(parsedPlan.scenes[0].start, 0);
+  assert.equal(parsedPlan.scenes[0].end, 8);
+  assert.equal(parsedPlan.scenes[6].start, 51);
+  assert.equal(parsedPlan.scenes[6].end, 60);
+
+  const gsCatalog = [
+    ...catalog,
+    {
+      id: 'custom_man_of_steel',
+      isCustom: true,
+      name: 'Man of Steel Superman',
+      assetRole: 'character',
+      tags: ['superman', 'man', 'hero', 'cape', 'laser', 'town', 'leader'],
+      drawCode: 'const g = ctx.createLinearGradient(0, -60, 0, 0); ctx.fillStyle = g; ctx.fillRect(-10, -60, 20, 60);'.repeat(4),
+    },
+    {
+      id: 'custom_halloween_spooky',
+      isCustom: true,
+      name: 'Halloween Night Pumpkins',
+      assetRole: 'overlay',
+      tags: ['halloween', 'night', 'shadow', 'frightened', 'dark'],
+      drawCode: 'const g = ctx.createLinearGradient(0, 0, 10, 10); ctx.fillStyle = g; ctx.fillRect(0, 0, 20, 20);'.repeat(12),
+    },
+    {
+      id: 'custom_western_horse_mount',
+      isCustom: true,
+      name: 'Western Riding Horse',
+      assetRole: 'equipment',
+      category: 'Mounts',
+      subCategory: 'Mounts',
+      gripType: 'mount',
+      anchor: 'groundWorld',
+      tags: ['western', 'horse', 'mount', 'saddle'],
+      drawCode: 'const g = ctx.createLinearGradient(0, -30, 20, 0); ctx.fillStyle = g; ctx.fillRect(-15, -30, 30, 30);'.repeat(5),
+    },
+  ];
+  const gsSynth = await synthesizeStoryAssets(parsedPlan, {
+    assetCatalog: gsCatalog,
+    persistToLibrary: false,
+  });
+  assert.ok(!gsSynth.matchedAssetIds.includes('custom_man_of_steel'), 'Superman must NEVER leak into Cowboy Western story');
+  assert.ok(!gsSynth.matchedAssetIds.includes('custom_halloween_spooky'), 'Halloween must NEVER leak into Cowboy Western story');
+  assert.ok(gsSynth.matchedAssetIds.includes('custom_western_horse_mount'), 'Library -> Mounts -> Western Riding Horse must be selected');
+
+  const gsManifest = await planProductionFromScript(parsedPlan, {
+    duration: 60,
+    assetCatalog: gsCatalog,
+    executeGeneration: true,
+    allowAiSynthesis: false,
+  });
+  assert.equal(gsManifest.validationReport.passed, true, 'Gunslinger manifest must pass validation');
+  assert.ok(!gsManifest.enabledAssetIds.includes('custom_man_of_steel'), 'Planner must NEVER bind Superman to Cowboy Western story');
+  assert.ok(!gsManifest.enabledAssetIds.includes('custom_halloween_spooky'), 'Planner must NEVER bind Halloween to Cowboy Western story');
+  assert.ok(gsManifest.enabledAssetIds.includes('custom_western_horse_mount'), 'Planner must reuse Western Riding Horse (Mounts)');
+  assert.ok(!gsManifest.enabledAssetIds.includes('horse'), 'Built-in white horse must NOT replace Western Riding Horse');
+  assert.notEqual(parsedPlan.mood, 'horror', 'Western gunslinger story must not default to horror Halloween mood');
+
+  const gsState = {
+    ...createInitialSceneState(),
+    ...manifestToScenePatch(gsManifest),
+    speechBubblesEnabled: false,
+    speechBubbles: [{ start: 25, end: 34, text: 'You should have stayed away from this town.', speaker: 'hero' }],
+  };
+  for (const sh of gsManifest.sceneShots) {
+    const gsCtx = createMockCtx();
+    renderAt(gsCtx, 540, 960, (sh.start + sh.end) * 0.5, gsState, false, null, catalog);
+    assert.equal(gsCtx.getSaveDepth(), 0, `Gunslinger renderAt saveDepth must be 0 at scene ${sh.scene}`);
+  }
+
+  // Edit-mode propagation check: "use Western Riding Horse from asset" & "remove Superman" must update sceneShots[*].activeAssetIds
+  const editAddHorse = parsePromptLocally(
+    'use Western Riding Horse from asset',
+    { ...gsState, enabledAssetIds: ['horse', 'custom_man_of_steel'], sceneShots: [{ scene: 1, start: 0, end: 8, activeAssetIds: ['horse', 'custom_man_of_steel'] }] },
+    gsCatalog
+  );
+  assert.ok(editAddHorse.patch.addAssetIds?.includes('custom_western_horse_mount'), 'Edit mode must match Western Riding Horse exactly');
+  assert.ok(editAddHorse.patch.removeAssetIds?.includes('horse'), 'Adding custom mount must automatically remove built-in horse');
+  const afterAddHorse = applyScenePatch(
+    { ...gsState, enabledAssetIds: ['horse', 'custom_man_of_steel'], sceneShots: [{ scene: 1, start: 0, end: 8, activeAssetIds: ['horse', 'custom_man_of_steel'] }] },
+    editAddHorse.patch
+  );
+  assert.ok(afterAddHorse.sceneShots[0].activeAssetIds.includes('custom_western_horse_mount'), 'sceneShots[0].activeAssetIds must receive Western Riding Horse');
+  assert.ok(!afterAddHorse.sceneShots[0].activeAssetIds.includes('horse'), 'sceneShots[0].activeAssetIds must drop built-in horse');
+
+  const editRemSup = parsePromptLocally('remove superman', afterAddHorse, gsCatalog);
+  const afterRemSup = applyScenePatch(afterAddHorse, editRemSup.patch);
+  assert.ok(!afterRemSup.enabledAssetIds.includes('custom_man_of_steel'), 'remove superman must remove Superman from enabledAssetIds');
+  assert.ok(!afterRemSup.sceneShots[0].activeAssetIds.includes('custom_man_of_steel'), 'remove superman must remove Superman from sceneShots[0].activeAssetIds');
+}
+
+// 16. Hybrid Stack: Matter.js Deterministic Physics + Biome Weather + Structured Edit Tool Router
+{
+  assert.equal(
+    enforceBiomeWeather('western', 'rain', 'A cowboy rides through the dusty desert town'),
+    'dust',
+    'Biome engine must block rain in desert/western scenes unless script explicitly mentions rain'
+  );
+  assert.equal(
+    enforceBiomeWeather('western', 'rain', 'A thunderstorm and heavy rain hit the frontier town'),
+    'rain',
+    'Biome engine must allow rain when script explicitly requests rain/storm'
+  );
+
+  const testShot = {
+    scene: 5,
+    start: 0,
+    end: 5,
+    visualCue: 'The cowboy disarms the outlaw and his weapon flies to the dirt',
+    continuity: { opponentWeaponState: 'disarmed_dropped' },
+    environmentState: { quakeIntensity: 0.75, debrisIntensity: 0.65 },
+  };
+  const physA = evaluateScenePhysicsAt(testShot, 1.5, 540, 960, 740, 1);
+  const physB = evaluateScenePhysicsAt(testShot, 1.5, 540, 960, 740, 1);
+  assert.ok(physA.droppedWeapons.length === 1, 'Matter.js must simulate dropped weapon rigid body');
+  assert.ok(physA.debrisBodies.length >= 4, 'Matter.js must simulate falling debris bodies');
+  assert.deepEqual(physA, physB, 'Matter.js physics evaluation must be 100% deterministic at any timestamp t');
+
+  const toolCatalog = [
+    ...catalog,
+    {
+      id: 'custom_man_of_steel',
+      isCustom: true,
+      name: 'Man of Steel',
+      assetRole: 'character',
+      tags: ['hero', 'cape', 'krypton'],
+    },
+    {
+      id: 'custom_western_riding_horse',
+      isCustom: true,
+      name: 'Western Riding Horse',
+      assetRole: 'equipment',
+      category: 'Mounts',
+      subCategory: 'Mounts',
+      gripType: 'mount',
+      tags: ['western', 'horse', 'mount'],
+    },
+  ];
+  const stateWithSup = {
+    ...createInitialSceneState(),
+    enabledAssetIds: ['horse', 'custom_man_of_steel'],
+    sceneShots: [{ scene: 1, start: 0, end: 8, activeAssetIds: ['horse', 'custom_man_of_steel'] }],
+  };
+
+  const remTool = resolveStructuredEditIntent('remove superman', stateWithSup, toolCatalog);
+  assert.equal(remTool?.tool, 'remove_asset');
+  assert.ok(remTool?.patch.removeAssetIds?.includes('custom_man_of_steel'), 'Tool router must resolve superman alias across Man of Steel');
+
+  const swapTool = resolveStructuredEditIntent('replace horse with Western Riding Horse', stateWithSup, toolCatalog);
+  assert.equal(swapTool?.tool, 'replace_asset');
+  assert.ok(swapTool?.patch.addAssetIds?.includes('custom_western_riding_horse'));
+  assert.ok(swapTool?.patch.removeAssetIds?.includes('horse'));
+
+  const durTool = resolveStructuredEditIntent('make video 45 seconds', stateWithSup, toolCatalog);
+  assert.equal(durTool?.tool, 'set_duration');
+  assert.equal(durTool?.patch.duration, 45);
+}
+
+// 17. Master Phases 1-8: Asset Capability Extraction, Categorized Starred Refs, Selection Report, Action Validation & 42-Frame Visual QC
+{
+  const testAsset = {
+    id: 'custom_cowboy_hero_test',
+    isCustom: true,
+    name: 'Lone Cowboy',
+    assetRole: 'character',
+    category: 'Characters & NPCs',
+    drawCode: `// @actions: Idle, Walk, Aim
+const act = String(action || 'idle').toLowerCase();
+const g = ctx.createLinearGradient(0, -60, 0, 0);
+g.addColorStop(0, '#92400e'); g.addColorStop(1, '#451a03');
+ctx.fillStyle = g;
+if (act === 'shoot') { ctx.fillRect(0, -40, 20, 4); }
+else if (act === 'dodge') { ctx.fillRect(-10, -30, 18, 30); }
+else { ctx.fillRect(-8, -55, 16, 55); }`,
+  };
+  const cap = inspectAssetCapabilities(testAsset, new Set(['custom_cowboy_hero_test']));
+  assert.ok(cap && cap.runtimeCompatible === true, 'Valid custom drawCode must pass runtimeCompatible');
+  assert.equal(cap.starred, true, 'Starred set must mark asset as starred');
+  assert.ok(cap.supportedActions.includes('Shoot') && cap.supportedActions.includes('Dodge'), 'Code-level action extraction must detect shoot & dodge alongside @actions header');
+
+  const refs = retrieveCategorizedReferences('human', 'character', 'lone cowboy shootout', 2);
+  assert.ok(refs.styleReferences.length >= 1, 'Style references must be retrieved separately');
+  assert.ok(refs.animationReferences.length >= 1, 'Animation references must be retrieved separately');
+
+  const gsPrompt = `TITLE: THE LAST GUNSLINGER
+DURATION: 60 SECONDS
+SCENE 1 — THE STRANGER ARRIVES (0–8s)
+A lone cowboy rides through the dusty streets of a forgotten Western town on his horse.
+SCENE 2 — TROUBLE IN TOWN (8–16s)
+A young boy runs toward the stranger begging for help against five outlaws.
+SCENE 3 — THE OUTLAWS APPEAR (16–25s)
+Five outlaws emerge from the trees led by their leader while townspeople hide.
+SCENE 4 — THE FINAL WARNING (25–34s)
+The outlaw leader threatens the cowboy with his revolver as wind sweeps dust across the street.
+SCENE 5 — THE QUICK DRAW (34–43s)
+The cowboy draws his revolver and shoots, disarming the outlaw leader whose weapon flies into the dirt.
+SCENE 6 — FIVE AGAINST ONE (43–51s)
+The remaining outlaws charge with gunfire as the cowboy dodges, rolls behind a wagon, and strikes an attacker.
+SCENE 7 — THE LAST GUNSLINGER (51–60s)
+The final outlaw surrenders and drops his weapon as the cowboy mounts his horse and rides into the sunset.`;
+
+  const gsPlan = parseDirectStoryJsonPrompt(gsPrompt, createInitialSceneState());
+  const gsCat = [
+    ...catalog,
+    testAsset,
+    {
+      id: 'custom_western_horse_mount',
+      isCustom: true,
+      name: 'Western Riding Horse',
+      assetRole: 'equipment',
+      category: 'Mounts',
+      subCategory: 'Mounts',
+      gripType: 'mount',
+      tags: ['western', 'horse', 'mount'],
+      drawCode: `const g = ctx.createLinearGradient(0, -30, 20, 0); ctx.fillStyle = g; ctx.fillRect(-15, -30, 30, 30);`.repeat(5),
+    },
+  ];
+  const manifest = await planProductionFromScript(gsPlan, {
+    duration: 60,
+    assetCatalog: gsCat,
+    executeGeneration: true,
+    allowAiSynthesis: false,
+  });
+  assert.ok(Array.isArray(manifest.selectionReport) && manifest.selectionReport.length > 0, 'Selection report must be generated');
+  assert.equal(manifest.duration, 60, '60-second production duration must be preserved');
+  assert.equal(manifest.sceneShots.length, 7, 'All 7 Gunslinger scenes must be planned');
+
+  const qc = inspectRenderedFramesQuality(manifest, gsCat, renderAt, createMockCtx);
+  assert.equal(qc.passed, true, 'All 7 scenes (42 sampled frames) must pass Visual QC');
+  assert.equal(qc.scenes.length, 7, 'QC report must cover all 7 scenes');
+  assert.ok(qc.scenes.every((s) => s.framesChecked === 6 && s.minDrawOps >= 12), 'Every scene must pass 6-keyframe visual inspection');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

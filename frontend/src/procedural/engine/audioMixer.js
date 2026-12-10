@@ -500,13 +500,47 @@ export function scheduleConfiguredSfx(
     return;
   }
 
-  if (kind === 'car_crash' || kind === 'electrical_discharge' || kind === 'mechanical_move') {
+  if (kind === 'car_crash' || kind === 'building_collapse' || kind === 'electrical_discharge' || kind === 'mechanical_move') {
     scheduleMetallicClash(offline, dest, noiseBuf, t, totalDur);
-    if (kind === 'car_crash') scheduleImpactBoom(offline, dest, noiseBuf, t + 0.03, totalDur);
+    if (kind === 'car_crash' || kind === 'building_collapse') scheduleImpactBoom(offline, dest, noiseBuf, t + 0.03, totalDur);
     return;
   }
 
-  if (kind === 'flight' || kind === 'wind' || kind === 'flight_wind' || kind === 'cinematic_transition' || kind === 'transition_sweep') {
+  if (kind === 'earthquake_rumble') {
+    scheduleImpactBoom(offline, dest, noiseBuf, t, totalDur);
+    scheduleImpactBoom(offline, dest, noiseBuf, t + 0.42, totalDur);
+    return;
+  }
+
+  if (kind === 'rescue_chime') {
+    const osc = offline.createOscillator();
+    const g = offline.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(523.25, t);
+    osc.frequency.exponentialRampToValueAtTime(783.99, Math.min(totalDur, t + 0.28));
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.0001, Math.min(totalDur, t + 0.45));
+    osc.connect(g).connect(dest);
+    osc.start(t);
+    osc.stop(Math.min(totalDur, t + 0.46));
+    return;
+  }
+
+  if (kind === 'gunfire' || kind === 'weapon_drop') {
+    scheduleImpactBoom(offline, dest, noiseBuf, t, totalDur);
+    if (kind === 'weapon_drop') scheduleMetallicClash(offline, dest, noiseBuf, t + 0.08, totalDur);
+    return;
+  }
+
+  if (kind === 'hoofbeats') {
+    for (let h = 0; h < 4; h++) {
+      scheduleImpactBoom(offline, dest, noiseBuf, t + h * 0.18, totalDur);
+    }
+    return;
+  }
+
+  if (kind === 'flight' || kind === 'flight_whoosh' || kind === 'wind' || kind === 'western_wind' || kind === 'flight_wind' || kind === 'crowd_panic' || kind === 'cinematic_transition' || kind === 'transition_sweep') {
     scheduleWhoosh(offline, dest, noiseBuf, t, totalDur);
     return;
   }

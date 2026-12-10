@@ -88,6 +88,31 @@ export function compileCustomDrawCode(rawCode: string): {
   line?: number | null;
 };
 export function extractActionsFromDrawCode(rawCode: string): string[];
+export interface AssetCapabilityProfile {
+  id: string;
+  name: string;
+  identity: string;
+  category: string;
+  subCategory: string;
+  role: string;
+  gripType: string;
+  anchor: string;
+  style: string;
+  techniques: string[];
+  declaredActions: string[];
+  codeExtractedActions: string[];
+  supportedActions: string[];
+  availableInteractions: string[];
+  drawCodeLength: number;
+  runtimeCompatible: boolean;
+  compileError: string;
+  starred: boolean;
+  validationStatus: 'VALIDATED' | 'BUILTIN' | 'INCOMPATIBLE';
+}
+export function inspectAssetCapabilities(
+  asset: Partial<StudioAsset> | null | undefined,
+  starredSet?: Set<string> | null
+): AssetCapabilityProfile | null;
 export function getFolderStructure(catalog?: StudioAsset[] | null): FolderStructure;
 export function parseBaseCategoryName(folderName: string): string;
 export function partitionCategoryIntoSets(

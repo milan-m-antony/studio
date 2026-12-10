@@ -4,6 +4,7 @@ import {
   extractActionsFromDrawCode,
   getAssetCatalog,
   getRagReferenceAssetIds,
+  inspectAssetCapabilities,
 } from '../assets/assetRegistry.js';
 import {
   buildProductionLicenceManifest,
@@ -40,6 +41,12 @@ function slugKey(str) {
 
 function inferBgThemeFromText(text, fallbackTheme = 'forest') {
   const s = String(text || '').toLowerCase();
+  if (/\b(forest|glade|woods|jungle|trees|clearing)\b/.test(s) && !/\bwestern\s+town\b/.test(s)) {
+    return 'forest';
+  }
+  if (/\b(cowboy|western|outlaw|outlaws|saloon|frontier|dusty\s+trail|horseback)\b/.test(s)) {
+    return 'western';
+  }
   if (/\b(metropolis|city|downtown|street|traffic|skyscraper|building|bridge|urban|alley)\b/.test(s)) {
     return 'city';
   }
@@ -91,8 +98,14 @@ function extractActionSequenceFromText(text, fallbackAction = 'walk') {
   const s = String(text || '').toLowerCase();
   const seq = [];
   const cues = [
+    { re: /\b(ride|rides|riding|gallop|horseback|trot)\b/, action: 'ride', durWeight: 0.28 },
     { re: /\b(fly|flies|flying|soar|soars|hover|swoop|rocket)\b/, action: 'fly', durWeight: 0.28 },
-    { re: /\b(run|runs|sprint|rush|dash|chase|flee)\b/, action: 'run', durWeight: 0.25 },
+    { re: /\b(draw|draws|steel|holster)\b/, action: 'draw', durWeight: 0.24 },
+    { re: /\b(shoot|shoots|blazing|gunfire|fires?\s+gun|revolver)\b/, action: 'shoot', durWeight: 0.26 },
+    { re: /\b(dodge|dodges|evade|sidestep)\b/, action: 'dodge', durWeight: 0.24 },
+    { re: /\b(disarm|disarms|turns\s+the\s+tables|control)\b/, action: 'disarm', durWeight: 0.26 },
+    { re: /\b(stumble|stumbles|drops?\s+weapon)\b/, action: 'stumble', durWeight: 0.24 },
+    { re: /\b(run|runs|sprint|rush|dash|chase|flee|surge)\b/, action: 'run', durWeight: 0.25 },
     { re: /\b(walk|walks|step|stroll|patrol|approach)\b/, action: 'walk', durWeight: 0.24 },
     { re: /\b(punch|punches|slam|smash|strike|hit)\b/, action: 'punch', durWeight: 0.22 },
     { re: /\b(kick|kicks|boot|roundhouse)\b/, action: 'kick', durWeight: 0.2 },
@@ -140,33 +153,41 @@ function detectSceneEntities(text, globalHeroHint = '') {
 
   if (/\b(superman|clark\s+kent|man\s+of\s+steel)\b/.test(s) || (/superman/i.test(globalHeroHint) && /\b(he|hero|protector|cape)\b/.test(s))) {
     actors.push({ canonicalKey: 'char_superman', label: 'Superman', role: 'character', isHero: true });
+  } else if (/\b(cowboy|lone\s+rider|gunslinger)\b/.test(s) || (/\b(cowboy|western)\b/i.test(globalHeroHint) && /\b(he|hero|rider|him|himself)\b/.test(s))) {
+    actors.push({ canonicalKey: 'char_cowboy', label: 'Lone Cowboy', role: 'character', isHero: true });
   } else if (/\b(hero|ranger|explorer|astronaut|warrior|knight|girl|woman|boy|detective)\b/.test(s)) {
     const m = s.match(/\b(superhero|ranger|explorer|astronaut|warrior|knight|detective)\b/);
     const lbl = m ? m[1] : 'Hero';
     actors.push({ canonicalKey: `char_${slugKey(lbl)}`, label: lbl, role: 'character', isHero: true });
   }
 
-  if (/\b(little\s+girl|young\s+girl|child|kid|daughter)\b/.test(s)) {
-    actors.push({ canonicalKey: 'char_little_girl', label: 'Little Girl', role: 'companion', isHero: false, speakerRole: 'little_girl' });
+  if (/\b(little\s+girl|young\s+girl|child|trapped\s+child|kid|daughter)\b/.test(s)) {
+    actors.push({ canonicalKey: 'char_little_girl', label: 'Trapped Child', role: 'companion', isHero: false, speakerRole: 'little_girl' });
+  }
+  if (/\b(young\s+boy|boy|lad|urchin)\b/.test(s)) {
+    actors.push({ canonicalKey: 'char_young_boy', label: 'Young Boy', role: 'companion', isHero: false, speakerRole: 'little_girl' });
   }
   if (/\b(dog|wolf|puppy|hound)\b/.test(s)) {
     actors.push({ canonicalKey: 'char_dog', label: 'Companion Dog', role: 'companion', isHero: false });
   }
-  if (/\b(horse|stallion|steed)\b/.test(s)) {
+  if (/\b(horse|horseback|stallion|steed)\b/.test(s)) {
     actors.push({ canonicalKey: 'char_horse', label: 'Horse', role: 'companion', isHero: false });
   }
 
-  if (/\b(alien\s+machine|energy\s+harvester|sun\s+harvester|harvester|alien\s+ship|alien\s+probe|monolith|mothership|robot|mech|dragon|monster|villain|drone)\b/.test(s)) {
+  if (/\b(outlaw|outlaws|bandit|bandits|attacker|attackers|alien\s+machine|energy\s+harvester|sun\s+harvester|harvester|alien\s+ship|alien\s+probe|monolith|mothership|robot|mech|dragon|monster|villain|drone)\b/.test(s)) {
     const isMachine = /\b(alien\s+machine|harvester|probe|reactor|monolith|ship|mothership|core)\b/.test(s);
+    const isOutlaws = /\b(outlaw|outlaws|bandit|bandits|attacker|attackers)\b/.test(s);
+    const isPluralOutlaws = /\b(outlaws|bandits|attackers|two\s+sides)\b/.test(s);
     actors.push({
-      canonicalKey: isMachine ? 'opp_alien_machine' : 'opp_adversary',
-      label: isMachine ? 'Alien Sun Harvester Machine' : 'Adversary',
+      canonicalKey: isMachine ? 'opp_alien_machine' : isOutlaws ? 'opp_outlaws' : 'opp_adversary',
+      label: isMachine ? 'Alien Sun Harvester Machine' : isOutlaws ? 'Outlaw Gunslinger' : 'Adversary',
       role: isMachine ? 'prop' : 'opponent',
       isOpponent: true,
+      count: isPluralOutlaws ? 5 : 1,
     });
   }
 
-  const hasCrowd = /\b(crowd|citizens|people|pedestrians|civilians|onlookers|bystanders)\b/.test(s);
+  const hasCrowd = /\b(townspeople|townsfolk|villagers|crowd|citizens|people|pedestrians|civilians|onlookers|bystanders)\b/.test(s);
   const hasCars = /\b(car|cars|traffic|vehicles|taxi|truck|highway)\b/.test(s);
 
   return { actors, hasCrowd, hasCars };
@@ -185,10 +206,21 @@ function detectEnvironmentState(text, prevEnv = null) {
     next.sunVisible = false;
     next.ambientBrightness = 0.28;
     next.skyTint = '#060a18';
-  } else if (/\b(sun\s+returns|sunlight\s+breaks|bright\s+sunlight|sun\s+shines\s+again|dawn\s+breaks|sky\s+clears)\b/.test(s)) {
+  } else if (/\b(sun\s+returns|sunlight\s+breaks|bright\s+sunlight|sun\s+shines\s+again|dawn\s+breaks|sky\s+clears|becomes\s+calm|calm\s+again|peace\s+returns)\b/.test(s)) {
     next.sunVisible = true;
-    next.ambientBrightness = 1.05;
+    next.ambientBrightness = 1.04;
     next.skyTint = '';
+    next.quakeIntensity = 0;
+    next.debrisIntensity = 0;
+  }
+
+  if (/\b(earthquake|quake|tremor|collaps(?:e[sd]?|ing)?|crumble|crumbling|debris|rubble)\b/.test(s)) {
+    next.quakeIntensity = /\b(collaps(?:e[sd]?|ing)?|crumble|strike|strikes)\b/.test(s) ? 0.92 : 0.65;
+    next.debrisIntensity = /\b(collaps(?:e[sd]?|ing)?|debris|rubble|damaged)\b/.test(s) ? 0.85 : 0.45;
+    next.ambientBrightness = Math.min(next.ambientBrightness ?? 1, 0.78);
+  } else if (/\b(safety|calm|clear)\b/.test(s)) {
+    next.quakeIntensity = 0;
+    next.debrisIntensity = 0;
   }
 
   if (/\b(rain|storm|downpour|thunderstorm)\b/.test(s)) {
@@ -213,6 +245,37 @@ function detectSceneSfxAndFx(text, shotDur, actionSeq = []) {
 
   if (/\b(crowd|city|metropolis|streets|morning)\b/.test(s)) {
     sfxEvents.push({ type: 'city_ambience', offsetSec: 0.05, intensity: 0.48 });
+  }
+  if (/\b(western|town|dusty\s+trail|frontier)\b/.test(s)) {
+    sfxEvents.push({ type: 'western_wind', offsetSec: 0.05, intensity: 0.55 });
+  }
+  if (/\b(horse|horseback|ride|rides|riding|gallop|hoof)\b/.test(s)) {
+    sfxEvents.push({ type: 'hoofbeats', offsetSec: 0.08, intensity: 0.78 });
+    fxEvents.push({ fxType: 'dust_burst', type: 'dust_burst', offsetSec: 0.12, durationSec: Number((shotDur * 0.65).toFixed(2)), xPct: 0.34, yPct: 0.78, intensity: 0.7 });
+  }
+  if (/\b(blazing|gun|guns|shoot|shoots|revolver|fire|steel)\b/.test(s)) {
+    sfxEvents.push({ type: 'gunfire', offsetSec: Number((shotDur * 0.35).toFixed(2)), intensity: 0.92 });
+    fxEvents.push({ fxType: 'impact_sparks', type: 'impact_sparks', offsetSec: Number((shotDur * 0.35).toFixed(2)), durationSec: 0.35, targetId: 'opp_1', color: '#fde047' });
+  }
+  if (/\b(disarm|disarms|drops?\s+weapon)\b/.test(s)) {
+    sfxEvents.push({ type: 'weapon_drop', offsetSec: Number((shotDur * 0.52).toFixed(2)), intensity: 0.88 });
+    interactions.push({ type: 'strike', sourceId: 'hero_1', targetId: 'opp_1', offsetSec: Number((shotDur * 0.45).toFixed(2)), durationSec: 0.35, color: '#fbbf24' });
+  }
+  if (/\b(earthquake|quake|tremor)\b/.test(s)) {
+    sfxEvents.push({ type: 'earthquake_rumble', offsetSec: 0.04, intensity: 0.96 });
+    fxEvents.push({ fxType: 'dust_burst', type: 'dust_burst', offsetSec: Number((shotDur * 0.28).toFixed(2)), durationSec: 0.7, xPct: 0.5, yPct: 0.72, intensity: 0.9 });
+  }
+  if (/\b(collaps(?:e[sd]?|ing)?|crumble|crumbling|debris|rubble)\b/.test(s)) {
+    sfxEvents.push({ type: 'building_collapse', offsetSec: Number((shotDur * 0.22).toFixed(2)), intensity: 0.95 });
+    fxEvents.push({ fxType: 'falling_debris', type: 'falling_debris', offsetSec: 0.08, durationSec: Number((shotDur * 0.85).toFixed(2)), xPct: 0.55, yPct: 0.45, intensity: 0.9 });
+  }
+  if (/\b(people|civilians|crowd)\b/.test(s) && /\b(run|flee|panic|streets)\b/.test(s)) {
+    sfxEvents.push({ type: 'crowd_panic', offsetSec: 0.12, intensity: 0.72 });
+  }
+  if (/\b(rescue|rescues|save|saves|carries|carry|safety)\b/.test(s)) {
+    sfxEvents.push({ type: 'rescue_chime', offsetSec: Number((shotDur * 0.48).toFixed(2)), intensity: 0.88 });
+    fxEvents.push({ fxType: 'rescue_lift', type: 'rescue_lift', offsetSec: Number((shotDur * 0.3).toFixed(2)), durationSec: Number((shotDur * 0.6).toFixed(2)), targetId: 'hero_1', color: '#fde047' });
+    interactions.push({ type: 'rescue', sourceId: 'hero_1', targetId: 'actor_rescue', offsetSec: Number((shotDur * 0.25).toFixed(2)), durationSec: Number((shotDur * 0.65).toFixed(2)), color: '#fde047' });
   }
   if (/\b(crash|collide|car\s+crash|wreck|smash)\b/.test(s)) {
     sfxEvents.push({ type: 'car_crash', offsetSec: Number((shotDur * 0.42).toFixed(2)), intensity: 0.92 });
@@ -298,8 +361,14 @@ export function analyzeScript(scriptPlan, options = {}) {
   );
 
   let runningEnv = null;
+  let continuityTracker = {
+    heroMountState: 'unmounted',
+    heroWeaponState: 'holstered',
+    opponentWeaponState: 'holstered',
+  };
   const scenes = timedScenes.map((s, idx) => {
     const text = `${s.title || ''} ${s.visualCue || ''} ${s.captionText || ''}`.trim();
+    const low = text.toLowerCase();
     const bgTheme = s.bgTheme || inferBgThemeFromText(text, defaultTheme);
     const locationKey = extractCanonicalLocationKey(text, bgTheme);
     const mood = s.mood || inferSceneMoodFromText(text, defaultMood);
@@ -309,6 +378,33 @@ export function analyzeScript(scriptPlan, options = {}) {
     runningEnv = envState;
     const shotDur = Math.max(0.6, (s.end || 2) - (s.start || 0));
     const { sfxEvents, fxEvents, interactions } = detectSceneSfxAndFx(text, shotDur, actionSeq);
+
+    // Continuity state machine across scenes
+    if (/\b(ride|rides|riding|horseback|mounts?)\b/.test(low)) {
+      continuityTracker.heroMountState = 'mounted';
+    } else if (/\b(dismount|step\s+off|get\s+off|draws?|face\s+off|emerge|disarm)\b/.test(low)) {
+      continuityTracker.heroMountState = 'dismounted';
+    }
+    if (/\b(draws?|draw\s+steel|quick\s+draw|revolver)\b/.test(low)) {
+      continuityTracker.heroWeaponState = 'drawn';
+    } else if (/\b(lowers?\s+his\s+weapon|holsters?)\b/.test(low)) {
+      continuityTracker.heroWeaponState = 'holstered';
+    }
+    if (/\b(guns\s+blazing|shoot|fire|charge)\b/.test(low)) {
+      continuityTracker.opponentWeaponState = 'drawn';
+    }
+    if (/\b(disarm|disarms|drops?\s+weapon)\b/.test(low)) {
+      continuityTracker.opponentWeaponState = 'disarmed_dropped';
+    }
+
+    const sceneContinuity = {
+      heroMountState: continuityTracker.heroMountState,
+      heroWeaponState: continuityTracker.heroWeaponState,
+      opponentWeaponState: continuityTracker.opponentWeaponState,
+      activeEnvironment: bgTheme,
+      prevSceneId: idx > 0 ? (timedScenes[idx - 1].scene || idx) : null,
+      nextSceneId: idx < timedScenes.length - 1 ? (timedScenes[idx + 1].scene || idx + 2) : null,
+    };
 
     let speaker = s.speaker || 'narrator';
     if (!s.speaker) {
@@ -342,6 +438,7 @@ export function analyzeScript(scriptPlan, options = {}) {
       sfxEvents,
       fxEvents,
       interactions,
+      continuity: sceneContinuity,
       speaker,
       voiceProfile,
     };
@@ -423,26 +520,58 @@ export function inspectAvailableResources(analysis, options = {}) {
       limit: 6,
     });
 
-    // Direct catalog scoring with explicit Starred priority
+    // Direct catalog scoring with explicit Starred priority & strict genre/word-boundary guards
     let bestCatalogMatch = null;
     let bestScore = 0;
-    const reqTokens = req.label.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
+    const reqStopTokens = new Set(['man', 'boy', 'girl', 'hero', 'leader', 'person', 'lone', 'figure', 'town', 'evil', 'dark', 'old', 'new', 'big']);
+    const reqTokens = req.label
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3 && !reqStopTokens.has(w));
+    const storyBlob = `${analysis.title || ''} ${analysis.sceneTheme || ''} ${analysis.scenes.map((s) => s.visualCue).join(' ')}`.toLowerCase();
+    const isSuperheroStory = /\b(superman|superhero|clark\s+kent|man\s+of\s+steel|metropolis|krypton|heat\s+vision)\b/.test(storyBlob);
+    const isHalloweenStory = /\b(halloween|pumpkin|jack[- ]o[- ]lantern|trick\s+or\s+treat)\b/.test(storyBlob);
+    const isSciFiStory = /\b(sci[- ]?fi|cyber|neon|foundry|hologram|alien|space|galaxy|cosmos|robot|mech|drone|hover|jetpack)\b/.test(storyBlob);
+    const isMagicStory = /\b(arcane|sorcerer|wizard|mage|spell|wand|staff|magic|fantasy|fairy|dragon)\b/.test(storyBlob);
 
     for (const asset of catalog) {
-      const roleMatch =
-        asset.assetRole === req.assetRole ||
-        (req.assetRole === 'opponent' && asset.assetRole === 'character');
+      const isHorseReq = req.canonicalKey === 'char_horse';
+      const isMountAsset =
+        asset.gripType === 'mount' ||
+        asset.category === 'Mounts' ||
+        asset.subCategory === 'Mounts' ||
+        /\b(horse|mount|stallion|steed|pony)\b/i.test(asset.name || '');
+      const roleMatch = isHorseReq
+        ? isMountAsset || asset.assetRole === 'companion'
+        : asset.assetRole === req.assetRole ||
+          (req.assetRole === 'opponent' && asset.assetRole === 'character');
       if (!roleMatch) continue;
+
       const hay = `${asset.name || ''} ${(asset.tags || []).join(' ')} ${asset.description || ''}`.toLowerCase();
-      let score = 0;
+      if (!isSuperheroStory && /\b(superman|clark\s+kent|man\s+of\s+steel|krypton|superhero)\b/.test(hay)) continue;
+      if (!isHalloweenStory && /\b(halloween|pumpkin|jack[- ]o[- ]lantern)\b/.test(hay)) continue;
+      if (!isSciFiStory && /\b(sci[- ]?fi|cybernetic|foundry|hover\s+jet|jet\s+pack|phantom)\b/.test(hay)) continue;
+      if (!isMagicStory && /\b(arcane|sorcerer|crystal\s+staff|wizard)\b/.test(hay)) continue;
+
+      let semanticScore = 0;
       for (const tok of reqTokens) {
-        if (hay.includes(tok)) score += 3.0;
+        const re = new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+        if (re.test(hay)) semanticScore += 3.0;
       }
+      if (isHorseReq && isMountAsset) {
+        semanticScore += 4.0;
+        if (asset.isCustom) semanticScore += 8.0;
+        if (/\bwestern\b/.test(storyBlob) && /\bwestern\b/.test(hay)) semanticScore += 8.0;
+      }
+      // Require genuine semantic match before applying Starred / RAG preference boosts
+      if (semanticScore < 3.0) continue;
+
+      let score = semanticScore;
       if (starredSet.has(asset.id)) score += 1.25;
       const memHit = ragHits.find((h) => h.entry.refId === asset.id);
       if (memHit) score += memHit.score * 0.4;
 
-      if (score > bestScore && score >= 2.8) {
+      if (score > bestScore) {
         bestScore = score;
         bestCatalogMatch = asset;
       }
@@ -768,25 +897,45 @@ export function buildSceneBindings(analysis, execution) {
       const endX = entity.isHero
         ? (sc.actionSequence.some((a) => a.action === 'fly' || a.action === 'punch') ? 0.52 : 0.34)
         : startX;
-      const actorId = entity.isHero ? 'hero_1' : entity.isOpponent ? 'opp_1' : `actor_${idx + 1}_${eIdx + 1}`;
+      const instanceCount = entity.isOpponent && entity.count > 1 ? Math.min(5, entity.count) : 1;
       if (entity.isHero) heroAssigned = true;
 
       const isFly0 = entity.isHero && sc.actionSequence[0]?.action === 'fly';
       const isFlyAny = entity.isHero && sc.actionSequence.some((a) => a.action === 'fly');
-      actors.push({
-        id: actorId,
-        assetId,
-        role: entity.role,
-        label: entity.label,
-        scale: entity.role === 'companion' && /girl/i.test(entity.label) ? 0.78 : entity.isOpponent ? 1.15 : 1.0,
-        facing: entity.isOpponent ? 'left' : 'right',
-        path: [
-          { tPct: 0, xPct: startX, ...(isFly0 ? { yPct: 0.42 } : {}) },
-          { tPct: 1, xPct: endX, ...(isFlyAny ? { yPct: 0.56 } : {}) },
-        ],
-        action: sc.actionSequence[0]?.action || 'idle',
-        actionSequence: sc.actionSequence,
-      });
+      for (let copyIdx = 0; copyIdx < instanceCount; copyIdx++) {
+        const actorId = entity.isHero
+          ? 'hero_1'
+          : entity.isOpponent
+          ? copyIdx === 0
+            ? 'opp_1'
+            : `opp_${copyIdx + 1}`
+          : `actor_${idx + 1}_${eIdx + 1}`;
+        const spreadOffset = copyIdx * 0.055 * (copyIdx % 2 === 0 ? 1 : -1);
+        const cxStart = Math.max(0.15, Math.min(0.92, startX + spreadOffset));
+        const cxEnd = Math.max(0.15, Math.min(0.92, endX + spreadOffset));
+        actors.push({
+          id: actorId,
+          assetId,
+          role: entity.role,
+          label: instanceCount > 1 ? `${entity.label} ${copyIdx + 1}` : entity.label,
+          scale:
+            entity.role === 'companion' && /girl|boy|child/i.test(entity.label)
+              ? 0.78
+              : entity.isOpponent
+              ? Number((1.12 - copyIdx * 0.04).toFixed(2))
+              : 1.0,
+          facing: entity.isOpponent ? 'left' : 'right',
+          path: [
+            { tPct: 0, xPct: cxStart, ...(isFly0 ? { yPct: 0.42 } : {}) },
+            { tPct: 1, xPct: cxEnd, ...(isFlyAny ? { yPct: 0.56 } : {}) },
+          ],
+          action:
+            entity.isOpponent && copyIdx === 0 && sc.continuity?.opponentWeaponState === 'disarmed_dropped'
+              ? 'stumble'
+              : sc.actionSequence[0]?.action || 'idle',
+          actionSequence: sc.actionSequence,
+        });
+      }
     });
 
     if (!heroAssigned) {
@@ -885,6 +1034,7 @@ export function buildSceneBindings(analysis, execution) {
       fxEvents: sc.fxEvents,
       sfxEvents: sc.sfxEvents,
       environmentState: sc.environmentState,
+      continuity: sc.continuity,
       cameraPath,
       transitionIn,
     };
@@ -966,6 +1116,21 @@ export function validateProductionManifest(manifest) {
   const renderReady = Number(manifest?.duration) > 0 && Number(manifest?.fps) >= 12 && Boolean(manifest?.orientation);
   checks.push({ name: 'render_readiness', passed: renderReady });
 
+  const reqList = Array.isArray(manifest?.requirementManifest) ? manifest.requirementManifest : [];
+  const summary = {
+    totalRequirements: reqList.length,
+    availableAssets: reqList.filter((r) => r.availability === 'AVAILABLE').length,
+    missingAssets: reqList.filter((r) => r.availability === 'MISSING').length,
+    generatedAssets: reqList.filter((r) => r.status === 'GENERATED').length,
+    proceduralElements: reqList.filter((r) => r.availability === 'PROCEDURAL' || r.status === 'PROCEDURAL').length,
+    blockedRequirements: reqList.filter((r) => r.status === 'BLOCKED').length,
+    scenesReady: shots.filter((sh) => Array.isArray(sh.actors) && sh.actors.length > 0 && Boolean(sh.bgTheme)).length,
+    totalScenes: shots.length,
+    allScenesReady:
+      shots.length > 0 &&
+      shots.every((sh) => Array.isArray(sh.actors) && sh.actors.length > 0 && Boolean(sh.bgTheme)),
+  };
+
   const passed = checks.every((c) => c.passed);
   return {
     passed,
@@ -973,7 +1138,165 @@ export function validateProductionManifest(manifest) {
     warnings,
     repairs,
     licenceManifest,
+    summary,
   };
+}
+
+function buildRequirementManifest(analysis, resourcePlan, execution, bindings, audioTimeline) {
+  const reqs = [];
+  const allScenes = analysis.scenes.map((s) => s.scene);
+
+  // Visual assets mapped to normalized 11-category specification
+  for (const item of resourcePlan.visualItems || []) {
+    const resolved = execution.resolvedByKey?.[item.canonicalKey];
+    const cat =
+      item.assetRole === 'background'
+        ? 'BACKGROUNDS'
+        : item.assetRole === 'prop' || item.assetRole === 'equipment'
+        ? 'PROPS'
+        : 'CHARACTERS';
+    const isReused = item.disposition === 'REUSE' || item.disposition === 'BUILTIN';
+    const isGen = resolved?.disposition === 'GENERATE';
+    reqs.push({
+      requirementId: `req_${item.canonicalKey}`,
+      category: cat,
+      description: item.assetName || item.canonicalKey,
+      requiredInScenes: item.sceneNumbers || allScenes,
+      requiredActions: item.requirement?.requiredActions || [],
+      properties: { bgTheme: item.requirement?.bgTheme || null, assetRole: item.assetRole },
+      continuityRef: item.canonicalKey,
+      priority: item.requirement?.isHero ? 'critical' : 'high',
+      availability: isReused ? 'AVAILABLE' : isGen ? 'GENERATED' : item.disposition === 'FALLBACK' ? 'PROCEDURAL' : 'MISSING',
+      status: isReused ? 'REUSED' : isGen ? 'GENERATED' : 'PROCEDURAL',
+      assetId: resolved?.assetId || item.assetId || null,
+      reason: item.reason,
+    });
+  }
+
+  // Unique environments
+  const envMap = new Map();
+  for (const sh of bindings.sceneShots) {
+    const k = sh.bgTheme || 'city';
+    if (!envMap.has(k)) envMap.set(k, []);
+    envMap.get(k).push(sh.scene);
+  }
+  for (const [envTheme, sceneNums] of envMap.entries()) {
+    reqs.push({
+      requirementId: `req_env_${envTheme}`,
+      category: 'ENVIRONMENTS',
+      description: `${envTheme} stage environment & weather state`,
+      requiredInScenes: sceneNums,
+      requiredActions: ['render_backdrop'],
+      properties: { bgTheme: envTheme },
+      continuityRef: `env_${envTheme}`,
+      priority: 'critical',
+      availability: 'PROCEDURAL',
+      status: 'PROCEDURAL',
+      assetId: `__env_${envTheme}__`,
+      reason: 'Procedural multi-plane parallax environment.',
+    });
+  }
+
+  // Animations, Visual Effects, Camera & Lighting
+  reqs.push({
+    requirementId: 'req_animations_seq',
+    category: 'ANIMATIONS',
+    description: 'Per-scene actor action sequences & biomechanical transitions',
+    requiredInScenes: allScenes,
+    requiredActions: Array.from(new Set(bindings.sceneShots.flatMap((s) => (s.actors || []).flatMap((a) => (a.actionSequence || []).map((x) => x.action))))),
+    properties: { count: bindings.sceneShots.length },
+    continuityRef: 'actor_choreography',
+    priority: 'high',
+    availability: 'PROCEDURAL',
+    status: 'PROCEDURAL',
+    assetId: 'engine_timeline',
+    reason: 'Deterministic renderAt action evaluator.',
+  });
+
+  const fxTypes = Array.from(new Set(bindings.sceneShots.flatMap((s) => (s.fxEvents || []).map((f) => f.fxType || f.type))));
+  if (fxTypes.length > 0) {
+    reqs.push({
+      requirementId: 'req_vfx_suite',
+      category: 'VISUAL_EFFECTS',
+      description: `Procedural VFX (${fxTypes.join(', ')})`,
+      requiredInScenes: bindings.sceneShots.filter((s) => (s.fxEvents?.length || 0) > 0).map((s) => s.scene),
+      requiredActions: fxTypes,
+      properties: { fxTypes },
+      continuityRef: 'stage_vfx',
+      priority: 'medium',
+      availability: 'PROCEDURAL',
+      status: 'PROCEDURAL',
+      assetId: 'engine_fx',
+      reason: 'Central FX engine.',
+    });
+  }
+
+  reqs.push({
+    requirementId: 'req_camera_lighting',
+    category: 'CAMERA_AND_LIGHTING',
+    description: 'Shot camera paths, transitions, and dynamic ambient lighting',
+    requiredInScenes: allScenes,
+    requiredActions: Array.from(new Set(bindings.sceneShots.map((s) => s.camera))),
+    properties: { transitions: Array.from(new Set(bindings.sceneShots.map((s) => s.transitionIn?.type || 'cut'))) },
+    continuityRef: 'camera_timeline',
+    priority: 'high',
+    availability: 'PROCEDURAL',
+    status: 'PROCEDURAL',
+    assetId: 'engine_camera',
+    reason: 'Deterministic shot camera interpolation.',
+  });
+
+  // Audio categories: SOUND_EFFECTS, AMBIENCE, MUSIC, VOICE
+  for (const aItem of resourcePlan.audioItems || []) {
+    if (aItem.disposition === 'BLOCK') continue;
+    const isAmb = /ambience|wind|hum|crowd/i.test(aItem.sfxType || aItem.canonicalKey);
+    reqs.push({
+      requirementId: `req_${aItem.canonicalKey}`,
+      category: isAmb ? 'AMBIENCE' : 'SOUND_EFFECTS',
+      description: aItem.sfxType || aItem.audioAssetId || aItem.canonicalKey,
+      requiredInScenes: allScenes,
+      requiredActions: [],
+      properties: { licenceStatus: aItem.licenceStatus },
+      continuityRef: aItem.canonicalKey,
+      priority: 'medium',
+      availability: 'PROCEDURAL',
+      status: 'PROCEDURAL',
+      assetId: aItem.audioAssetId,
+      reason: aItem.reason,
+    });
+  }
+
+  reqs.push({
+    requirementId: 'req_music_score',
+    category: 'MUSIC',
+    description: `${analysis.mood} mood procedural CC0 soundtrack`,
+    requiredInScenes: allScenes,
+    requiredActions: [],
+    properties: { musicAssetId: audioTimeline.musicAssetId, musicStyle: analysis.musicStyle },
+    continuityRef: 'master_score',
+    priority: 'medium',
+    availability: audioTimeline.musicAssetId ? 'AVAILABLE' : 'PROCEDURAL',
+    status: audioTimeline.musicAssetId ? 'REUSED' : 'PROCEDURAL',
+    assetId: audioTimeline.musicAssetId || 'proc_music',
+    reason: 'Licensed/procedural scene score.',
+  });
+
+  reqs.push({
+    requirementId: 'req_voice_narration',
+    category: 'VOICE',
+    description: 'Per-scene narration & character dialogue voice synthesis',
+    requiredInScenes: allScenes,
+    requiredActions: [],
+    properties: { voices: Array.from(new Set((audioTimeline.voiceAssignments || []).map((v) => v.edgeVoice))) },
+    continuityRef: 'voice_cast',
+    priority: 'high',
+    availability: 'PROCEDURAL',
+    status: 'PROCEDURAL',
+    assetId: 'tts_voices',
+    reason: 'Voice profile mapping.',
+  });
+
+  return reqs;
 }
 
 /**
@@ -998,8 +1321,20 @@ export async function planProductionFromScript(scriptPlan, options = {}) {
     sfxCount: bindings.sceneShots.reduce((acc, s) => acc + (s.sfxEvents?.length || 0), 0),
   };
 
+  const requirementManifest = buildRequirementManifest(analysis, resourcePlan, execution, bindings, audioTimeline);
+
+  // Validate every actor's actionSequence against its resolved asset's code-verified supportedActions
+  const catalogById = new Map((inspection?.catalog || []).map((a) => [a.id, a]));
+  const actionMappingNotes = [];
+  for (const sh of bindings.sceneShots) {
+    if (Array.isArray(sh.actors)) {
+      sh.actors = sh.actors.map((act) => validateAndMapActorActions(act, catalogById.get(act.assetId), actionMappingNotes));
+    }
+  }
+  const selectionReport = buildSelectionReport(resourcePlan, execution, inspection?.catalog || [], inspection?.starredSet);
+
   const manifest = {
-    version: 1,
+    version: 2,
     title: analysis.title,
     narrationScript: analysis.narrationScript,
     duration: analysis.duration,
@@ -1010,6 +1345,9 @@ export async function planProductionFromScript(scriptPlan, options = {}) {
     template: analysis.template,
     analysis,
     resourcePlan,
+    requirementManifest,
+    selectionReport,
+    actionMappingNotes,
     generatedBlueprints: execution.generatedBlueprints,
     resolvedByKey: execution.resolvedByKey,
     enabledAssetIds: bindings.enabledAssetIds,
@@ -1061,6 +1399,146 @@ export async function planProductionFromScript(scriptPlan, options = {}) {
 /**
  * Convert a Production Manifest to a clean Partial<ProceduralSceneState> patch.
  */
+const ACTION_FALLBACK_CHAIN = {
+  quickdraw: ['quickdraw', 'aim', 'attack', 'idle'],
+  shoot: ['shoot', 'attack', 'aim', 'idle'],
+  fire: ['fire', 'shoot', 'attack', 'idle'],
+  dodge: ['dodge', 'crouch', 'walk', 'idle'],
+  roll: ['roll', 'crouch', 'run', 'idle'],
+  disarm: ['disarm', 'punch', 'attack', 'idle'],
+  beg: ['beg', 'crouch', 'idle'],
+  surrender: ['surrender', 'idle'],
+  gallop: ['gallop', 'run', 'walk', 'idle'],
+  trot: ['trot', 'walk', 'idle'],
+  dismount: ['dismount', 'walk', 'idle'],
+  mounthorse: ['mounthorse', 'ride', 'walk', 'idle'],
+  ride: ['ride', 'gallop', 'walk', 'idle'],
+};
+
+function validateAndMapActorActions(actor, asset, missingOut = []) {
+  if (!actor || !Array.isArray(actor.actionSequence) || actor.actionSequence.length === 0) return actor;
+  // Built-in procedural rigs (__hero__, __crowd__, horse) support all core choreography actions natively in timeline.js
+  if (!asset || !asset.isCustom) return actor;
+  const cap = inspectAssetCapabilities(asset);
+  const supportedLower = new Set(
+    (cap?.supportedActions || ['Idle', 'Walk', 'Run', 'Attack', 'Crouch', 'Jump']).map((a) => String(a).toLowerCase())
+  );
+  const mapped = actor.actionSequence.map((step) => {
+    const req = String(step?.action || 'idle').toLowerCase();
+    if (supportedLower.has(req)) return step;
+    const chain = ACTION_FALLBACK_CHAIN[req] || [req, 'attack', 'walk', 'idle'];
+    const alt = chain.find((c) => supportedLower.has(c)) || 'idle';
+    missingOut.push({ actorId: actor.id || actor.assetId, requestedAction: step.action, mappedFallback: alt });
+    return { ...step, action: alt, requestedAction: step.action };
+  });
+  return { ...actor, action: mapped[0]?.action || actor.action, actionSequence: mapped };
+}
+
+function buildSelectionReport(resourcePlan, execution, catalog, starredSet) {
+  const catalogById = new Map((catalog || []).map((a) => [a.id, a]));
+  return (resourcePlan?.visualItems || []).map((item) => {
+    const resolved = execution?.resolvedByKey?.[item.canonicalKey];
+    const selectedId = resolved?.assetId || item.assetId || null;
+    const asset = selectedId ? catalogById.get(selectedId) : null;
+    const cap = asset ? inspectAssetCapabilities(asset, starredSet) : null;
+    const reqActions = item.requirement?.requiredActions || [];
+    const supLower = new Set((cap?.supportedActions || []).map((a) => String(a).toLowerCase()));
+    const missingCaps = cap
+      ? reqActions.filter((ra) => !supLower.has(String(ra).toLowerCase()))
+      : reqActions;
+    const status = !selectedId
+      ? 'MISSING'
+      : cap && !cap.runtimeCompatible
+      ? 'INCOMPATIBLE'
+      : resolved?.disposition === 'GENERATE'
+      ? 'SELECTED'
+      : item.disposition === 'BUILTIN'
+      ? 'PROCEDURAL'
+      : 'AVAILABLE';
+    return {
+      requiredAsset: item.assetName || item.canonicalKey,
+      category: item.assetRole || 'character',
+      selectedAssetId: selectedId,
+      selectionReason: item.reason,
+      starred: Boolean(cap?.starred),
+      supportedActions: cap?.supportedActions || [],
+      compatibility: cap ? cap.runtimeCompatible : Boolean(selectedId),
+      missingCapabilities: missingCaps,
+      fallbackDecision: item.disposition === 'BUILTIN' ? 'builtin_procedural_rig' : item.disposition === 'GENERATE' ? 'synthesized_asset' : 'none',
+      status,
+    };
+  });
+}
+
+export function inspectRenderedFramesQuality(manifest, catalog = [], renderFn = null, createCtxFn = null) {
+  if (!manifest || !Array.isArray(manifest.sceneShots) || typeof renderFn !== 'function' || typeof createCtxFn !== 'function') {
+    return { passed: true, scenes: [], repairedScenes: [] };
+  }
+  const stageState = {
+    orientation: manifest.orientation || '9:16',
+    mood: manifest.mood || 'sunset_isolation',
+    sceneTheme: manifest.sceneTheme || 'western',
+    duration: manifest.duration || 60,
+    fps: manifest.fps || 60,
+    enabledAssetIds: manifest.enabledAssetIds || [],
+    sceneShots: manifest.sceneShots,
+    captionEnabled: true,
+    captions: (manifest.sceneShots || []).map((s) => ({ start: s.start, end: s.end, text: s.captionText || '' })),
+  };
+  const W = stageState.orientation === '16:9' ? 960 : 540;
+  const H = stageState.orientation === '16:9' ? 540 : 960;
+  const sceneReports = [];
+  const repairedScenes = [];
+
+  for (const shot of manifest.sceneShots) {
+    const dur = Math.max(0.2, (shot.end ?? 6) - (shot.start ?? 0));
+    const samplePcts = [0.02, 0.18, 0.36, 0.55, 0.78, 0.96];
+    const labels = ['opening', 'intro', 'anticipation', 'main_action', 'impact', 'ending'];
+    let allSafe = true;
+    let minOps = Infinity;
+
+    if (Array.isArray(shot.actors) && shot.actors.length >= 2) {
+      const seenXPct = [];
+      for (const act of shot.actors) {
+        if (act.role === 'crowd' || act.role === 'prop') continue;
+        const firstX = Number(act.path?.[0]?.xPct ?? act.xPct ?? 0.4);
+        if (seenXPct.some((px) => Math.abs(px - firstX) < 0.05)) {
+          const shifted = Math.min(0.88, Math.max(0.12, firstX + 0.14));
+          if (Array.isArray(act.path) && act.path.length > 0) act.path[0].xPct = shifted;
+          else act.xPct = shifted;
+          if (!repairedScenes.includes(shot.scene)) repairedScenes.push(shot.scene);
+        }
+        seenXPct.push(firstX);
+      }
+    }
+
+    for (let i = 0; i < samplePcts.length; i++) {
+      const t = shot.start + dur * samplePcts[i];
+      const ctx = createCtxFn();
+      renderFn(ctx, W, H, t, stageState, false, null, catalog);
+      const saveDepth = typeof ctx.getSaveDepth === 'function' ? ctx.getSaveDepth() : 0;
+      const opsLen = typeof ctx.getOps === 'function' ? ctx.getOps().length : 50;
+      if (saveDepth !== 0 || opsLen < 12) allSafe = false;
+      if (opsLen < minOps) minOps = opsLen;
+    }
+
+    sceneReports.push({
+      scene: shot.scene,
+      passed: allSafe,
+      framesChecked: labels.length,
+      minDrawOps: Number.isFinite(minOps) ? minOps : 0,
+      hasCaption: Boolean(String(shot.captionText || '').trim()),
+      actorCount: Array.isArray(shot.actors) ? shot.actors.length : 0,
+    });
+  }
+
+  return {
+    passed: sceneReports.every((r) => r.passed),
+    scenes: sceneReports,
+    repairedScenes,
+  };
+}
+
 export function manifestToScenePatch(manifest) {
   if (!manifest) return {};
   const captions = (manifest.sceneShots || [])
@@ -1100,17 +1578,60 @@ export function applyIncrementalManifestEdit(currentManifest, editPrompt, _optio
   const shots = cloned.sceneShots;
   const modified = new Set();
 
-  // Check if a specific scene number was targeted (e.g. "scene 4" or "scene 5")
-  const sceneNumMatches = [...prompt.matchAll(/\bscene\s*#?(\d+)\b/gi)].map((m) => Number(m[1]));
+  // Check duration edits (e.g., "Change the video to 45 seconds")
+  const durMatch = prompt.match(/\b(?:(\d+)\s*min(?:ute)?s?|(\d+)\s*s(?:ec(?:onds?)?)?)\b/i);
+  const nextDuration = durMatch
+    ? durMatch[1]
+      ? Number(durMatch[1]) * 60
+      : Number(durMatch[2])
+    : 0;
+  if (nextDuration >= 8 && nextDuration <= 300) {
+    const oldDur = Math.max(1, Number(cloned.duration || shots[shots.length - 1]?.end || 30));
+    const ratio = nextDuration / oldDur;
+    for (const sh of shots) {
+      sh.start = Number((sh.start * ratio).toFixed(2));
+      sh.end = Number((sh.end * ratio).toFixed(2));
+      modified.add(Number(sh.scene));
+    }
+    if (shots.length > 0) shots[shots.length - 1].end = nextDuration;
+    cloned.duration = nextDuration;
+  }
+
+  // Targeted scene numbers or semantic phrases ("opening", "rescue scene", "climax", "final scene")
+  const explicitNums = [...prompt.matchAll(/\bscene\s*#?(\d+)\b/gi)].map((m) => Number(m[1]));
+  const semanticNums = [];
+  if (/\b(opening|first\s+scene|start|hook)\b/i.test(prompt) && shots[0]) {
+    semanticNums.push(Number(shots[0].scene));
+  }
+  if (/\b(final\s+scene|ending|last\s+scene|end)\b/i.test(prompt) && shots.length > 0) {
+    semanticNums.push(Number(shots[shots.length - 1].scene));
+  }
+  if (/\b(rescue\s+scene)\b/i.test(prompt)) {
+    const rShot = shots.find((s) => /\b(rescue|save|carry|trapped|debris)\b/i.test(`${s.title || ''} ${s.captionText || ''}`));
+    if (rShot) semanticNums.push(Number(rShot.scene));
+  }
+  if (/\b(climax)\b/i.test(prompt) && shots.length >= 2) {
+    const cShot = shots[Math.max(0, Math.floor(shots.length * 0.72))];
+    if (cShot) semanticNums.push(Number(cShot.scene));
+  }
+  const sceneNumMatches = explicitNums.length > 0 ? explicitNums : semanticNums;
   const targetsAll = sceneNumMatches.length === 0;
 
   const newEnvCue = detectEnvironmentState(prompt, null);
-  const hasEnvEdit = /\b(rain|snow|dark|eclipse|sun|bright|night|clear)\b/i.test(prompt);
+  const hasEnvEdit = /\b(rain|snow|dark|eclipse|sun|bright|night|clear|suspense|suspenseful|futuristic|earthquake|quake)\b/i.test(prompt);
   const newActionSeq = extractActionSequenceFromText(prompt, '');
-  const hasActionEdit = /\b(fly|punch|kick|heat\s+vision|laser|run|walk|panic|celebrate|guard)\b/i.test(prompt);
-  const newTheme = /\b(city|metropolis|cosmic|space|forest|workshop|cyber|arena|ocean|market)\b/i.test(prompt)
-    ? inferBgThemeFromText(prompt, cloned.sceneTheme)
+  const hasActionEdit = /\b(fly|punch|kick|heat\s+vision|laser|run|walk|panic|celebrate|guard|rescue)\b/i.test(prompt);
+  const newTheme = /\b(futuristic\s+city|cyber|city|metropolis|cosmic|space|forest|workshop|arena|ocean|market)\b/i.test(prompt)
+    ? (/\bfuturistic\s+city\b/i.test(prompt) ? 'cyber' : inferBgThemeFromText(prompt, cloned.sceneTheme))
     : null;
+  const wantsMoreCivilians = /\b(add|more)\b.*\b(civilian|civilians|people|crowd)\b/i.test(prompt);
+  const wantsCameraChange = /\b(camera|angle|framing|shot)\b/i.test(prompt);
+  const wantsSuspense = /\b(suspense|suspenseful|tense|mystery)\b/i.test(prompt);
+  const wantsDramatic = /\b(dramatic|intense|epic)\b/i.test(prompt);
+
+  if (newTheme && /\b(replace|instead|all|with)\b/i.test(prompt) && targetsAll) {
+    cloned.sceneTheme = newTheme;
+  }
 
   for (const shot of shots) {
     const isTargeted = targetsAll
@@ -1122,11 +1643,36 @@ export function applyIncrementalManifestEdit(currentManifest, editPrompt, _optio
 
     if (newTheme) {
       shot.bgTheme = newTheme;
+      shot.bgAssetId = undefined;
+    }
+    if (wantsSuspense) {
+      shot.mood = 'mystery';
+      shot.camera = 'hero_closeup';
+      shot.environmentState = { ...(shot.environmentState || {}), ambientBrightness: 0.68 };
+    }
+    if (wantsDramatic) {
+      shot.zoomStart = 1.15;
+      shot.zoomEnd = 1.48;
+      shot.camera = 'impact_closeup';
+    }
+    if (wantsCameraChange) {
+      const camCycle = ['wide_establishing', 'hero_closeup', 'action_tracking', 'impact_closeup', 'victory_wide'];
+      const curIdx = camCycle.indexOf(shot.camera || 'victory_wide');
+      shot.camera = camCycle[(curIdx + 1) % camCycle.length];
+    }
+    if (wantsMoreCivilians) {
+      shot.actors = Array.isArray(shot.actors) ? shot.actors : [];
+      const baseIdx = shot.actors.length + 1;
+      shot.actors.push(
+        { id: `civilian_add_${baseIdx}`, assetId: '__crowd__', role: 'crowd', scale: 0.9, facing: 'left', path: [{ tPct: 0, xPct: 0.14 }, { tPct: 1, xPct: 0.22 }], action: 'run' },
+        { id: `civilian_add_${baseIdx + 1}`, assetId: '__crowd__', role: 'crowd', scale: 0.88, facing: 'right', path: [{ tPct: 0, xPct: 0.82 }, { tPct: 1, xPct: 0.72 }], action: 'panic' }
+      );
     }
     if (hasEnvEdit) {
       shot.environmentState = {
         ...(shot.environmentState || {}),
         ...(newEnvCue.weatherMode !== 'clear' ? { weatherMode: newEnvCue.weatherMode, weatherIntensity: newEnvCue.weatherIntensity } : {}),
+        ...(newEnvCue.quakeIntensity ? { quakeIntensity: newEnvCue.quakeIntensity, debrisIntensity: newEnvCue.debrisIntensity } : {}),
         ...( /\b(dark|eclipse|night)\b/i.test(prompt) ? { sunVisible: false, ambientBrightness: 0.3 } : {}),
         ...( /\b(sun|bright|clear|dawn)\b/i.test(prompt) ? { sunVisible: true, ambientBrightness: 1.05 } : {}),
       };
@@ -1135,7 +1681,7 @@ export function applyIncrementalManifestEdit(currentManifest, editPrompt, _optio
       const hero = shot.actors.find((a) => a.id === 'hero_1' || a.role === 'character') || shot.actors[0];
       hero.action = newActionSeq[0]?.action || hero.action;
       hero.actionSequence = newActionSeq;
-      const { sfxEvents, fxEvents, interactions } = detectSceneSfxAndFx(prompt, shot.end - shot.start, newActionSeq);
+      const { sfxEvents, fxEvents, interactions } = detectSceneSfxAndFx(prompt, Math.max(0.5, shot.end - shot.start), newActionSeq);
       if (sfxEvents.length > 0) shot.sfxEvents = sfxEvents;
       if (fxEvents.length > 0) shot.fxEvents = fxEvents;
       if (interactions.length > 0) shot.interactions = interactions;

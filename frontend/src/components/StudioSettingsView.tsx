@@ -111,7 +111,7 @@ export const StudioSettingsView: React.FC<Props> = ({
   const autoAiMode = settings.render_defaults.auto_ai_mode ?? true;
   const captionEnabled = settings.render_defaults.caption_enabled ?? true;
   const captionStyle = settings.render_defaults.caption_style ?? 'bottom';
-  const titleOverlayEnabled = settings.render_defaults.title_overlay_enabled ?? true;
+  const titleOverlayEnabled = settings.render_defaults.title_overlay_enabled ?? false;
   const musicEnabled = settings.render_defaults.music_enabled ?? true;
   const voiceoverEnabled = settings.render_defaults.voiceover_enabled ?? true;
 

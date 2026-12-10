@@ -31,6 +31,7 @@ import {
   parsePromptLocally,
   parseRequestedNewActions,
 } from './fallbackParser.js';
+import { resolveStructuredEditIntent } from './editRouter.js';
 
 const DEFAULT_OLLAMA_URL = 'http://localhost:11434';
 const DEFAULT_MODEL = '';
@@ -374,6 +375,12 @@ function sanitizePatch(rawObj, currentState, validIds) {
   }
   if (
     candidate.sceneTheme === 'forest' ||
+    candidate.sceneTheme === 'western' ||
+    candidate.sceneTheme === 'city' ||
+    candidate.sceneTheme === 'mountain' ||
+    candidate.sceneTheme === 'ocean' ||
+    candidate.sceneTheme === 'workshop' ||
+    candidate.sceneTheme === 'market' ||
     candidate.sceneTheme === 'arena' ||
     candidate.sceneTheme === 'cyber' ||
     candidate.sceneTheme === 'cosmic'
@@ -947,6 +954,23 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
     };
   }
 
+  const toolResult = resolveStructuredEditIntent(trimmed, currentState, catalog);
+  if (toolResult) {
+    thoughts.push({
+      title: `Executed Edit Tool: ${toolResult.tool}`,
+      detail: toolResult.reply,
+      ms: Number((performance.now() - tParse0).toFixed(1)),
+    });
+    return {
+      action: 'patch',
+      patch: toolResult.patch,
+      reply: toolResult.reply,
+      source: 'fallback',
+      thoughts,
+      thoughtSec: Number(((performance.now() - tStart) / 1000).toFixed(2)),
+    };
+  }
+
   if (options.forceLocal) {
     thoughts.push({
       title: 'Matched deterministic editor rules',
@@ -971,24 +995,41 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
     tags: a.tags,
   }));
 
+  const allActiveIds = Array.from(
+    new Set([
+      ...(currentState.enabledAssetIds || []),
+      ...((currentState.sceneShots || []).flatMap((sh) => [
+        ...(sh?.activeAssetIds || []),
+        ...((sh?.actors || []).map((a) => a?.assetId).filter(Boolean)),
+      ])),
+    ])
+  );
+  const catalogById = new Map(catalog.map((a) => [a.id, a]));
+  const activeAssetDetails = allActiveIds.map((id) => {
+    const a = catalogById.get(id);
+    return a ? `${id} (${a.name})` : id;
+  });
+
   const systemPrompt = [
     'You are the Video Editor AI for Studio, a procedural 2D animation studio.',
     `Asset Library: ${JSON.stringify(assetSummary)}`,
+    `Currently Active Assets (global + per-scene): ${JSON.stringify(activeAssetDetails)}`,
     `Available templates: ${STORY_TEMPLATES.join(', ')}`,
     'Animation Choreography Controls you can update in sceneState:',
     '- animalEntrance: "jump_in" | "ambush_leap" | "stalk" | "auto" (use "jump_in" when user wants an animal/creature/dog to jump/leap into the frame initially)',
     '- heroEntrance: "jump_in" | "dash" | "walk" | "auto"',
     '- creatureType: "beast" | "ghost" | "horse" | "dog" | "auto"',
     '- weaponMode: "longbow" | "shotgun" | "unarmed" | "auto"',
-    '- sceneTheme: "forest" | "arena" | "cyber" | "cosmic"',
+    '- sceneTheme: "forest" | "western" | "city" | "arena" | "cyber" | "cosmic" | "market" | "workshop"',
     '- cameraShake: 0..2.0, cameraZoom: 0.85..1.35, speedMultiplier: 0.7..1.4',
     '- sceneShotEdit: { scene: number, camera: "wide_establishing"|"hero_closeup"|"opponent_closeup"|"action_tracking"|"impact_closeup"|"victory_wide", action?: string }',
+    '- To add or remove assets cleanly, return enabledAssetIds OR addAssetIds / removeAssetIds.',
     `Current sceneState: ${JSON.stringify({
       orientation: currentState.orientation,
       mood: currentState.mood,
       sceneTheme: currentState.sceneTheme,
       storyTemplate: currentState.storyTemplate,
-      enabledAssetIds: currentState.enabledAssetIds,
+      enabledAssetIds: allActiveIds,
       animalEntrance: currentState.animalEntrance || 'auto',
       heroEntrance: currentState.heroEntrance || 'auto',
       creatureType: currentState.creatureType || 'auto',
@@ -1027,6 +1068,11 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
       { cloudAi: options.cloudAi, cloudMaxTokens: 900 }
     );
     const rawPatch = sanitizePatch(parsed, currentState, validIds);
+    // When deterministic local asset add/remove commands matched (e.g. "use Western Riding Horse" or "remove superman"),
+    // never let the LLM overwrite enabledAssetIds with a stale or partial array.
+    if (quickLocal?.patch?.addAssetIds || quickLocal?.patch?.removeAssetIds) {
+      delete rawPatch.enabledAssetIds;
+    }
     // Merge deterministic local rules with Ollama's patch so explicit commands like "+ Dog",
     // "make animal jump in", "Bold Captions", or shot edits are always honored cleanly.
     const patch = {
@@ -1169,23 +1215,86 @@ function normalizeSceneDialogue(sceneRaw, spokenText) {
   };
 }
 
+function parseStructuredScreenplayToObj(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const sceneHeaderRe = /(?:^|\s+)SCENE\s+(\d+)\s*(?:[—–\-:]+\s*([^(\n]{2,64}?))?\s*(?:\(\s*(\d+(?:\.\d+)?)\s*(?:[–\-]|to)\s*(\d+(?:\.\d+)?)\s*s?\s*\)|(?:\r?\n))/gi;
+  const matches = [];
+  let m;
+  while ((m = sceneHeaderRe.exec(text)) !== null) {
+    matches.push({
+      index: m.index,
+      headerEnd: m.index + m[0].length,
+      num: Number(m[1]),
+      subtitle: String(m[2] || '').trim(),
+      start: m[3] !== undefined ? Number(m[3]) : undefined,
+      end: m[4] !== undefined ? Number(m[4]) : undefined,
+    });
+  }
+  if (matches.length < 2) return null;
+
+  const titleMatch = text.match(/TITLE\s*:\s*([^\n]+?)(?=\s+DURATION\s*:|\s+SCENE\s+1\b|\r?\n|$)/i);
+  const durMatch = text.match(/DURATION\s*:\s*(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)?/i);
+  const title = titleMatch
+    ? titleMatch[1].replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim() || titleMatch[1].trim()
+    : 'Structured Story';
+
+  const scenes = matches.map((cur, idx) => {
+    const nextIdx = idx + 1 < matches.length ? matches[idx + 1].index : text.length;
+    const body = text.slice(cur.headerEnd, nextIdx).replace(/\s+/g, ' ').trim();
+    const low = `${cur.subtitle} ${body}`.toLowerCase();
+    const start = Number.isFinite(cur.start) ? cur.start : idx * 8;
+    const end = Number.isFinite(cur.end) ? cur.end : start + 8;
+    const bgTheme = /\b(forest|trees|woods|glade)\b/.test(low) && !/\btown\b/.test(low)
+      ? 'forest'
+      : /\b(saloon|western|cowboy|outlaw|town|dusty|horse|street|wagon)\b/.test(low)
+      ? 'western'
+      : /\b(space|cosmos|sun|orbit)\b/.test(low)
+      ? 'cosmic'
+      : undefined;
+    return {
+      scene: cur.num || idx + 1,
+      role: idx === 0 ? 'hook' : idx === matches.length - 1 ? 'payoff_and_cta' : idx === matches.length - 2 ? 'climax' : 'build_up',
+      start_seconds: start,
+      end_seconds: end,
+      hook_line: cur.subtitle || `Scene ${idx + 1}`,
+      visual_direction: body || cur.subtitle,
+      voiceover: body || cur.subtitle,
+      ...(bgTheme ? { bgTheme } : {}),
+    };
+  });
+
+  const explicitDur = durMatch ? Number(durMatch[1]) : undefined;
+  return {
+    title,
+    fps: 60,
+    total_duration_seconds: explicitDur,
+    scenes,
+  };
+}
+
 export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
   const raw = String(promptText || '').trim();
-  if (!raw || (!raw.includes('{') && !raw.includes('['))) return null;
-
-  let cleaned = raw
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  const firstBrace = cleaned.indexOf('{');
-  const lastBrace = cleaned.lastIndexOf('}');
-  if (firstBrace < 0 || lastBrace <= firstBrace) return null;
+  if (!raw) return null;
 
   let obj = null;
-  try {
-    obj = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
-  } catch {
-    return null;
+  if (raw.includes('{') || raw.includes('[')) {
+    let cleaned = raw
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      try {
+        obj = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+      } catch {
+        obj = null;
+      }
+    }
+  }
+  if (!obj) {
+    obj = parseStructuredScreenplayToObj(raw);
   }
   if (!obj || typeof obj !== 'object' || !Array.isArray(obj.scenes) || obj.scenes.length === 0) {
     return null;
@@ -1203,8 +1312,11 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     .join(' ')
     .toLowerCase();
 
+  const isWesternSummary = /\b(cowboy|western|outlaw|outlaws|gunslinger|saloon|frontier|dusty\s+trail|horseback)\b/.test(fullSummaryText);
   const mood = VALID_MOODS.includes(obj.mood)
     ? obj.mood
+    : isWesternSummary && !/\b(ghost|vampire|zombie|haunted|halloween|demon)\b/.test(fullSummaryText)
+    ? 'sunset_isolation'
     : /\b(dragon|ash|dark|scorched|horror|monster|shadow|night|blood|roar|ember)\b/.test(fullSummaryText)
     ? 'horror'
     : /\b(magic|glow|fairy|portal|crystal|arcane|fantasy|enchant)\b/.test(fullSummaryText)
@@ -1219,8 +1331,14 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     obj.sceneTheme === 'cosmic' ||
     obj.sceneTheme === 'workshop' ||
     obj.sceneTheme === 'market' ||
+    obj.sceneTheme === 'western' ||
+    obj.sceneTheme === 'city' ||
     obj.sceneTheme === 'forest'
       ? obj.sceneTheme
+      : /\b(cowboy|western|outlaw|outlaws|gunslinger|saloon|frontier|dusty\s+trail|horseback)\b/.test(fullSummaryText)
+      ? 'western'
+      : /\b(earthquake|skyscraper|metropolis|modern\s+city|downtown)\b/.test(fullSummaryText)
+      ? 'city'
       : /\b(garage|workshop|workbench|mechanic|repair|shed|house.*build|build.*bike)\b/.test(fullSummaryText)
       ? 'workshop'
       : /\b(market|bazaar|marketplace|stall|vendor|shopkeeper|town\s+square|village\s+market)\b/.test(fullSummaryText)
@@ -1274,16 +1392,20 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
 
   const inferActionFromText = (txt, role) => {
     const low = txt.toLowerCase();
+    if (/\b(earthquake|quake|tremor|collaps|crumble)\b/.test(low)) return 'Earthquake Tremor';
+    if (/\b(rescue|save|lift|carry|pull\s+out|trapped)\b/.test(low)) return 'Rescue & Carry';
+    if (/\b(hear|listen|cry|distress)\b/.test(low)) return 'Hear Distress';
     if (/\b(bolt|shoot|fire|release|blast|strike|slash|attack|roar|breath)\b/.test(low)) return 'Fire Attack';
     if (/\b(draw|bow|crossbow|aim|lock|steady|tension)\b/.test(low)) return 'Draw Bow';
-    if (/\b(glide|fly|soar|sky|sleigh|wing)\b/.test(low)) return 'Glide Overhead';
+    if (/\b(glide|fly|soar|sky|sleigh|wing)\b/.test(low)) return 'Flight';
     if (/\b(lantern|lift|hold|shine|sway)\b/.test(low)) return 'Lift Lantern';
-    if (/\b(sprint|run|dash|streak|charge|chase)\b/.test(low)) return 'Sprint Forward';
-    if (/\b(crouch|brace|guard|flinch|stand)\b/.test(low)) return 'Guard Up';
-    if (role === 'climax') return 'Clash Strike';
-    if (role === 'payoff_and_cta' || role === 'payoff') return 'Victory Pose';
-    if (role === 'build_up') return 'Lock Target';
-    return 'Advance Forward';
+    if (/\b(sprint|run|dash|streak|charge|chase|flee|panic)\b/.test(low)) return 'Run';
+    if (/\b(crouch|brace|guard|flinch|stand)\b/.test(low)) return 'Brace';
+    if (/\b(calm|peace|safe|cheers?|smile|victory)\b/.test(low)) return 'Calm Resolution';
+    if (role === 'climax') return 'Rescue Climax';
+    if (role === 'payoff_and_cta' || role === 'payoff') return 'Resolution';
+    if (role === 'build_up') return 'Approach';
+    return 'Advance';
   };
 
   const preparedScenes = rawScenes.map((s, idx) => {
@@ -1463,7 +1585,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
           const tplRaw = String(item.template || '').toLowerCase();
           const template = STORY_TEMPLATES.includes(tplRaw) ? tplRaw : 'discovery';
           const fpsNum = Number(item.fps);
-          const fps = fpsNum === 24 || fpsNum === 60 || fpsNum === 30 ? fpsNum : 30;
+          const fps = fpsNum === 24 || fpsNum === 60 || fpsNum === 30 ? fpsNum : 60;
           const syn = String(item.synopsis || '').trim();
           const title = item.title.trim();
           return {
@@ -1589,7 +1711,11 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
     const template = STORY_TEMPLATES.includes(parsed?.template) ? parsed.template : 'discovery';
     const promptStr = String(prompt || '');
     const promptExplicitTheme =
-      /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike)\b/i.test(promptStr)
+      /\b(cowboy|western|outlaw|outlaws|gunslinger|saloon|frontier|dusty\s+trail|horseback)\b/i.test(promptStr)
+        ? 'western'
+        : /\b(earthquake|skyscraper|metropolis|modern\s+city|downtown)\b/i.test(promptStr)
+        ? 'city'
+        : /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike)\b/i.test(promptStr)
         ? 'workshop'
         : /\b(market|bazaar|marketplace|stall|vendor|shopkeeper|town\s+square|village\s+market)\b/i.test(promptStr)
         ? 'market'
@@ -1608,14 +1734,16 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
           parsed?.sceneTheme === 'cosmic' ||
           parsed?.sceneTheme === 'workshop' ||
           parsed?.sceneTheme === 'market' ||
+          parsed?.sceneTheme === 'western' ||
+          parsed?.sceneTheme === 'city' ||
           parsed?.sceneTheme === 'forest'
         ? parsed.sceneTheme
         : promptExplicitTheme || 'forest';
     const rawMood = VALID_MOODS.includes(parsed?.mood) ? parsed.mood : (currentState?.mood || 'forest_calm');
     const mood =
-      (sceneTheme === 'market' || sceneTheme === 'workshop') &&
-      rawMood === 'rainy_streetlamp' &&
-      !/\b(rain|storm|downpour|monsoon|wet)\b/i.test(promptStr)
+      (sceneTheme === 'market' || sceneTheme === 'workshop' || sceneTheme === 'western') &&
+      (rawMood === 'rainy_streetlamp' || (sceneTheme === 'western' && rawMood === 'horror')) &&
+      !/\b(rain|storm|downpour|monsoon|wet|ghost|zombie|halloween|haunted)\b/i.test(promptStr)
         ? 'sunset_isolation'
         : rawMood;
     const fpsNum = Number(parsed?.fps);
@@ -1624,13 +1752,38 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       parsed?.orientation === '16:9' || parsed?.orientation === '9:16'
         ? parsed.orientation
         : currentState?.orientation || '9:16';
-    const suggestedIds = Array.isArray(parsed?.suggestedAssetIds)
+    const storyTextLower = `${aiTitle} ${aiSynopsis} ${prompt}`.toLowerCase();
+    const resolvedProposalTheme =
+      /\b(cowboy|western|outlaw|outlaws|gunslinger|saloon|frontier|dusty\s+trail|horseback)\b/.test(storyTextLower)
+        ? 'western'
+        : /\b(earthquake|skyscraper|metropolis|modern\s+city|downtown)\b/.test(storyTextLower)
+        ? 'city'
+        : sceneTheme;
+    const rawSuggestedIds = Array.isArray(parsed?.suggestedAssetIds)
       ? parsed.suggestedAssetIds.map(String).filter((id) => validIds.has(id))
       : [];
+    const assetById = new Map(catalog.map((a) => [a.id, a]));
+    const stopTokens = new Set(['custom', 'asset', 'background', 'character', 'equipment', 'overlay', 'prop', 'tool', 'world', 'hero', 'forest', 'night', 'glow', 'glowing', 'wooden', 'old', 'cinematic', 'rain', 'rack', 'ladder']);
+    const matchesStorySemantics = (asset) => {
+      if (!asset) return false;
+      const toks = `${asset.name || ''} ${(asset.tags || []).join(' ')}`
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 4 && !stopTokens.has(w));
+      return toks.some((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(storyTextLower));
+    };
+    const filteredSuggested = rawSuggestedIds.filter((id) => matchesStorySemantics(assetById.get(id)));
+    for (const a of catalog) {
+      if (filteredSuggested.length >= 4) break;
+      if (!filteredSuggested.includes(a.id) && matchesStorySemantics(a) && (a.isCustom || a.gripType === 'mount')) {
+        filteredSuggested.push(a.id);
+      }
+    }
+    const suggestedIds = filteredSuggested;
 
     thoughts.push({
       title: `Crafted "${aiTitle}" via ${model}`,
-      detail: `Theme: ${sceneTheme} · Template: ${template} · ${fps} FPS`,
+      detail: `Theme: ${resolvedProposalTheme} · Template: ${template} · ${fps} FPS`,
       ms: Number((performance.now() - tLlm0).toFixed(1)),
     });
 
@@ -1642,7 +1795,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       : minMatch
       ? clampNumber(parseInt(minMatch[1], 10) * 60, 6, 300, 60)
       : null;
-    const resolvedDuration = explicitDuration ?? clampNumber(parsed?.duration, 12, 300, 30);
+    const resolvedDuration = explicitDuration ?? clampNumber(parsed?.duration, 12, 300, 60);
     const localMetaphorHint = detectMetaphorConfigFromPrompt(String(prompt || ''));
     const hasExplicitMetaphorIntent =
       Boolean(localMetaphorHint) ||
@@ -1671,7 +1824,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       prompt: String(prompt || '').trim(),
       template,
       mood,
-      sceneTheme,
+      sceneTheme: resolvedProposalTheme,
       fps,
       orientation,
       duration: resolvedDuration,
@@ -1818,12 +1971,12 @@ export async function buildScriptWithAI(proposal, options = {}) {
             proposal?.storyLayout && proposal.storyLayout !== 'standard'
               ? `CHIAROSCURO METAPHOR LAYOUT ACTIVE ("${proposal.storyLayout}", theme: "${proposal.metaphorTheme}", left/top "${proposal.leftLabel}", right/bottom "${proposal.rightLabel}"): Follow the 3-Beat Time-Lapse Reversal arc — Beat 1 Setup (0-3s) contrasting flashy intensity/doubters against calm discipline (add 1 crisp "speechBubble" on a doubter/bully scene if relevant); Beat 2 Time-Lapse Grind (3-8s) silent daily repetition with steady micro-zoom (1.01->1.03); Beat 3 Payoff Reversal (8s-end) quiet side overtakes and wins. Feel free to include bespoke "neededAssets" (real characters, props, equipment, or atmospheric FX) unless the user requested pure stickman silhouettes.`
               : 'VIRAL VIEWER-RETENTION PACING:',
-            '- Scene 1 (0–2.5s YT SHORTS VIRAL FRAME-1 HOOK): Stop viewers from scrolling immediately! NEVER start Scene 1 with generic "Sprint Forward" or fast running/walking across the screen. Set Scene 1 camera to "hero_closeup" (or "opponent_closeup" for a dramatic villain/creature reveal) with `zoomStart: 1.72, zoomEnd: 1.48` (dramatic hook reveal) or `1.45..1.72` (intense push-in), action to a high-tension reaction/pose (e.g. "Look Up Shocked", "Dramatic Freeze", "Hold Relic", "Stare Intense"), and a bold curiosity-gap hook line (<= 12 words). Kick into fast chase/action movement in Scene 2!',
-            '- Escalation Cuts (2.5s–Midpoint): Never use two identical camera angles or actions in a row; alternate across (' + validCams.join(', ') + ') with smooth push-ins (`zoomStart`/`zoomEnd` in `0.95..1.72`), distinct emotional shifts, and per-scene `bgTheme` location changes (`forest`, `market`, `workshop`, `arena`, `cyber`, `cosmic`, `mountain`) whenever characters move to a new area so viewers stay hooked without skipping!',
-            '- Twist & Climax: Escalate stakes sharply at 65–80% with a surprise setback, trap, dodge, or counter-move before the final payoff/impact frame.',
+            `- Scene 1 (0–2.5s OPENING HOOK): Open with a story-specific establishing or reaction shot matching the FIRST event in the story (use "wide_establishing" for city/world events or "hero_closeup" with zoomStart: 1.62, zoomEnd: 1.42 for character reactions), and a crisp opening narration hook (<= 12 words).`,
+            '- Escalation Cuts (2.5s–Midpoint): Never use two identical camera angles or actions in a row; alternate across (' + validCams.join(', ') + ') with smooth push-ins (`zoomStart`/`zoomEnd` in `0.95..1.72`), distinct emotional shifts, and per-scene `bgTheme` location changes (`city`, `forest`, `market`, `workshop`, `arena`, `cyber`, `cosmic`, `mountain`) whenever characters move to a new area!',
+            '- Twist & Climax: Escalate stakes sharply at 65–80% with the story\'s true turning point or rescue/conflict beat before the final resolution.',
             '- Payoff Resolution: Memorable final visual beat and crisp closing spoken takeaway.',
             'STORYTELLING QUALITY RULE: Write vivid, specific, visual storytelling — name concrete objects, actions, and character reactions. NEVER use generic narrator clichés like "chaos ensues", "hangs in the balance", "tries to keep up", "will our hero...", "nobody blinks", or "every second counts".',
-            `IMPORTANT RULES: Set each scene's "action" to vivid beat choreography (e.g. "Sprint Forward", "Look Up Shocked", "Guard Up", "Leap Strike", "Lift Relic", "Celebrate"), include "zoomStart"/"zoomEnd" and "emotion" ({ eyebrowTilt: -1..1, headDroop: 0..1, shoulderSlump: 0..1, breathingPace: 0.6..1.5 }), and set "narration" on EVERY scene to 1 natural spoken voiceover sentence (${targetWordsPerScene}, crisp active voice, NO stage directions, and NEVER copy an action label like "Guard Up" or "Look Up Shocked" into narration or speechBubble!). When two characters speak directly to each other, set "speaker" ("hero" | "opponent" | "companion") and concise spoken "speechBubble" text (4–12 words) on those dialogue scenes so characters lip-sync and speak in distinct voices! Concatenate all narration cleanly into "narrationScript".`,
+            `IMPORTANT RULES: Derive EVERY scene's "action" and "visualCue" directly from the actual events in the story (e.g. Earthquake Tremor, Buildings Collapse, Civilians Flee, Hear Distress, Flight To Ruins, Rescue & Carry, Calm Resolution) rather than repeating generic filler labels. Include "zoomStart"/"zoomEnd" and "emotion" ({ eyebrowTilt: -1..1, headDroop: 0..1, shoulderSlump: 0..1, breathingPace: 0.6..1.5 }), and set "narration" on EVERY scene to 1 natural spoken voiceover sentence (${targetWordsPerScene}, crisp active voice, NO stage directions). When two characters speak directly to each other, set "speaker" ("hero" | "opponent" | "companion") and concise spoken "speechBubble" text (4–12 words) on those dialogue scenes so characters lip-sync and speak in distinct voices! Concatenate all narration cleanly into "narrationScript".`,
             /\bstickman\s+only\b/i.test(String(proposal?.prompt || ''))
               ? ''
               : 'ALSO specify "neededAssets": 5 to 8 rich custom 2D assets tailored specifically to THIS story (1 environment/world or landmark, 2–3 characters/companions/rivals, 2–3 signature props/objects/items/vehicles mentioned in the script, and 1 weather/atmosphere overlay FX) with detailed "visualPrompt" descriptions so rich multi-layered characters, props & worlds fill every scene.',
@@ -1947,7 +2100,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
       template: proposal.template,
       mood: resolvedMood,
       sceneTheme: resolvedSceneTheme,
-      fps: proposal.fps === 24 || proposal.fps === 60 ? proposal.fps : 30,
+      fps: proposal.fps === 24 || proposal.fps === 30 || proposal.fps === 60 ? proposal.fps : 60,
       orientation: proposal.orientation || '9:16',
       duration: dur,
       assetIds: proposal.suggestedAssetIds || [],
@@ -2302,12 +2455,15 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
  * Retrieves the top 1-2 closest high-detail working `drawCode` examples from `getAssetCatalog()`
  * + curated species blueprints for few-shot RAG prompting in Pass 2 & text Forge.
  */
-export function selectLibraryReferenceExamples(subjectCategory, roleHint, subjectQuery = '', maxExamples = 2) {
+/**
+ * Phase 2: Separates Starred & Library entries into explicit Production, Style, Animation & Fallback buckets
+ * while preserving full working code & verified actions without inventing unimplemented capabilities.
+ */
+export function retrieveCategorizedReferences(subjectCategory, roleHint, subjectQuery = '', maxExamples = 2) {
   const queryWords = String(subjectQuery || '')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length >= 3);
-  const queryText = String(subjectQuery || '').toLowerCase();
 
   let catalog = [];
   try {
@@ -2316,7 +2472,6 @@ export function selectLibraryReferenceExamples(subjectCategory, roleHint, subjec
     catalog = [];
   }
 
-  // Include curated high-detail Studio 2.5D reference seeds across all roles so AI learns sculpted anatomy & style even before custom assets are saved
   const curatedSeeds = [];
   const seedSpecs =
     roleHint === 'character'
@@ -2369,7 +2524,9 @@ export function selectLibraryReferenceExamples(subjectCategory, roleHint, subjec
       !a.drawCode.includes('data:image/') &&
       /createLinearGradient|createRadialGradient|bezierCurveTo|quadraticCurveTo/.test(a.drawCode)
   );
-  if (candidates.length === 0) return '';
+  if (candidates.length === 0) {
+    return { productionAssets: [], styleReferences: [], animationReferences: [], fallbackAssets: [] };
+  }
 
   const starredSet = new Set(getRagReferenceAssetIds());
   const effectiveMax = starredSet.size > 0
@@ -2377,55 +2534,102 @@ export function selectLibraryReferenceExamples(subjectCategory, roleHint, subjec
     : Math.max(1, maxExamples);
 
   const scored = candidates.map((asset) => {
-    let score = 0;
+    let styleScore = 0;
+    let animScore = 0;
+    let prodScore = 0;
     const isStarred = starredSet.has(asset.id);
-    if (isStarred) score += asset.assetRole === roleHint ? 180 : 110;
+    const isSeed = String(asset.id || '').startsWith('curated_');
+    const code = String(asset.drawCode || '');
+    const codeActions = extractActionsFromDrawCode(code);
+    const verifiedActions = Array.from(
+      new Set([
+        ...(codeActions.length > 0 ? codeActions : []),
+        ...(Array.isArray(asset.supportedActions) ? asset.supportedActions : []),
+      ])
+    );
+
+    if (isStarred) {
+      styleScore += asset.assetRole === roleHint ? 180 : 110;
+      animScore += codeActions.length >= 2 ? 160 : 80;
+    }
+    if (asset.assetRole === roleHint) {
+      styleScore += 12;
+      animScore += 10;
+      prodScore += 12;
+    }
+    if (asset.isCustom && code.length >= 550) styleScore += 10;
+    if (/createLinearGradient|createRadialGradient/.test(code)) styleScore += 6;
+    if (/bezierCurveTo|quadraticCurveTo/.test(code)) styleScore += 5;
+    if (/\b(glowCtx|drawRimLight)\b/.test(code)) styleScore += 5;
+    if (codeActions.length >= 3) animScore += 18;
+    if (/\b(actionProgress|yawDeg|cosYaw|sinYaw)\b/.test(code)) animScore += 12;
+
     const label = `${asset.name || ''} ${asset.category || ''} ${asset.subCategory || ''} ${(asset.tags || []).join(' ')}`.toLowerCase();
-    if (asset.assetRole === roleHint) score += 8;
-    // Strongly prioritize high-detail user Library assets as style references
-    if (asset.isCustom && asset.drawCode.length >= 550) score += 8;
-    if (subjectCategory === 'animal' && /\b(animal|creature|horse|deer|stag|panda|bear|frog|dragon|wolf|dog|elephant|donkey)\b/.test(label)) {
-      score += 5;
-    } else if (subjectCategory === 'human' && /\b(human|ranger|hero|npc|santa|warrior|knight|character)\b/.test(label)) {
-      score += 5;
-    } else if (subjectCategory === 'environment' && asset.assetRole === 'background') {
-      score += 6;
-    } else if (subjectCategory === 'weather_fx' && asset.assetRole === 'overlay') {
-      score += 6;
-    }
     for (const w of queryWords) {
-      if (label.includes(w)) score += 4;
+      if (new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(label)) {
+        prodScore += 10;
+        styleScore += 3;
+      }
     }
-    const len = asset.drawCode.length;
-    if (len >= 550 && len <= 5000) score += 3;
-    if (/createLinearGradient|createRadialGradient|bezierCurveTo|quadraticCurveTo/.test(asset.drawCode)) {
-      score += 3;
-    }
-    return { asset, score, isStarred };
+
+    return {
+      asset,
+      isStarred,
+      isSeed,
+      verifiedActions: verifiedActions.length ? verifiedActions : ['Idle'],
+      codeActions,
+      styleScore,
+      animScore,
+      prodScore,
+    };
   });
 
-  scored.sort((a, b) => b.score - a.score);
-  const picked = [];
-  const seenNames = new Set();
-  for (const item of scored) {
-    const nm = String(item.asset.name || '').toLowerCase();
-    if (seenNames.has(nm)) continue;
-    seenNames.add(nm);
-    picked.push(item);
-    if (picked.length >= effectiveMax) break;
-  }
+  const pickTop = (sortField, filterFn, limit) => {
+    const out = [];
+    const seen = new Set();
+    for (const item of scored.filter(filterFn).sort((a, b) => b[sortField] - a[sortField])) {
+      const nm = String(item.asset.name || '').toLowerCase();
+      if (seen.has(nm)) continue;
+      seen.add(nm);
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  };
 
-  return picked
-    .map(({ asset, isStarred }) => {
-      const charLimit = isStarred ? 3600 : 2100;
+  return {
+    productionAssets: pickTop('prodScore', (i) => !i.isSeed && i.prodScore >= 14, effectiveMax),
+    styleReferences: pickTop('styleScore', () => true, effectiveMax),
+    animationReferences: pickTop('animScore', (i) => i.codeActions.length >= 2, effectiveMax),
+    fallbackAssets: pickTop('styleScore', (i) => i.isSeed || !i.asset.isCustom, 2),
+  };
+}
+
+export function selectLibraryReferenceExamples(subjectCategory, roleHint, subjectQuery = '', maxExamples = 2) {
+  const { styleReferences, animationReferences } = retrieveCategorizedReferences(
+    subjectCategory,
+    roleHint,
+    subjectQuery,
+    maxExamples
+  );
+  const combined = [...styleReferences];
+  for (const animItem of animationReferences) {
+    if (!combined.some((c) => c.asset.id === animItem.asset.id)) {
+      combined.push(animItem);
+    }
+  }
+  if (combined.length === 0) return '';
+
+  return combined
+    .slice(0, Math.max(2, maxExamples + 1))
+    .map(({ asset, isStarred, verifiedActions, codeActions }) => {
+      const charLimit = isStarred ? 7500 : 3200;
       const snippet = String(asset.drawCode || '').trim().slice(0, charLimit);
-      const actionsStr = Array.isArray(asset.supportedActions) && asset.supportedActions.length
-        ? asset.supportedActions.join(', ')
-        : 'Idle';
-      const metaHeader = `Category: ${asset.category || 'General'} / ${asset.subCategory || 'General'} | Role: ${asset.assetRole} | Anchor: ${asset.anchor || 'groundWorld'} | Actions: ${actionsStr}`;
+      const refKind = codeActions.length >= 2 ? 'STYLE + ANIMATION REFERENCE' : 'STYLE REFERENCE';
+      const metaHeader = `Category: ${asset.category || 'General'} / ${asset.subCategory || 'General'} | Role: ${asset.assetRole} | Anchor: ${asset.anchor || 'groundWorld'} | Verified Actions: ${verifiedActions.join(', ')}`;
       const prefix = isStarred
-        ? `/* ★ STARRED USER CODE REFERENCE: ${asset.name} (${metaHeader}) — FOLLOW THIS ANATOMY, LAYER ORDER, PALETTE & GRADIENT STYLE */`
-        : `/* Library Reference: ${asset.name} (${metaHeader}) */`;
+        ? `/* ★ STARRED ${refKind}: ${asset.name} (${metaHeader}) — LEARN PROPORTIONS, SHADING, OUTLINES & MOTION (DO NOT COPY AS UNRELATED PRODUCTION ASSET) */`
+        : `/* Library Reference: ${asset.name} [${refKind}] (${metaHeader}) */`;
       return `${prefix}\n${snippet}`;
     })
     .join('\n\n');
@@ -2743,6 +2947,13 @@ function matchesWordBoundary(text, token) {
 
 function getAssetSlotKey(asset) {
   const role = asset.assetRole || 'equipment';
+  if (
+    asset.gripType === 'mount' ||
+    asset.builtInKind === 'horse' ||
+    /\b(riding\s+horse|western\s+horse|horseback)\b/i.test(`${asset.name || ''} ${(asset.tags || []).join(' ')}`)
+  ) {
+    return 'mount';
+  }
   if (role === 'background') return 'background';
   if (role === 'overlay') return 'overlay';
   if (role === 'character') return 'character';
@@ -2757,7 +2968,6 @@ function getAssetSlotKey(asset) {
   if (asset.gripType === 'headwear' || asset.anchor === 'headWorld') return 'headwear';
   if (asset.gripType === 'outerwear') return 'outerwear';
   if (asset.gripType === 'back_pack') return 'back_pack';
-  if (asset.gripType === 'mount' || asset.builtInKind === 'horse') return 'mount';
   if (asset.builtInKind === 'dog') return 'dog';
   if (asset.anchor === 'handWorld' || asset.builtInKind === 'lantern') return 'handWorld';
   return 'ground_prop';
@@ -2817,6 +3027,10 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
   const explicitIds = new Set(Array.isArray(scriptPlan?.assetIds) ? scriptPlan.assetIds : []);
   const starredSet = new Set(getRagReferenceAssetIds());
   const scoredById = new Map();
+  const isSuperheroStory = /\b(superman|superhero|clark\s+kent|man\s+of\s+steel|metropolis|krypton|heat\s+vision)\b/.test(fullText);
+  const isHalloweenStory = /\b(halloween|pumpkin|jack[- ]o[- ]lantern|trick\s+or\s+treat)\b/.test(fullText);
+  const isSciFiStory = /\b(sci[- ]?fi|cyber|neon|foundry|hologram|alien|space|galaxy|cosmos|robot|mech|drone|hover|jetpack)\b/.test(fullText);
+  const isMagicStory = /\b(arcane|sorcerer|wizard|mage|spell|wand|staff|magic|fantasy|fairy|dragon)\b/.test(fullText);
 
   for (const asset of catalog) {
     // Never auto-add built-in forest_ranger as an extra enabled asset — it is already the default hero rig
@@ -2826,6 +3040,11 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
     if (strictWeaponGuards[asset.id] && !strictWeaponGuards[asset.id].test(fullText)) {
       continue;
     }
+    const genreHay = `${asset.name || ''} ${(asset.tags || []).join(' ')}`.toLowerCase();
+    if (!isSuperheroStory && /\b(superman|clark\s+kent|man\s+of\s+steel|krypton|superhero)\b/.test(genreHay)) continue;
+    if (!isHalloweenStory && /\b(halloween|pumpkin|jack[- ]o[- ]lantern)\b/.test(genreHay)) continue;
+    if (!isSciFiStory && /\b(sci[- ]?fi|cybernetic|foundry|hover\s+jet|jet\s+pack|phantom)\b/.test(genreHay)) continue;
+    if (!isMagicStory && /\b(arcane|sorcerer|crystal\s+staff|wizard)\b/.test(genreHay)) continue;
 
     const role = asset.assetRole || 'equipment';
     const rawCode = String(asset.drawCode || '');
@@ -2860,8 +3079,14 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
     }
 
     const isExplicit = explicitIds.has(asset.id);
+    const slot = getAssetSlotKey(asset);
+    const isMountStoryMatch =
+      slot === 'mount' &&
+      /\b(horse|horseback|cowboy|steed|gallop|saddle|rides?|riding)\b/.test(fullText) &&
+      (nameTokenHits >= 1 || specificTagHits >= 1 || /\b(horse|mount|western)\b/i.test(asset.name || ''));
     const hasSemanticMatch =
       nameMatch ||
+      isMountStoryMatch ||
       nameTokenHits >= 2 ||
       (nameTokenHits >= 1 && specificTagHits >= 2) ||
       (isExplicit && (nameMatch || nameTokenHits >= 1));
@@ -2872,12 +3097,19 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
         ? 4
         : 0;
     const isStarred = starredSet.has(asset.id);
+    const isCustomMount = Boolean(asset.isCustom && slot === 'mount');
+    const westernMountBonus =
+      isCustomMount && /\b(cowboy|western|outlaw|saloon|frontier|rider)\b/.test(fullText) && /\b(western|cowboy)\b/i.test(`${asset.name || ''} ${(asset.tags || []).join(' ')}`)
+        ? 14
+        : 0;
     let score =
       (nameMatch ? 14 : 0) +
       nameTokenHits * 7 +
       specificTagHits * 4 +
       (isExplicit ? 6 : 0) +
       (isStarred ? 10 : 0) +
+      (isCustomMount ? 18 : 0) +
+      westernMountBonus +
       qualityBonus;
 
     const matchesMood = !asset.moods || asset.moods.includes(mood);
@@ -2887,8 +3119,8 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
     }
   }
 
-  // Library Asset Brain: rich multi-slot selection (up to 3 characters, 4 ground props, 2 weapons, 1 overlay, 1 background)
-  const slotMax = { character: 3, ground_prop: 4, weapon: 2, overlay: 1, background: 1 };
+  // Library Asset Brain: rich multi-slot selection (up to 3 characters, 4 ground props, 2 weapons, 1 mount, 1 overlay, 1 background)
+  const slotMax = { character: 3, ground_prop: 4, weapon: 2, mount: 1, overlay: 1, background: 1 };
   const selectedPerSlot = new Map();
   const sortedEntries = Array.from(scoredById.values()).sort((a, b) => b.score - a.score);
   for (const entry of sortedEntries) {
@@ -2918,6 +3150,11 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
       .flat()
       .map((e) => e.asset.id)
   );
+  // Prefer custom mount (e.g. Western Riding Horse) over generic built-in white horse
+  const selectedMount = bestPerSlot.get('mount');
+  if (selectedMount?.asset?.isCustom) {
+    matchedIds.delete('horse');
+  }
 
   // Build bespoke entities needed for this story whenever Library Brain has NO matching slot
   // or when the script explicitly requests a different subject than what's in the Library slot.
@@ -2925,12 +3162,12 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
   const requestedNeeded = Array.isArray(scriptPlan?.neededAssets) ? scriptPlan.neededAssets : [];
   const hasCloudForge = hasValidCloudAi(options.cloudAi);
   const scriptTheme = String(scriptPlan?.sceneTheme || '').toLowerCase();
-  const hasRichBuiltInTheme = ['market', 'workshop', 'arena', 'cyber', 'cosmic', 'mountain'].includes(scriptTheme);
+  const hasRichBuiltInTheme = ['market', 'workshop', 'arena', 'cyber', 'cosmic', 'mountain', 'western'].includes(scriptTheme);
   for (const need of requestedNeeded) {
     let role = need?.assetRole || 'equipment';
     const needLabel = `${need?.name || ''} ${need?.visualPrompt || ''}`.toLowerCase();
-    const looksLikeObject = /\b(box|chest|crate|table|chair|door|lantern|lamp|torch|sword|axe|staff|wand|relic|book|scroll|key|shield|ladder|boat|orb|crystal|mirror|clock|hourglass|bag|satchel)\b/.test(needLabel);
-    const looksLikeActor = /\b(woman|man|boy|girl|knight|warrior|phantom|figure|person|ranger|wolf|owl|dragon|hero|guardian|monkey|bear|deer|monster|spirit|ghost|villager|soldier|mage|wizard)\b/.test(needLabel);
+    const looksLikeObject = /\b(box|chest|crate|table|chair|door|lantern|lamp|torch|sword|axe|staff|wand|relic|book|scroll|key|shield|ladder|boat|orb|crystal|mirror|clock|hourglass|bag|satchel|revolver|pistol|gun|holster|saddle|reins|barrel|wagon|cover)\b/.test(needLabel);
+    const looksLikeActor = /\b(woman|man|boy|girl|knight|warrior|phantom|figure|person|ranger|wolf|owl|dragon|hero|guardian|monkey|bear|deer|monster|spirit|ghost|villager|soldier|mage|wizard|cowboy|outlaw|outlaws|bandit|attacker|rider|sheriff|gunslinger)\b/.test(needLabel);
     if (role === 'character' && looksLikeObject && !looksLikeActor) {
       role = 'equipment';
     }
@@ -2994,10 +3231,12 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
     }
   }
 
-  const isWorkshopStory = /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike|bullet)\b/.test(fullText);
+  const isWorkshopStory = /\b(garage|workshop|workbench|mechanic|repair|shed|build.*bike)\b/.test(fullText);
   const wantsPureStickman = /\bstickman\b/.test(fullText);
   if (!wantsPureStickman && !isWorkshopStory && !bestPerSlot.has('character') && !candidateEntities.some((c) => c.slot === 'character')) {
-    if (/\b(monkey|chimp|baboon|macaque|ape)\b/.test(fullText)) {
+    if (/\b(cowboy|gunslinger|outlaw|bandit|sheriff)\b/.test(fullText)) {
+      candidateEntities.push({ prompt: 'Lone Cowboy Gunslinger with Stetson hat, leather vest, revolver holster, and spurs', assetRole: 'character', matchKey: 'cowboy', slot: 'character' });
+    } else if (/\b(monkey|chimp|baboon|macaque|ape)\b/.test(fullText)) {
       candidateEntities.push({ prompt: 'Mischievous Brown Monkey with curling tail, round ears, bright eyes, and nimble paws', assetRole: 'character', matchKey: 'monkey', slot: 'character' });
     } else if (/\b(dragon|wyvern|drake)\b/.test(fullText)) {
       candidateEntities.push({ prompt: 'Crimson Fire Dragon', assetRole: 'character', matchKey: 'dragon', slot: 'character' });

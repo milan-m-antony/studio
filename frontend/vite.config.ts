@@ -24,13 +24,19 @@ function pingLocalEndpoint(url: string, timeoutMs = 900): Promise<boolean> {
   });
 }
 
-function findOllamaBinary(): string {
+function findOllamaBinary(): { bin: string; args: string[] } {
   if (process.platform === 'win32') {
     const localApp = process.env.LOCALAPPDATA || '';
-    const candidate = path.join(localApp, 'Programs', 'Ollama', 'ollama.exe');
-    if (localApp && fs.existsSync(candidate)) return candidate;
+    const trayApp = path.join(localApp, 'Programs', 'Ollama', 'ollama app.exe');
+    if (localApp && fs.existsSync(trayApp)) {
+      return { bin: trayApp, args: [] };
+    }
+    const cliExe = path.join(localApp, 'Programs', 'Ollama', 'ollama.exe');
+    if (localApp && fs.existsSync(cliExe)) {
+      return { bin: cliExe, args: ['serve'] };
+    }
   }
-  return 'ollama';
+  return { bin: 'ollama', args: ['serve'] };
 }
 
 async function ensureOllamaRunning(): Promise<boolean> {
@@ -38,7 +44,7 @@ async function ensureOllamaRunning(): Promise<boolean> {
   if (ollamaStartPromise) return ollamaStartPromise;
   if (Date.now() - ollamaLastFailedAt < 30000) return false;
 
-  const bin = findOllamaBinary();
+  const { bin, args } = findOllamaBinary();
   if (process.platform === 'win32' && bin === 'ollama') {
     // Avoid repeatedly spawning failing console probes when Ollama is not installed at standard path
     ollamaLastFailedAt = Date.now();
@@ -47,8 +53,8 @@ async function ensureOllamaRunning(): Promise<boolean> {
 
   ollamaStartPromise = (async () => {
     try {
-      const child = spawn(bin, ['serve'], {
-        detached: true,
+      const child = spawn(bin, args, {
+        detached: false,
         stdio: 'ignore',
         windowsHide: true,
         shell: false,
@@ -111,7 +117,7 @@ async function ensureTtsBackendRunning(): Promise<boolean> {
         ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', '8000'],
         {
           cwd: backendDir,
-          detached: true,
+          detached: false,
           stdio: 'ignore',
           windowsHide: true,
           shell: false,

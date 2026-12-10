@@ -177,6 +177,26 @@ export function prepareUploadedImageForVision(
 
 export function appendDatasetRecord(record: Record<string, unknown>): Promise<boolean>;
 
+export interface CategorizedReferenceEntry {
+  asset: StudioAsset;
+  isStarred: boolean;
+  isSeed: boolean;
+  verifiedActions: string[];
+  codeActions: string[];
+}
+
+export function retrieveCategorizedReferences(
+  subjectCategory: SubjectCategory | string,
+  roleHint: ForgeAssetRole | string,
+  subjectQuery?: string,
+  maxExamples?: number
+): {
+  productionAssets: CategorizedReferenceEntry[];
+  styleReferences: CategorizedReferenceEntry[];
+  animationReferences: CategorizedReferenceEntry[];
+  fallbackAssets: CategorizedReferenceEntry[];
+};
+
 export function selectLibraryReferenceExamples(
   subjectCategory: SubjectCategory | string,
   roleHint: ForgeAssetRole | string,

@@ -199,7 +199,7 @@ export interface SceneShot {
   end: number;
   camera: ShotCameraAngle;
   action: string;
-  bgTheme?: 'forest' | 'market' | 'workshop' | 'arena' | 'cyber' | 'cosmic' | 'mountain';
+  bgTheme?: 'forest' | 'market' | 'workshop' | 'arena' | 'cyber' | 'cosmic' | 'mountain' | 'western' | 'ocean' | 'city';
   bgAssetId?: string;
   visualCue: string;
   captionText: string;
@@ -253,7 +253,7 @@ export interface ProceduralSceneState {
   companionScale?: number;
   companionPose?: 'auto' | 'standing' | 'kneeling' | 'fallen' | 'mounted';
   twoFriendsMode?: boolean;
-  sceneTheme?: 'forest' | 'arena' | 'cyber' | 'cosmic' | 'workshop' | 'market';
+  sceneTheme?: 'forest' | 'arena' | 'cyber' | 'cosmic' | 'workshop' | 'market' | 'western' | 'ocean' | 'city';
   animalEntrance?: 'auto' | 'jump_in' | 'ambush_leap' | 'stalk';
   heroEntrance?: 'auto' | 'jump_in' | 'dash' | 'walk';
   creatureType?: 'auto' | 'beast' | 'ghost' | 'horse' | 'dog';
