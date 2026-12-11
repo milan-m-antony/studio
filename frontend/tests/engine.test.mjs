@@ -1367,6 +1367,30 @@ The final outlaw surrenders and drops his weapon as the cowboy mounts his horse 
     renderAt(mCtx, 540, 960, 7.5, mState, false, null, metaCatalog);
     assert.equal(mCtx.getSaveDepth(), 0, `${layoutId} renderAt with custom 2.5D pack chars must balance saveDepth === 0`);
   }
+
+  const bellScriptPrompt = `TITLE: NEVER RING THE BELL AT MIDNIGHT
+DURATION: 30 SECONDS
+ORIENTATION: 9:16
+FPS: 60
+SCENE 1 — THE CURSED COUNTER (0–3s)
+Inside a dark candlelit shop at midnight, a dusty brass service bell sits alone on a counter.
+SCENE 2 — THE TEMPTATION (3–8s)
+A young traveler steps closer inside the quiet shop.
+SCENE 3 — THE FATAL RING (8–14s)
+The traveler presses the bell once as candle flames snap out.
+SCENE 4 — THE SHADOW EMERGES (14–21s)
+Glowing eyes open in the doorway behind the counter.
+SCENE 5 — THE ESCAPE & LOOP (21–30s)
+The traveler bolts out into the rainy alley.`;
+  const bellParsed = parseDirectStoryJsonPrompt(bellScriptPrompt, createInitialSceneState());
+  assert.ok(bellParsed, 'Midnight bell screenplay must parse directly');
+  assert.equal(bellParsed.title, 'NEVER RING THE BELL AT MIDNIGHT');
+  assert.equal(bellParsed.duration, 30);
+  assert.equal(bellParsed.orientation, '9:16');
+  assert.equal(bellParsed.fps, 60);
+  assert.equal(bellParsed.scenes.length, 5);
+  assert.equal(bellParsed.scenes[0].bgTheme, 'market', 'Candlelit shop scene must preserve bgTheme=market');
+  assert.equal(bellParsed.scenes[4].bgTheme, 'city', 'Rainy alley escape scene must preserve bgTheme=city');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

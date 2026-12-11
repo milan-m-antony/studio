@@ -1161,20 +1161,22 @@ export function AiSceneDirectorSidebar({
                                 type="button"
                                 onClick={() => {
                                   const isVisualOnly = !automation.enableVoiceover && automation.enableMusic;
-                                  const nextVoice = isVisualOnly;
-                                  const nextCaps = isVisualOnly;
-                                  const nextTitle = !isVisualOnly;
+                                  const nextVisualOnly = !isVisualOnly;
+                                  const nextVoice = !nextVisualOnly;
+                                  const nextStyle = nextVisualOnly ? 'bold' : automation.captionStyle;
                                   setAutomation((a) => ({
                                     ...a,
                                     enableVoiceover: nextVoice,
                                     enableMusic: true,
-                                    enableCaptions: nextCaps,
-                                    enableTitleOverlay: nextTitle,
+                                    enableCaptions: true,
+                                    captionStyle: nextStyle,
+                                    enableTitleOverlay: false,
                                   }));
                                   const visualPatch: Partial<ProceduralSceneState> = {
                                     musicEnabled: true,
-                                    captionEnabled: nextCaps,
-                                    titleOverlayEnabled: nextTitle,
+                                    captionEnabled: true,
+                                    captionStyle: nextStyle,
+                                    titleOverlayEnabled: false,
                                   };
                                   if (onPatchScene) {
                                     onPatchScene(visualPatch);
@@ -1182,7 +1184,7 @@ export function AiSceneDirectorSidebar({
                                     onLoadSceneState({ ...sceneState, ...visualPatch });
                                   }
                                 }}
-                                title="Switch to Music + Visual Labels / Speech Bubbles mode (like @SimplyAnimatedVisuals)"
+                                title="Silent Animation + Bold Animated Text + Music/SFX (No Voiceover — toggle Captions/Title individually if desired)"
                                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
                                   !automation.enableVoiceover && automation.enableMusic
                                     ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300'
@@ -1305,12 +1307,23 @@ export function AiSceneDirectorSidebar({
                               type="button"
                               disabled={isWorking}
                               onClick={() => {
+                                const syncedScenes =
+                                  currentLines.length === sceneList.length
+                                    ? sceneList.map((sc, sIdx) => ({
+                                        ...sc,
+                                        captionText: currentLines[sIdx] || sc.captionText,
+                                      }))
+                                    : sceneList;
                                 setRenderedScriptIds((prev) => ({ ...prev, [msg.id]: true }));
                                 void onGenerateCompleteVideo(
                                   {
                                     ...msg.storyScript!,
                                     duration: activeDur,
-                                    narrationScript: editedNarration.replace(/\n+/g, ' '),
+                                    scenes: syncedScenes,
+                                    narrationScript: syncedScenes
+                                      .map((sc) => sc.captionText)
+                                      .filter(Boolean)
+                                      .join(' '),
                                   },
                                   automation
                                 );

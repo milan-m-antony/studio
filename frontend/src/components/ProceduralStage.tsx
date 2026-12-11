@@ -1759,13 +1759,14 @@ export function ProceduralStage({
       canStop: true,
     });
     try {
-      // Auto-expand short scripts when the user selected a longer target duration (e.g. 60s+)
+      // Auto-expand ONLY when a prompt has < 2 scenes (never overwrite an approved/imported multi-scene script!)
       const targetDur = Number(scriptPlan.duration) || 12;
+      const hasExistingMultiScene = Array.isArray(scriptPlan.scenes) && scriptPlan.scenes.length >= 2;
       const rawWords = String(scriptPlan.narrationScript || '').trim().split(/\s+/).filter(Boolean).length;
       const sceneWords = Array.isArray(scriptPlan.scenes)
         ? scriptPlan.scenes.map((s) => String(s?.captionText || '')).join(' ').trim().split(/\s+/).filter(Boolean).length
         : 0;
-      if (targetDur >= 30 && Math.max(rawWords, sceneWords) < Math.round(targetDur * 1.35)) {
+      if (!hasExistingMultiScene && targetDur >= 30 && Math.max(rawWords, sceneWords) < Math.round(targetDur * 1.35)) {
         try {
           setPipelinePhase({
             active: true,

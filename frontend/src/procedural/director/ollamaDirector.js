@@ -1233,8 +1233,10 @@ function parseStructuredScreenplayToObj(raw) {
   }
   if (matches.length < 2) return null;
 
-  const titleMatch = text.match(/TITLE\s*:\s*([^\n]+?)(?=\s+DURATION\s*:|\s+SCENE\s+1\b|\r?\n|$)/i);
+  const titleMatch = text.match(/TITLE\s*:\s*([^\n]+?)(?=\s+(?:DURATION|ORIENTATION|FPS)\s*:|\s+SCENE\s+1\b|\r?\n|$)/i);
   const durMatch = text.match(/DURATION\s*:\s*(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)?/i);
+  const oriMatch = text.match(/ORIENTATION\s*:\s*(9:16|16:9)/i);
+  const fpsMatch = text.match(/FPS\s*:\s*(24|30|60)\b/i);
   const title = titleMatch
     ? titleMatch[1].replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim() || titleMatch[1].trim()
     : 'Structured Story';
@@ -1247,8 +1249,12 @@ function parseStructuredScreenplayToObj(raw) {
     const end = Number.isFinite(cur.end) ? cur.end : start + 8;
     const bgTheme = /\b(forest|trees|woods|glade)\b/.test(low) && !/\btown\b/.test(low)
       ? 'forest'
-      : /\b(saloon|western|cowboy|outlaw|town|dusty|horse|street|wagon)\b/.test(low)
+      : /\b(saloon|western|cowboy|outlaw|outlaws|gunslinger|frontier|horseback|wagon|dusty\s+(?:trail|road|street|town))\b/.test(low)
       ? 'western'
+      : /\b(shop|store|counter|shopkeeper|market|bazaar|stall|candlelit)\b/.test(low)
+      ? 'market'
+      : /\b(city|alley|skyscraper|metropolis|downtown|streetlamp)\b/.test(low)
+      ? 'city'
       : /\b(space|cosmos|sun|orbit)\b/.test(low)
       ? 'cosmic'
       : undefined;
@@ -1267,7 +1273,8 @@ function parseStructuredScreenplayToObj(raw) {
   const explicitDur = durMatch ? Number(durMatch[1]) : undefined;
   return {
     title,
-    fps: 60,
+    fps: fpsMatch ? Number(fpsMatch[1]) : 60,
+    ...(oriMatch ? { orientation: oriMatch[1] } : {}),
     total_duration_seconds: explicitDur,
     scenes,
   };
@@ -1428,13 +1435,16 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     const action = String(s?.action || inferActionFromText(`${visual} ${spoken}`, role)).trim().slice(0, 40);
     const startSec = Number(s?.start_seconds ?? s?.start);
     const endSec = Number(s?.end_seconds ?? s?.end);
-    const item = {
+      const item = {
       scene: Number(s?.scene_number ?? s?.scene ?? idx + 1),
       camera: cam,
       action,
       visualCue: visual.slice(0, 160),
       captionText: spoken.slice(0, 240),
     };
+    if (typeof s?.bgTheme === 'string' && s.bgTheme.trim()) {
+      item.bgTheme = s.bgTheme.trim().toLowerCase();
+    }
     if (dlg.speaker) item.speaker = dlg.speaker;
     if (dlg.speechBubble) item.speechBubble = dlg.speechBubble;
     if (dlg.voice) item.voice = dlg.voice;
@@ -1681,6 +1691,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
 
     const systemPrompt = [
       'You are Story Architect for Studio, a procedural 2D animation generator with rich 2.5D characters, weapons/equipment, companions, props, and atmospheric worlds.',
+      'SCRIPT FIDELITY RULE: If the user provides specific story beats, characters, plot sequence, or script text, preserve their EXACT characters, setting, title idea, and sequence of events faithfully — NEVER substitute an unrelated story or cliché.',
       'LAYOUT RULE: Default to `storyLayout: "standard"` for all narrative, action, fantasy, sci-fi, horror, adventure, or identity stories (e.g., "Fractured Identity") so custom/library characters, weapons, gear, companions, and detailed worlds star on screen.',
       'ONLY use a special comparison layout (`split_lr`, `split_tb`, `incline_climb`, `cutaway_roots`, `interior_comic`) when the user prompt explicitly requests an "X vs Y" comparison, uphill boulder/FAIL stairs climb, underground tree roots cutaway, or @SimplyAnimatedVisuals metaphor.',
       `Choose template from: ${STORY_TEMPLATES.join(', ')}, sceneTheme from: forest, arena, cyber, cosmic, and musicStyle from: ${MUSIC_STYLES.join(', ')}.`,
@@ -1985,7 +1996,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
         },
         {
           role: 'user',
-          content: `Title: ${proposal.title}\nSynopsis: ${proposal.synopsis}\nTarget Duration: ${dur} seconds (${cueTarget} scenes)\nSetting/Theme: ${proposal.sceneTheme || 'forest'}\nMood: ${proposal.mood}\nTemplate: ${proposal.template}`,
+          content: `Title: ${proposal.title}\nSynopsis: ${proposal.synopsis}${proposal.prompt ? `\nUser Story / Script Reference: ${String(proposal.prompt).slice(0, 1400)}` : ''}\nTarget Duration: ${dur} seconds (${cueTarget} scenes)\nSetting/Theme: ${proposal.sceneTheme || 'forest'}\nMood: ${proposal.mood}\nTemplate: ${proposal.template}`,
         },
       ],
       SCRIPT_SCHEMA,
