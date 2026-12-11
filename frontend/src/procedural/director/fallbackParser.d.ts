@@ -12,6 +12,7 @@ import type {
   StoryTemplateId,
   TimedCaptionCue,
   TimelapseCounterConfig,
+  VisualStyleId,
 } from '../state/sceneState.js';
 
 export interface DirectorResult {
@@ -61,6 +62,7 @@ export interface StoryProposal {
   error?: string;
   storyIdeas?: StoryIdeaItem[];
   storyLayout?: StoryLayoutId;
+  visualStyle?: VisualStyleId;
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;
@@ -87,6 +89,7 @@ export interface StoryScriptPlan {
   model?: string;
   error?: string;
   storyLayout?: StoryLayoutId;
+  visualStyle?: VisualStyleId;
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;

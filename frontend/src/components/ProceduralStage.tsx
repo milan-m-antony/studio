@@ -1463,6 +1463,7 @@ export function ProceduralStage({
               captionStyle: sceneState.captionStyle || 'bottom',
               enableTitleOverlay: sceneState.titleOverlayEnabled ?? false,
               enableSpeechBubbles: (sceneState.speechBubbles?.length || 0) > 0,
+              visualStyle: sceneState.visualStyle || 'auto',
               autoExportMp4: false,
               fpsMode: 'auto',
               voiceId: sceneState.ttsVoice || 'auto',
@@ -2167,6 +2168,10 @@ export function ProceduralStage({
         storyTemplate: scriptPlan.template,
         sceneTheme: resolvedStageTheme,
         storyLayout: scriptPlan.storyLayout || 'standard',
+        visualStyle:
+          automation.visualStyle && automation.visualStyle !== 'auto'
+            ? automation.visualStyle
+            : scriptPlan.visualStyle || sceneState.visualStyle || 'auto',
         chiaroscuroMode: Boolean(scriptPlan.chiaroscuroMode || (scriptPlan.storyLayout && scriptPlan.storyLayout !== 'standard')),
         leftLabel: scriptPlan.leftLabel || '',
         rightLabel: scriptPlan.rightLabel || '',

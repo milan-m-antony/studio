@@ -91,6 +91,26 @@ export const DEFAULT_HYBRID_FX = Object.freeze({
 export const VALID_PAN_TARGETS = ['auto', 'hero', 'opponent', 'center', 'wide_isolation', 'custom'];
 export const VALID_PARTICLE_MODES = ['preset', 'none', 'dust', 'rain', 'embers'];
 export const STORY_LAYOUTS = ['standard', 'split_lr', 'split_tb', 'incline_climb', 'cutaway_roots', 'interior_comic'];
+export const VISUAL_STYLES = [
+  'auto',
+  'story_pack_25d',
+  'a1_bw_white',
+  'a1_bw_black',
+  'a2_minimal_tech',
+  'a2_colorful_story',
+  'b5_explainer',
+  'b9_whiteboard',
+];
+export const VISUAL_STYLE_META = Object.freeze({
+  auto: { id: 'auto', label: 'Style: Auto', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: false },
+  story_pack_25d: { id: 'story_pack_25d', label: '2.5D Story Pack', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: false },
+  a1_bw_white: { id: 'a1_bw_white', label: 'A1.1 Classic B&W', lightBg: true, accent: '#ef4444', ink: '#0f172a', useMetaphorInk: true },
+  a1_bw_black: { id: 'a1_bw_black', label: 'A1.2 White on Black', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: true },
+  a2_minimal_tech: { id: 'a2_minimal_tech', label: 'A2.1 Minimal Tech', lightBg: true, accent: '#06b6d4', ink: '#0f172a', useMetaphorInk: true },
+  a2_colorful_story: { id: 'a2_colorful_story', label: 'A2.2 Colorful Story', lightBg: false, accent: '#f5ce4e', ink: '#fde68a', useMetaphorInk: false },
+  b5_explainer: { id: 'b5_explainer', label: 'B5 Char Explainer', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: true },
+  b9_whiteboard: { id: 'b9_whiteboard', label: 'B9 Whiteboard', lightBg: true, accent: '#ef4444', ink: '#0f172a', useMetaphorInk: true },
+});
 export const METAPHOR_THEMES = ['auto', 'boulder', 'stairs', 'campfire', 'fishing', 'trees_roots', 'classroom', 'basketball', 'rope_pull'];
 export const METAPHOR_POSES = ['auto', 'push_boulder', 'sit_chair', 'slump_sit', 'laugh_point', 'kneel_plant', 'climb_stair', 'shoot_hoop'];
 export const MUSIC_STYLES = ['auto', 'minimal_piano', 'dark_pulse', 'epic_drive', 'lofi_warm', 'cosmic_pad'];
@@ -166,6 +186,7 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   },
   customAssetActions: {},
   storyLayout: 'standard',
+  visualStyle: 'auto',
   chiaroscuroMode: false,
   leftLabel: '',
   rightLabel: '',
@@ -1224,6 +1245,9 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
   if (typeof patch.storyLayout === 'string' && STORY_LAYOUTS.includes(patch.storyLayout)) {
     next.storyLayout = patch.storyLayout;
   }
+  if (typeof patch.visualStyle === 'string' && VISUAL_STYLES.includes(patch.visualStyle)) {
+    next.visualStyle = patch.visualStyle;
+  }
   if (typeof patch.chiaroscuroMode === 'boolean') {
     next.chiaroscuroMode = patch.chiaroscuroMode;
   }
@@ -1315,6 +1339,7 @@ export function diffSceneState(prevState, nextState) {
     'cameraZoom',
     'captionEnabled',
     'captionStyle',
+    'visualStyle',
   ];
   for (const key of scalarKeys) {
     if (prevState[key] !== nextState[key]) {

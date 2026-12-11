@@ -6,6 +6,7 @@ import {
   getEffectiveLightSourceAtTime,
   getInterpolatedEmotionAtTime,
   MAX_SCENE_DURATION,
+  VISUAL_STYLE_META,
 } from '../state/sceneState.js';
 import {
   drawArrowProjectile,
@@ -1148,7 +1149,9 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   let globalWordCursor = 0;
   ctx.lineJoin = 'round';
   ctx.lineWidth = Math.max(3, 5.2 * scale);
-  ctx.strokeStyle = 'rgba(5, 7, 12, 0.94)';
+  const vsMeta = VISUAL_STYLE_META[state.visualStyle || 'auto'] || VISUAL_STYLE_META.auto;
+  const isLightBoard = Boolean(vsMeta.lightBg);
+  ctx.strokeStyle = isLightBoard ? 'rgba(255, 255, 255, 0.92)' : 'rgba(5, 7, 12, 0.94)';
   ctx.textAlign = 'left';
 
   for (let li = 0; li < lines.length; li++) {
@@ -1169,12 +1172,247 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
       if (style === 'bold' && typeof ctx.strokeText === 'function') {
         ctx.strokeText(word, cursorX, ly);
       }
-      ctx.fillStyle = isActiveWord ? '#F5CE4E' : isPastWord ? '#F8FAFC' : 'rgba(226, 232, 240, 0.88)';
+      if (isLightBoard) {
+        ctx.fillStyle = isActiveWord ? vsMeta.accent : isPastWord ? '#0f172a' : '#334155';
+      } else {
+        ctx.fillStyle = isActiveWord ? '#F5CE4E' : isPastWord ? '#F8FAFC' : 'rgba(226, 232, 240, 0.88)';
+      }
       ctx.fillText(word, cursorX, ly);
       cursorX += wWidth + spaceW;
       globalWordCursor++;
     }
   }
+  ctx.restore();
+}
+
+/**
+ * Renders style-locked backdrops (A1.1, A1.2, A2.1, A2.2, B5, B9) with strict figure-ground separation.
+ */
+function drawVisualStyleStageBackdrop(ctx, metrics, t, camX, visualStyle, shotText = '') {
+  const { width: W, height: H, scale, groundY } = metrics;
+  ctx.save();
+
+  if (visualStyle === 'a1_bw_white') {
+    // A1.1 Classic Ink: crisp white studio paper + perspective radial lines & bold obsidian pillars
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, '#f8fafc');
+    bgGrad.addColorStop(0.75, '#eef2f6');
+    bgGrad.addColorStop(1, '#e2e8f0');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+
+    // Vanishing-point perspective rays for classic viral Shorts depth
+    const vpX = W * 0.5 - ((camX * 0.08) % (40 * scale));
+    const vpY = groundY - 48 * scale;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.14)';
+    ctx.lineWidth = Math.max(0.8, 1.1 * scale);
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(vpX, vpY);
+      ctx.lineTo(vpX + Math.cos(ang) * Math.max(W, H) * 1.1, vpY + Math.sin(ang) * Math.max(W, H) * 1.1);
+      ctx.stroke();
+    }
+
+    // Monochrome obsidian monoliths framing the character
+    const pillars = [
+      { rx: 0.16, w: 34, h: 210 },
+      { rx: 0.78, w: 26, h: 155 },
+      { rx: 0.89, w: 40, h: 235 },
+    ];
+    for (const p of pillars) {
+      const px = W * p.rx - ((camX * 0.25) % (W * 0.5));
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - (p.w * scale) / 2, groundY - p.h * scale, p.w * scale, p.h * scale);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(px - (p.w * 0.62) * scale, groundY - p.h * scale - 6 * scale, p.w * 1.24 * scale, 8 * scale);
+      ctx.fillRect(px - (p.w * 0.62) * scale, groundY - 7 * scale, p.w * 1.24 * scale, 7 * scale);
+    }
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = Math.max(1.5, 2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(-W * 0.35, groundY);
+    ctx.lineTo(W * 1.35, groundY);
+    ctx.stroke();
+  } else if (visualStyle === 'a1_bw_black') {
+    // A1.2 White on Black: obsidian stage + dramatic overhead spotlight cone
+    ctx.fillStyle = '#030509';
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+    const beam = ctx.createRadialGradient(W * 0.5, groundY - 40 * scale, 10 * scale, W * 0.5, groundY - 40 * scale, Math.max(W, H) * 0.56);
+    beam.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+    beam.addColorStop(0.55, 'rgba(148, 163, 184, 0.05)');
+    beam.addColorStop(1, 'rgba(3, 5, 9, 0)');
+    ctx.fillStyle = beam;
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = Math.max(1.2, 1.5 * scale);
+    ctx.beginPath();
+    ctx.moveTo(-W * 0.35, groundY);
+    ctx.lineTo(W * 1.35, groundY);
+    ctx.stroke();
+  } else if (visualStyle === 'a2_minimal_tech') {
+    // A2.1 Minimal Tech: bright studio space + architectural grid + glowing cyan glass cards
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+    const gridStep = 34 * scale;
+    const shiftX = (camX * 0.2) % gridStep;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+    ctx.lineWidth = Math.max(0.8, scale);
+    for (let x = -shiftX; x < W * 1.2; x += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, groundY);
+      ctx.stroke();
+    }
+    for (let y = 0; y < groundY; y += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(-W * 0.2, y);
+      ctx.lineTo(W * 1.2, y);
+      ctx.stroke();
+    }
+    // Floating glassmorphism tech UI panels
+    for (let i = 0; i < 3; i++) {
+      const px = W * (0.14 + i * 0.34) - ((camX * 0.16) % (W * 0.3));
+      const py = H * (0.24 + (i % 2) * 0.12) + Math.sin(t * 1.6 + i) * 5 * scale;
+      const pw = 88 * scale;
+      const ph = 52 * scale;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.strokeStyle = i === 1 ? 'rgba(6, 182, 212, 0.72)' : 'rgba(148, 163, 184, 0.48)';
+      ctx.lineWidth = Math.max(1.2, 1.5 * scale);
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(px, py, pw, ph, 8 * scale);
+      else ctx.rect(px, py, pw, ph);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = i === 1 ? 'rgba(6, 182, 212, 0.28)' : 'rgba(148, 163, 184, 0.22)';
+      ctx.fillRect(px + 10 * scale, py + 12 * scale, pw * 0.55, 5 * scale);
+      ctx.fillRect(px + 10 * scale, py + 24 * scale, pw * 0.72, 4 * scale);
+    }
+    // Clean split architectural platform floor
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(-W * 0.35, groundY, W * 1.7, H * 0.7);
+    ctx.strokeStyle = '#06b6d4';
+    ctx.lineWidth = Math.max(1.8, 2.2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(-W * 0.35, groundY);
+    ctx.lineTo(W * 1.35, groundY);
+    ctx.stroke();
+  } else if (visualStyle === 'a2_colorful_story') {
+    // A2.2 Colorful Story: golden twilight horizon sky + sculpted slate terrain with sharp character contrast
+    const sky = ctx.createLinearGradient(0, 0, 0, groundY);
+    sky.addColorStop(0, '#1e293b');
+    sky.addColorStop(0.55, '#475569');
+    sky.addColorStop(1, '#d97706');
+    ctx.fillStyle = sky;
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+
+    // Distant twilight ridge + foreground darker cliff silhouette
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(-W * 0.2, groundY);
+    ctx.lineTo(W * 0.18, groundY - 96 * scale);
+    ctx.lineTo(W * 0.48, groundY - 54 * scale);
+    ctx.lineTo(W * 0.82, groundY - 118 * scale);
+    ctx.lineTo(W * 1.25, groundY);
+    ctx.closePath();
+    ctx.fill();
+
+    const gGrad = ctx.createLinearGradient(0, groundY, 0, H);
+    gGrad.addColorStop(0, '#0f172a');
+    gGrad.addColorStop(1, '#020617');
+    ctx.fillStyle = gGrad;
+    ctx.fillRect(-W * 0.35, groundY, W * 1.7, H * 0.75);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = Math.max(1.4, 1.8 * scale);
+    ctx.beginPath();
+    ctx.moveTo(-W * 0.35, groundY);
+    ctx.lineTo(W * 1.35, groundY);
+    ctx.stroke();
+  } else if (visualStyle === 'b9_whiteboard') {
+    // B9 Whiteboard Sketch: pure white matte canvas + faint dot grid & hand-sketched floor rule
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.28)';
+    const dotStep = 28 * scale;
+    for (let x = 20 * scale; x < W; x += dotStep) {
+      for (let y = 24 * scale; y < groundY; y += dotStep) {
+        ctx.fillRect(x, y, Math.max(1, 1.4 * scale), Math.max(1, 1.4 * scale));
+      }
+    }
+    // Sketchy subtle frame border & hand-drawn horizon line
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = Math.max(1.8, 2.2 * scale);
+    ctx.beginPath();
+    ctx.moveTo(18 * scale, groundY);
+    ctx.quadraticCurveTo(W * 0.5, groundY + Math.sin(t * 0.4) * 1.2 * scale, W - 18 * scale, groundY - 1 * scale);
+    ctx.stroke();
+    if (/\b(shop|bell|clock|money|idea|book|goal|star)\b/.test(shotText)) {
+      // Minimal hand-drawn chalk accent icon in upper backdrop space
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+      ctx.lineWidth = Math.max(1.4, 1.8 * scale);
+      ctx.beginPath();
+      ctx.arc(W * 0.5, H * 0.28, 26 * scale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else {
+    // B5 Character Explainer: deep slate studio with warm center stage halo
+    const studioBg = ctx.createLinearGradient(0, 0, 0, H);
+    studioBg.addColorStop(0, '#090d16');
+    studioBg.addColorStop(0.65, '#111827');
+    studioBg.addColorStop(1, '#1e293b');
+    ctx.fillStyle = studioBg;
+    ctx.fillRect(-W * 0.35, -H * 0.35, W * 1.7, H * 1.7);
+    const halo = ctx.createRadialGradient(W * 0.5, groundY - 60 * scale, 12 * scale, W * 0.5, groundY - 60 * scale, W * 0.52);
+    halo.addColorStop(0, 'rgba(245, 206, 78, 0.16)');
+    halo.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(245, 206, 78, 0.42)';
+    ctx.lineWidth = Math.max(1.4, 1.8 * scale);
+    ctx.beginPath();
+    ctx.moveTo(0, groundY);
+    ctx.lineTo(W, groundY);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Renders recognizable bottom-right explainer presenter badge in B5 Character Explainer style.
+ */
+function drawExplainerCornerAvatar(ctx, W, H, isPortrait, scale, t, isTalking, palette) {
+  const r = (isPortrait ? 26 : 30) * scale;
+  const cx = W - r - (isPortrait ? 18 : 26) * scale;
+  const cy = H * (isPortrait ? 0.67 : 0.78);
+  const bob = Math.sin(t * (isTalking ? 8.5 : 2.5)) * 2.2 * scale;
+  ctx.save();
+  ctx.fillStyle = '#0f172a';
+  ctx.strokeStyle = palette?.accent || '#f5ce4e';
+  ctx.lineWidth = Math.max(1.8, 2.4 * scale);
+  ctx.beginPath();
+  ctx.arc(cx, cy + bob, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Crisp stylized host head + headphones + expressive talking mouth
+  ctx.fillStyle = '#fde68a';
+  ctx.beginPath();
+  ctx.arc(cx, cy + bob + 2 * scale, r * 0.46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.arc(cx, cy + bob - 1 * scale, r * 0.48, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(cx - 4 * scale, cy + bob + 1 * scale, 1.6 * scale, 0, Math.PI * 2);
+  ctx.arc(cx + 4 * scale, cy + bob + 1 * scale, 1.6 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  const mouthOpen = isTalking ? 1.8 + Math.abs(Math.sin(t * 14)) * 2.6 : 1.0;
+  ctx.ellipse(cx, cy + bob + 6.5 * scale, 3.2 * scale, mouthOpen * scale, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -1222,16 +1460,34 @@ export function renderAt(
         flicker: theatreVals.lighting.flicker,
       }
     : baseLightSource;
+  const activeVisualStyle =
+    state.visualStyle && VISUAL_STYLE_META[state.visualStyle] ? state.visualStyle : 'auto';
+  const styleMeta = VISUAL_STYLE_META[activeVisualStyle] || VISUAL_STYLE_META.auto;
+  const isLightBoardStyle = Boolean(styleMeta.lightBg);
   const autoDramaticMood =
     state.mood === 'candlelit_room' ||
     state.mood === 'rainy_streetlamp' ||
     state.mood === 'sunset_isolation' ||
     state.mood === 'horror';
-  const effectiveRimLightEnabled = Boolean(
-    theatreVals?.lighting ? theatreVals.lighting.rimLight : (state.rimLightEnabled || autoDramaticMood || activeLightSource.enabled)
-  );
-  const effectiveRimLightColor = state.rimLightColor || activeLightSource.color || '#fde68a';
-  const effectiveVignetteStrength = theatreVals?.lighting
+  const effectiveRimLightEnabled = isLightBoardStyle
+    ? false
+    : Boolean(
+        activeVisualStyle === 'a2_colorful_story' ||
+          activeVisualStyle === 'a1_bw_black' ||
+          activeVisualStyle === 'story_pack_25d' ||
+          (theatreVals?.lighting ? theatreVals.lighting.rimLight : (state.rimLightEnabled || autoDramaticMood || activeLightSource.enabled))
+      );
+  const effectiveRimLightColor =
+    activeVisualStyle === 'a1_bw_black'
+      ? '#ffffff'
+      : activeVisualStyle === 'a2_colorful_story'
+      ? '#f5ce4e'
+      : state.rimLightColor || activeLightSource.color || '#fde68a';
+  const effectiveVignetteStrength = isLightBoardStyle
+    ? 0
+    : activeVisualStyle === 'a1_bw_black'
+    ? 0.72
+    : theatreVals?.lighting
     ? theatreVals.lighting.vignette
     : (state.vignetteStrength ?? 0.55);
   const effectiveSilhouetteMode = theatreVals?.emotion
@@ -1255,7 +1511,8 @@ export function renderAt(
 
   const metrics = getStageMetrics(state.orientation, canvasWidth, canvasHeight);
   const { width: W, height: H, isPortrait, scale, groundY } = metrics;
-  const { glowCanvas, glowCtx } = state.bloomEnabled !== false ? getGlowBuffer(W, H) : { glowCanvas: null, glowCtx: null };
+  const { glowCanvas, glowCtx } =
+    !isLightBoardStyle && state.bloomEnabled !== false ? getGlowBuffer(W, H) : { glowCanvas: null, glowCtx: null };
   const palette = getMoodPreset(state.mood);
   const catalog = Array.isArray(assetCatalog) ? assetCatalog : getAssetCatalog();
   const enabledSet = new Set(state.enabledAssetIds || []);
@@ -1849,7 +2106,16 @@ export function renderAt(
   const panOffsetY = (pivotY - (groundY - 50 * scale)) * parallaxDepth;
 
   // Paint full canvas edge-to-edge before camera transform so shakes/zooms never expose unrendered black frame borders
-  ctx.fillStyle = palette.skyTop || '#07080d';
+  ctx.fillStyle =
+    activeVisualStyle === 'a1_bw_white'
+      ? '#f8fafc'
+      : activeVisualStyle === 'b9_whiteboard'
+      ? '#ffffff'
+      : activeVisualStyle === 'a2_minimal_tech'
+      ? '#f1f5f9'
+      : activeVisualStyle === 'a1_bw_black'
+      ? '#030509'
+      : palette.skyTop || '#07080d';
   ctx.fillRect(0, 0, W, H);
 
   const camTiltRad =
@@ -1915,7 +2181,17 @@ export function renderAt(
     ctx.translate(-panOffsetX * 0.65, -panOffsetY * 0.5);
   }
 
-  if (usesCustomBgLayer) {
+  const isCustomStyleStage =
+    activeVisualStyle === 'a1_bw_white' ||
+    activeVisualStyle === 'a1_bw_black' ||
+    activeVisualStyle === 'a2_minimal_tech' ||
+    activeVisualStyle === 'a2_colorful_story' ||
+    activeVisualStyle === 'b5_explainer' ||
+    activeVisualStyle === 'b9_whiteboard';
+
+  if (isCustomStyleStage && !(activeVisualStyle === 'a2_colorful_story' && usesCustomBgLayer)) {
+    drawVisualStyleStageBackdrop(ctx, metrics, t, bgCamX, activeVisualStyle, shotText);
+  } else if (usesCustomBgLayer) {
     ctx.fillStyle = palette.skyTop || '#07080d';
     ctx.fillRect(-W * 0.4, -H * 0.4, W * 1.8, H * 1.8);
     const fallbackFloor = ctx.createLinearGradient(0, groundY, 0, H * 1.4);
@@ -2966,11 +3242,22 @@ export function renderAt(
           combatKick: Math.max(heroCombatKick, seqAct === 'kick' ? 0.9 : 0),
           hooded: !hasHat,
           skinId: state.skinId,
-          customColor: state.heroColor || '',
+          customColor:
+            state.heroColor ||
+            (activeVisualStyle === 'a1_bw_white' || activeVisualStyle === 'b9_whiteboard'
+              ? '#0f172a'
+              : activeVisualStyle === 'a1_bw_black' || activeVisualStyle === 'b5_explainer'
+              ? '#ffffff'
+              : activeVisualStyle === 'a2_minimal_tech'
+              ? '#0f172a'
+              : activeVisualStyle === 'a2_colorful_story'
+              ? '#facc15'
+              : ''),
           palette,
           emotion: activeEmotion,
-          silhouetteMode: effectiveSilhouetteMode,
-          accentColor: effectiveAccentColor,
+          silhouetteMode: effectiveSilhouetteMode || activeVisualStyle === 'a1_bw_white' || activeVisualStyle === 'b9_whiteboard',
+          minimalChiaroscuro: activeVisualStyle === 'a1_bw_black' || activeVisualStyle === 'b5_explainer',
+          accentColor: styleMeta.accent || effectiveAccentColor,
           rimLightEnabled: effectiveRimLightEnabled,
           rimLightColor: effectiveRimLightColor,
           lightSource: activeLightSource,
@@ -3343,7 +3630,7 @@ export function renderAt(
   }
 
   // Focused dramatic spotlight cone on closeups & victory payoff
-  if (hasDiscreteShots && (shotCam === 'hero_closeup' || shotCam === 'opponent_closeup' || shotCam === 'victory_wide')) {
+  if (!isLightBoardStyle && hasDiscreteShots && (shotCam === 'hero_closeup' || shotCam === 'opponent_closeup' || shotCam === 'victory_wide')) {
     const spotTargetX = shotCam === 'opponent_closeup' ? targetScreenX : helperScreenX;
     const spotRgb = state.mood === 'fantasy' ? '125,211,252' : state.mood === 'horror' ? '251,191,36' : '255,255,255';
     drawVolumetricSpotlightCone(ctx, spotTargetX - 24 * scale, -20 * scale, spotTargetX, groundY + 6 * scale, 110 * scale, spotRgb, 0.14, t, scale);
@@ -3352,8 +3639,12 @@ export function renderAt(
   drawDynamicVignette(ctx, W, H, effectiveVignetteStrength);
   drawLetterboxBars(ctx, W, H, effectiveLetterboxEnabled, state.letterboxAmount ?? 0.09, isPortrait);
 
+  if (activeVisualStyle === 'b5_explainer') {
+    drawExplainerCornerAvatar(ctx, W, H, isPortrait, scale, t, Boolean(state.ttsText), palette);
+  }
+
   // Intentional cinematic ending fade-out veil during final 0.8s (while keeping captions crisp)
-  if (hasDiscreteShots && duration >= 10 && t >= duration - 0.85) {
+  if (!isLightBoardStyle && hasDiscreteShots && duration >= 10 && t >= duration - 0.85) {
     const endFade = smoothstep(duration - 0.85, duration, t) * 0.72;
     if (endFade > 0.01) {
       ctx.save();

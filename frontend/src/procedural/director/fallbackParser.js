@@ -835,6 +835,20 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
 
   const cleanAssetIds = Array.from(suggested).filter((id) => validIds.has(id));
 
+  const visualStyle = /\b(whiteboard|sketch\s*board|hand[-\s]*drawn\s*board)\b/.test(p)
+    ? 'b9_whiteboard'
+    : /\b(white\s+on\s+black|black\s+canvas)\b/.test(p)
+    ? 'a1_bw_black'
+    : /\b(classic\s*b&w|black\s+on\s+white|black\s+and\s+white|monochrome\s+ink)\b/.test(p)
+    ? 'a1_bw_white'
+    : /\b(minimal\s*tech|tech\s*grid|clean\s*ui|software\s*demo)\b/.test(p)
+    ? 'a2_minimal_tech'
+    : /\b(colorful\s*story|red\s*beanie|twilight\s*cliff)\b/.test(p)
+    ? 'a2_colorful_story'
+    : /\b(character\s*explainer|explainer\s*host|avatar\s*explainer)\b/.test(p)
+    ? 'b5_explainer'
+    : currentState?.visualStyle || 'auto';
+
   return {
     title,
     synopsis,
@@ -842,6 +856,7 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
     template,
     mood,
     sceneTheme,
+    visualStyle,
     fps,
     orientation,
     duration,
@@ -938,6 +953,7 @@ export function buildScriptFromProposalLocally(proposal) {
       beats,
       source: 'fallback',
       storyLayout: detectedMetaphor.storyLayout,
+      visualStyle: proposal?.visualStyle || 'auto',
       chiaroscuroMode: true,
       leftLabel: lLbl,
       rightLabel: rLbl,
@@ -1168,6 +1184,7 @@ export function buildScriptFromProposalLocally(proposal) {
     template: tpl,
     mood: /\b(earthquake|disaster|collapse|panic)\b/i.test(lines.join(' ')) ? 'horror' : proposal?.mood || 'forest_calm',
     sceneTheme: inferredTheme,
+    visualStyle: proposal?.visualStyle || 'auto',
     fps,
     orientation: proposal?.orientation || '9:16',
     duration,

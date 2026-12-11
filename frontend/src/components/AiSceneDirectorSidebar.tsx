@@ -47,8 +47,11 @@ import {
   computeNarrationWeightedTimings,
   parseSceneJson,
   serializeSceneJson,
+  VISUAL_STYLES,
+  VISUAL_STYLE_META,
   type CaptionStyleId,
   type ProceduralSceneState,
+  type VisualStyleId,
 } from '../procedural/state/sceneState.js';
 import type { StudioSettings } from '../types';
 import { LatticeLoader } from './LatticeLoader';
@@ -66,6 +69,7 @@ export interface StoryAutomationOptions {
   captionStyle: CaptionStyleId;
   enableTitleOverlay: boolean;
   enableSpeechBubbles: boolean;
+  visualStyle: VisualStyleId;
   autoExportMp4: boolean;
 }
 
@@ -345,6 +349,7 @@ export function AiSceneDirectorSidebar({
     captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bottom',
     enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
     enableSpeechBubbles: false,
+    visualStyle: sceneState.visualStyle || 'auto',
     autoExportMp4: false,
   });
 
@@ -357,6 +362,7 @@ export function AiSceneDirectorSidebar({
       enableCaptions: settings.render_defaults.caption_enabled ?? true,
       captionStyle: settings.render_defaults.caption_style ?? 'bottom',
       enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
+      visualStyle: sceneState.visualStyle || 'auto',
     }));
   }, [
     settings.render_defaults.voiceover_enabled,
@@ -1251,6 +1257,28 @@ export function AiSceneDirectorSidebar({
                                 <option value={60}>60 FPS</option>
                               </select>
                             </div>
+
+                            <select
+                              value={automation.visualStyle}
+                              onChange={(e) => {
+                                const nextVs = e.target.value as VisualStyleId;
+                                setAutomation((a) => ({ ...a, visualStyle: nextVs }));
+                                const patchObj: Partial<ProceduralSceneState> = { visualStyle: nextVs };
+                                if (onPatchScene) {
+                                  onPatchScene(patchObj);
+                                } else {
+                                  onLoadSceneState({ ...sceneState, ...patchObj });
+                                }
+                              }}
+                              aria-label="Visual Style"
+                              className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] font-semibold text-zinc-700 dark:text-[#F5CE4E]"
+                            >
+                              {VISUAL_STYLES.map((vs) => (
+                                <option key={vs} value={vs}>
+                                  {VISUAL_STYLE_META[vs]?.label || vs}
+                                </option>
+                              ))}
+                            </select>
 
                             <div className="grid grid-cols-4 gap-1">
                               {[12, 15, 30, 45, 60, 90, 120, 180, 240, 300].map((sec) => {

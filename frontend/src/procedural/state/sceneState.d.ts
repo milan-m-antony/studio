@@ -9,6 +9,29 @@ export type StoryLayoutId =
   | 'incline_climb'
   | 'cutaway_roots'
   | 'interior_comic';
+
+export type VisualStyleId =
+  | 'auto'
+  | 'story_pack_25d'
+  | 'a1_bw_white'
+  | 'a1_bw_black'
+  | 'a2_minimal_tech'
+  | 'a2_colorful_story'
+  | 'b5_explainer'
+  | 'b9_whiteboard';
+
+export const VISUAL_STYLES: VisualStyleId[];
+export const VISUAL_STYLE_META: Record<
+  VisualStyleId,
+  {
+    id: VisualStyleId;
+    label: string;
+    lightBg: boolean;
+    accent: string;
+    ink: string;
+    useMetaphorInk: boolean;
+  }
+>;
 export type MetaphorThemeId =
   | 'auto'
   | 'boulder'
@@ -297,6 +320,7 @@ export interface ProceduralSceneState {
   hybridFx?: HybridFxState;
   customAssetActions?: Record<string, string>;
   storyLayout?: StoryLayoutId;
+  visualStyle?: VisualStyleId;
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;

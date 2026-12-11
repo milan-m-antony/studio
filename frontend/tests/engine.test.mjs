@@ -1398,6 +1398,40 @@ The traveler bolts out into the rainy alley.`;
   assert.ok(cowboyBp.drawCode.includes('layered_25d'), 'Generated cowboy character must use layered_25d anatomy');
   assert.ok(/createLinearGradient|createRadialGradient/.test(cowboyBp.drawCode), 'Generated cowboy must include gradient shading');
   assert.ok(extractActionsFromDrawCode(cowboyBp.drawCode).length >= 3, 'Generated cowboy must declare multiple actions');
+
+  // 20. Visual Style Presets (A1.1, A1.2, A2.1, A2.2, B5, B9, Story Pack 2.5D)
+  const wbProp = buildStoryProposalLocally('Create a whiteboard explainer on daily consistency', createInitialSceneState());
+  assert.equal(wbProp.visualStyle, 'b9_whiteboard', 'Whiteboard cue must auto-select b9_whiteboard');
+  const wbScript = buildScriptFromProposalLocally(wbProp);
+  assert.equal(wbScript.visualStyle, 'b9_whiteboard', 'Script must carry proposal visualStyle');
+
+  const styleIds = [
+    'auto',
+    'story_pack_25d',
+    'a1_bw_white',
+    'a1_bw_black',
+    'a2_minimal_tech',
+    'a2_colorful_story',
+    'b5_explainer',
+    'b9_whiteboard',
+  ];
+  for (const vs of styleIds) {
+    const vsState = {
+      ...createInitialSceneState(),
+      visualStyle: vs,
+      orientation: '9:16',
+      duration: 15,
+      storyTitle: `Style Test ${vs}`,
+      captions: [{ start: 0, end: 5, text: 'Discipline beats temporary hype every day.' }],
+      sceneShots: [
+        { scene: 1, start: 0, end: 7.5, camera: 'wide_establishing', action: 'Setup', captionText: 'Discipline beats temporary hype every day.' },
+        { scene: 2, start: 7.5, end: 15, camera: 'hero_closeup', action: 'Payoff', captionText: 'Stay consistent and claim the win.' },
+      ],
+    };
+    const vCtx = createMockCtx();
+    renderAt(vCtx, 540, 960, 4.0, vsState, false, null, getAssetCatalog());
+    assert.equal(vCtx.getSaveDepth(), 0, `Visual style ${vs} must render cleanly with saveDepth === 0`);
+  }
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

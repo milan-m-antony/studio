@@ -1,4 +1,4 @@
-import { clampNumber } from '../state/sceneState.js';
+import { clampNumber, VISUAL_STYLE_META } from '../state/sceneState.js';
 import {
   drawBackpack,
   drawDogCompanion,
@@ -433,13 +433,38 @@ export function renderMetaphorStoryLayout({
   const leftText = state.leftLabel || (layout === 'split_tb' ? 'BOSS' : theme === 'trees_roots' ? 'EGO' : 'INTENSITY');
   const rightText = state.rightLabel || (layout === 'split_tb' ? 'LEADER' : theme === 'trees_roots' ? 'CONFIDENCE' : 'CONSISTENCY');
 
-  // Deep matte obsidian chiaroscuro canvas fill (+ optional equipped background layer)
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#05060b');
-  bg.addColorStop(0.55, '#0b0e17');
-  bg.addColorStop(1, '#141824');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
+  const styleMeta = VISUAL_STYLE_META[state.visualStyle || 'auto'] || VISUAL_STYLE_META.auto;
+  const isLightStyle = Boolean(styleMeta.lightBg);
+
+  // Canvas base fill (light paper/whiteboard/tech vs chiaroscuro dark slate)
+  if (isLightStyle) {
+    ctx.fillStyle = state.visualStyle === 'b9_whiteboard' ? '#ffffff' : state.visualStyle === 'a2_minimal_tech' ? '#f1f5f9' : '#f8fafc';
+    ctx.fillRect(0, 0, W, H);
+    if (state.visualStyle === 'a2_minimal_tech') {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = Math.max(0.8, scale);
+      const step = 36 * scale;
+      for (let gx = 0; gx < W; gx += step) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, H);
+        ctx.stroke();
+      }
+      for (let gy = 0; gy < H; gy += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, gy);
+        ctx.lineTo(W, gy);
+        ctx.stroke();
+      }
+    }
+  } else {
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#05060b');
+    bg.addColorStop(0.55, '#0b0e17');
+    bg.addColorStop(1, '#141824');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+  }
 
   if (customBgs.length > 0 && typeof renderCustomSceneLayer === 'function') {
     ctx.save();
@@ -481,11 +506,11 @@ export function renderMetaphorStoryLayout({
     height: H,
     scale: scale * (isPortrait ? 0.94 : 1.05),
     skinId: heroCharAsset ? state.skinId || 'default' : 'luminescent_minimal',
-    minimalChiaroscuro: !heroCharAsset,
+    minimalChiaroscuro: !heroCharAsset && !isLightStyle,
     palette,
     hooded: false,
-    rimLightEnabled: true,
-    rimLightColor: '#ffffff',
+    rimLightEnabled: !isLightStyle,
+    rimLightColor: styleMeta.accent || '#ffffff',
   };
   const sharedActorEnv = {
     shotText,
