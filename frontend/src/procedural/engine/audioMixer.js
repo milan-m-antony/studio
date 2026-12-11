@@ -185,13 +185,13 @@ export function resolveMusicStyleForAnimation({
     ? sceneShots.map((s) => `${s?.action || ''} ${s?.visualCue || ''} ${s?.heroPose || ''} ${s?.camera || ''}`).join(' ').toLowerCase()
     : '';
   const combined = `${sceneTheme} ${template} ${mood} ${metaphorTheme} ${shotBlob}`.toLowerCase();
-  if (metaphorTheme === 'basketball' || /\b(shoot_hoop|arena|clash|chase|sprint|rope_pull|leap\s+strike)\b/.test(combined)) {
+  if (metaphorTheme === 'basketball' || /\b(shoot_hoop|arena|clash|chase|sprint|rope_pull|leap\s+strike|gunfire|charge|battle|quickdraw)\b/.test(combined)) {
     return 'epic_drive';
   }
   if (sceneTheme === 'workshop' || sceneTheme === 'market' || storyLayout === 'interior_comic' || metaphorTheme === 'classroom' || metaphorTheme === 'fishing' || mood === 'candlelit_room' || mood === 'sunset_isolation') {
     return 'lofi_warm';
   }
-  if (sceneTheme === 'cyber' || storyLayout === 'incline_climb' || storyLayout === 'split_tb' || /\b(push_boulder|climb_stair|horror|rainy_streetlamp|standoff)\b/.test(combined)) {
+  if (sceneTheme === 'western' || sceneTheme === 'cyber' || storyLayout === 'incline_climb' || storyLayout === 'split_tb' || /\b(push_boulder|climb_stair|horror|rainy_streetlamp|standoff|western|outlaw|cowboy)\b/.test(combined)) {
     return 'dark_pulse';
   }
   if (sceneTheme === 'cosmic' || mood === 'fantasy' || /\b(cosmic|relic|magic)\b/.test(combined)) {
@@ -376,6 +376,136 @@ function scheduleRainBed(offline, dest, dur) {
 /**
  * Deterministic configurable procedural Web Audio SFX generator for production events.
  */
+// MIT-licensed ZzFX (KilledByAPixel/ZzFX) procedural sample synthesis presets
+export const ZZFX_VIRAL_PRESETS = Object.freeze({
+  viral_pop: [0.55, 0.04, 540, 0.004, 0.018, 0.075, 0, 1.4, 9.2, 0, 0, 0, 0, 0, 0, 0, 0, 0.65, 0.02, 0],
+  viral_ding: [0.5, 0.02, 1180, 0.005, 0.06, 0.34, 0, 1.0, 0, 0, 340, 0.04, 0, 0, 0, 0, 0, 0.55, 0.05, 0],
+  viral_whoosh: [0.52, 0.04, 195, 0.02, 0.08, 0.22, 4, 1.5, 5.2, 0, 0, 0, 0, 1.15, 0, 0, 0, 0.45, 0.04, 0],
+  viral_bass_drop: [0.74, 0.02, 145, 0.004, 0.05, 0.32, 0, 1.8, -6.4, -0.4, 0, 0, 0, 0.08, 0, 0, 0, 0.7, 0.04, 0],
+  viral_riser: [0.46, 0.02, 180, 0.08, 0.36, 0.24, 2, 1.2, 13.5, 0.32, 0, 0, 0, 0.32, 0, 0, 0, 0.55, 0.06, 0],
+});
+
+/**
+ * Generates deterministic copyright-free mono PCM samples using the MIT ZzFX synth math.
+ * Exported so Node tests and browser WebAudio paths can verify synthesis deterministically.
+ */
+export function synthesizeZzfxSamples(presetOrParams, sampleRate = 44100, pitchMul = 1.0) {
+  const raw =
+    typeof presetOrParams === 'string'
+      ? ZZFX_VIRAL_PRESETS[presetOrParams] || ZZFX_VIRAL_PRESETS.viral_pop
+      : Array.isArray(presetOrParams)
+      ? presetOrParams
+      : ZZFX_VIRAL_PRESETS.viral_pop;
+  const [
+    volume = 0.55,
+    ,
+    frequency = 220,
+    attack = 0.01,
+    sustain = 0,
+    release = 0.1,
+    shape = 0,
+    shapeCurve = 1,
+    slide = 0,
+    deltaSlide = 0,
+    pitchJump = 0,
+    pitchJumpTime = 0,
+    repeatTime = 0,
+    noise = 0,
+    modulation = 0,
+    bitCrush = 0,
+    delay = 0,
+    sustainVolume = 1,
+    decay = 0,
+  ] = raw;
+
+  const PI2 = Math.PI * 2;
+  const atk = Math.max(1, (attack * sampleRate) | 0);
+  const dec = Math.max(0, (decay * sampleRate) | 0);
+  const sus = Math.max(0, (sustain * sampleRate) | 0);
+  const rel = Math.max(1, (release * sampleRate) | 0);
+  const dly = Math.max(0, (delay * sampleRate) | 0);
+  const len = atk + dec + sus + rel + dly;
+  const b = new Float32Array(Math.min(len, sampleRate * 3));
+
+  let startSlide = (slide * 500 * PI2) / (sampleRate * sampleRate);
+  const dSlide = (deltaSlide * 500 * PI2) / (sampleRate * sampleRate * sampleRate);
+  let freq = (frequency * pitchMul * PI2) / sampleRate;
+  const jumpFreq = (pitchJump * pitchMul * PI2) / sampleRate;
+  const jumpSamples = (pitchJumpTime * sampleRate) | 0;
+  const repSamples = (repeatTime * sampleRate) | 0;
+
+  let t = 0;
+  let tm = 0;
+  let j = 1;
+  let r = 0;
+  let c = 0;
+  let s = 0;
+  let seed = 4242;
+
+  for (let i = 0; i < b.length; i++) {
+    if (++c >= ((bitCrush * 100) | 0)) {
+      c = 0;
+      s =
+        t * freq * Math.cos((modulation * PI2 * tm) / sampleRate || 0);
+      if (shape === 0) s = Math.sin(s);
+      else if (shape === 1) s = (s % PI2) / PI2;
+      else if (shape === 2) s = s > 0 ? 1 : -1;
+      else if (shape === 3) s = 1 - Math.abs(((s / PI2) % 1) * 2 - 1) * 2;
+      else {
+        seed = (seed * 16807) % 2147483647;
+        s = ((seed - 1) / 2147483646) * 2 - 1;
+      }
+      if (noise > 0) {
+        seed = (seed * 16807) % 2147483647;
+        const nVal = ((seed - 1) / 2147483646) * 2 - 1;
+        s += nVal * noise * Math.sin((t * PI2) / sampleRate);
+      }
+      s =
+        (s < 0 ? -1 : 1) *
+        Math.pow(Math.min(1.5, Math.abs(s)), shapeCurve) *
+        volume *
+        0.55;
+      let env = 1;
+      if (i < atk) env = i / atk;
+      else if (i < atk + dec) env = 1 - ((i - atk) / dec) * (1 - sustainVolume);
+      else if (i < atk + dec + sus) env = sustainVolume;
+      else if (i < b.length - dly) env = sustainVolume * (1 - (i - atk - dec - sus) / rel);
+      else env = 0;
+      s *= Math.max(0, env);
+      s += dly && i >= dly ? b[i - dly] * 0.3 : 0;
+    }
+    b[i] = Math.max(-0.98, Math.min(0.98, s));
+    t += 1;
+    tm += 1;
+    freq += startSlide += dSlide;
+    if (jumpSamples && ++j > jumpSamples) {
+      freq += jumpFreq;
+      j = 0;
+    }
+    if (repSamples && !(++r % repSamples)) {
+      t = 0;
+      j = 1;
+    }
+  }
+  return b;
+}
+
+function scheduleZzfxSound(offline, dest, presetOrParams, startSec, totalDur, amp = 0.65, pitchMul = 1.0) {
+  const t = Math.max(0.01, Number(startSec) || 0);
+  if (t >= totalDur - 0.08) return;
+  const samples = synthesizeZzfxSamples(presetOrParams, offline.sampleRate, pitchMul);
+  if (!samples || samples.length === 0) return;
+  const buf = offline.createBuffer(1, samples.length, offline.sampleRate);
+  buf.getChannelData(0).set(samples);
+  const src = offline.createBufferSource();
+  src.buffer = buf;
+  const env = offline.createGain();
+  env.gain.setValueAtTime(Math.max(0.05, Math.min(1.1, Number(amp) || 0.65)), t);
+  src.connect(env).connect(dest);
+  const playDur = Math.min(buf.duration, Math.max(0.05, totalDur - t));
+  src.start(t, 0, playDur);
+}
+
 export function scheduleConfiguredSfx(
   offline,
   dest,
@@ -390,6 +520,11 @@ export function scheduleConfiguredSfx(
   const varPitch =
     variation === 'heavy' ? 0.82 : variation === 'light' ? 1.24 : 0.94 + ((Number(seed) || 1) % 7) * 0.03;
   const kind = String(type || 'whoosh').toLowerCase();
+
+  if (ZZFX_VIRAL_PRESETS[kind]) {
+    scheduleZzfxSound(offline, dest, kind, t, totalDur, 0.55 * amp, varPitch);
+    return;
+  }
 
   if (kind === 'punch_impact' || kind === 'kick_impact' || kind === 'strike') {
     const startHz = (kind === 'kick_impact' ? 155 : 195) * varPitch;
@@ -766,21 +901,30 @@ export async function renderMixedSceneAudio({
     const customSfxBuf = customSfxTrack ? await decodeDataUrlAudio(offline, customSfxTrack.dataUrl) : null;
 
     if (shots.length > 0) {
-      for (const shot of shots) {
+      // Viral 0s hook bass-drop punch so Shorts grab attention on frame 1
+      scheduleZzfxSound(offline, sfxMaster, 'viral_bass_drop', 0.04, dur, hasTts ? 0.36 : 0.55, 1.0);
+      for (let shotIdx = 0; shotIdx < shots.length; shotIdx++) {
+        const shot = shots[shotIdx];
         const st = Math.max(0.05, Number(shot.start || 0));
         const span = Math.max(0.5, Number(shot.end || st + 3) - st);
         const shotText = `${shot.action || ''} ${shot.visualCue || ''} ${shot.camera || ''}`.toLowerCase();
         if (shot.speechBubble) {
-          scheduleBubblePop(offline, sfxMaster, st + 0.08, dur);
+          scheduleZzfxSound(offline, sfxMaster, 'viral_pop', st + 0.08, dur, 0.42, 1.04 + (shotIdx % 3) * 0.05);
         }
         if (shot.transitionIn?.type && shot.transitionIn.type !== 'cut') {
           scheduleConfiguredSfx(
             offline,
             sfxMaster,
             noiseBuf,
-            { type: shot.transitionIn.type === 'impact' ? 'explosion' : 'cinematic_transition', startSec: st, durationSec: 0.35, intensity: 0.65 },
+            { type: shot.transitionIn.type === 'impact' ? 'explosion' : 'viral_whoosh', startSec: st, durationSec: 0.35, intensity: 0.6 },
             dur
           );
+        } else if (shotIdx > 0 && (!Array.isArray(shot.sfxEvents) || shot.sfxEvents.length === 0)) {
+          scheduleZzfxSound(offline, sfxMaster, 'viral_whoosh', st, dur, 0.28, 0.96 + (shotIdx % 3) * 0.06);
+        }
+        if (shotIdx === shots.length - 1 && span >= 1.2) {
+          scheduleZzfxSound(offline, sfxMaster, 'viral_riser', Math.max(0.1, st - 0.38), dur, 0.3, 1.0);
+          scheduleZzfxSound(offline, sfxMaster, 'viral_ding', st + 0.14, dur, 0.42, 1.0);
         }
         // Structured event-triggered SFX synchronized to exact percentages inside this scene
         if (Array.isArray(shot.sfxEvents) && shot.sfxEvents.length > 0) {

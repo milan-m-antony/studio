@@ -206,6 +206,15 @@ export function ProceduralStage({
   const [probingOllama, setProbingOllama] = useState(false);
   const [storyPacks, setStoryPacks] = useState<StoryPack[]>(() => getStoryPacks());
   const [activePackId, setActivePackId] = useState<string>('');
+  const activePack = useMemo(
+    () => storyPacks.find((p) => p.id === activePackId) || null,
+    [storyPacks, activePackId]
+  );
+  const activePackCatalog = useMemo(() => {
+    if (!activePack) return assetCatalog;
+    const scoped = getCatalogForPack(activePack.id, assetCatalog);
+    return scoped.length > 0 ? scoped : assetCatalog;
+  }, [activePack, assetCatalog]);
   const cloudChoiceValue = useMemo(() => {
     const c = settings.providers.cloud_ai;
     if (!c?.api_key?.trim()) return '';
@@ -1215,7 +1224,7 @@ export function ProceduralStage({
           baseUrl: ollamaBaseUrl,
           model: activeModelName,
           forceLocal: false,
-          assetCatalog,
+          assetCatalog: activePackCatalog,
           cloudAi: cloudAiCfg,
         });
         if (proposalSessionId !== proposalSessionIdRef.current) return;
@@ -1317,6 +1326,7 @@ export function ProceduralStage({
           assetRole: promptOpts?.forgeRole,
           previousBlueprint: lastForged,
           cloudAi: cloudAiCfg,
+          packAssetIds: activePack?.assetIds,
         });
         if (!forged.error && forged.drawCode) {
           const dynamicActions = Array.from(
@@ -1497,7 +1507,7 @@ export function ProceduralStage({
           .filter((m) => m.mode === 'edit')
           .slice(-6)
           .map((m) => ({ role: m.role, text: m.text })),
-        assetCatalog,
+        assetCatalog: activePackCatalog,
         cloudAi: cloudAiCfg,
       });
 

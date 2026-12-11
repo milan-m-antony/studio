@@ -115,6 +115,7 @@ export function forgeEquipmentWithAI(
     assetRole?: ForgeAssetRole;
     previousBlueprint?: EquipmentBlueprint | null;
     cloudAi?: CloudAiConfig;
+    packAssetIds?: string[];
   }
 ): Promise<EquipmentForgeResult>;
 
@@ -189,7 +190,8 @@ export function retrieveCategorizedReferences(
   subjectCategory: SubjectCategory | string,
   roleHint: ForgeAssetRole | string,
   subjectQuery?: string,
-  maxExamples?: number
+  maxExamples?: number,
+  packAssetIds?: string[] | null
 ): {
   productionAssets: CategorizedReferenceEntry[];
   styleReferences: CategorizedReferenceEntry[];
@@ -201,7 +203,8 @@ export function selectLibraryReferenceExamples(
   subjectCategory: SubjectCategory | string,
   roleHint: ForgeAssetRole | string,
   subjectQuery?: string,
-  maxExamples?: number
+  maxExamples?: number,
+  packAssetIds?: string[] | null
 ): string;
 
 export function analyzeUploadedImageForForge(

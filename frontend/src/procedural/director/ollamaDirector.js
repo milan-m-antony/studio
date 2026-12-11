@@ -1545,10 +1545,10 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       });
 
       const ideasPrompt = [
-        'You are Creative Story Brainstormer for Studio, a procedural 2D animation generator specializing in viral minimalist chiaroscuro @SimplyAnimatedVisuals Shorts and dramatic micro-films.',
-        'Generate 4 original, high-retention 9:16 short-film story ideas tailored to the user request (at least 2 comparison/mindset metaphor shorts like "X vs Y", boulder climb, cutaway roots, or classroom turnaround).',
-        'Keep each synopsis and prompt concise (1 crisp sentence, max 18 words).',
-        'For each idea provide: title, synopsis, prompt, sceneTheme (forest|arena|cyber|cosmic), template (rescue|chase|standoff|discovery), fps (24|30|60), duration (15, 24, or 30).',
+        'You are Creative Story Brainstormer for Studio, a procedural 2.5D animation generator specializing in high-retention YouTube Shorts and stylized storytelling.',
+        'Generate 4 original, high-retention 9:16 short-film story ideas tailored to the user request using proven viral Shorts hooks (0-2s open-loop curiosity gap, 2-3s escalating visual beats, emotional/twist payoff, seamless loop potential).',
+        'Keep each synopsis and prompt concise (1 crisp sentence, max 20 words, zero generic filler clichés).',
+        'For each idea provide: title, synopsis, prompt, sceneTheme (forest|western|city|arena|cyber|cosmic), template (rescue|chase|standoff|discovery), fps (24|30|60), duration (15, 30, or 60).',
         'Return valid JSON: { "reply": "...", "ideas": [ ... ] }.',
       ].join('\n');
 
@@ -1971,10 +1971,10 @@ export async function buildScriptWithAI(proposal, options = {}) {
             proposal?.storyLayout && proposal.storyLayout !== 'standard'
               ? `CHIAROSCURO METAPHOR LAYOUT ACTIVE ("${proposal.storyLayout}", theme: "${proposal.metaphorTheme}", left/top "${proposal.leftLabel}", right/bottom "${proposal.rightLabel}"): Follow the 3-Beat Time-Lapse Reversal arc — Beat 1 Setup (0-3s) contrasting flashy intensity/doubters against calm discipline (add 1 crisp "speechBubble" on a doubter/bully scene if relevant); Beat 2 Time-Lapse Grind (3-8s) silent daily repetition with steady micro-zoom (1.01->1.03); Beat 3 Payoff Reversal (8s-end) quiet side overtakes and wins. Feel free to include bespoke "neededAssets" (real characters, props, equipment, or atmospheric FX) unless the user requested pure stickman silhouettes.`
               : 'VIRAL VIEWER-RETENTION PACING:',
-            `- Scene 1 (0–2.5s OPENING HOOK): Open with a story-specific establishing or reaction shot matching the FIRST event in the story (use "wide_establishing" for city/world events or "hero_closeup" with zoomStart: 1.62, zoomEnd: 1.42 for character reactions), and a crisp opening narration hook (<= 12 words).`,
-            '- Escalation Cuts (2.5s–Midpoint): Never use two identical camera angles or actions in a row; alternate across (' + validCams.join(', ') + ') with smooth push-ins (`zoomStart`/`zoomEnd` in `0.95..1.72`), distinct emotional shifts, and per-scene `bgTheme` location changes (`city`, `forest`, `market`, `workshop`, `arena`, `cyber`, `cosmic`, `mountain`) whenever characters move to a new area!',
-            '- Twist & Climax: Escalate stakes sharply at 65–80% with the story\'s true turning point or rescue/conflict beat before the final resolution.',
-            '- Payoff Resolution: Memorable final visual beat and crisp closing spoken takeaway.',
+            `- Scene 1 (0–2.5s OPENING HOOK): Open with a story-specific establishing or reaction shot matching the FIRST event in the story (use "wide_establishing" for city/world events or "hero_closeup" with zoomStart: 1.62, zoomEnd: 1.42 for character reactions), and an irresistible pattern-interrupt open-loop narration hook (<= 12 words).`,
+            '- Escalation Cuts (2.5s–Midpoint): Maintain a crisp 2–3s visual/audio rhythm — never use two identical camera angles or actions in a row; alternate across (' + validCams.join(', ') + ') with smooth push-ins (`zoomStart`/`zoomEnd` in `0.95..1.72`), distinct emotional shifts, and per-scene `bgTheme` location changes (`western`, `city`, `forest`, `market`, `workshop`, `arena`, `cyber`, `cosmic`, `mountain`) whenever characters move to a new area!',
+            '- Twist & Climax: Escalate stakes sharply at 65–80% with a sharp tension riser / reversal or rescue beat before the final resolution.',
+            '- Payoff & Seamless Loop Ending: Deliver a memorable final visual payoff and a closing spoken line that resolves (or loops smoothly back to) the opening hook.',
             'STORYTELLING QUALITY RULE: Write vivid, specific, visual storytelling — name concrete objects, actions, and character reactions. NEVER use generic narrator clichés like "chaos ensues", "hangs in the balance", "tries to keep up", "will our hero...", "nobody blinks", or "every second counts".',
             `IMPORTANT RULES: Derive EVERY scene's "action" and "visualCue" directly from the actual events in the story (e.g. Earthquake Tremor, Buildings Collapse, Civilians Flee, Hear Distress, Flight To Ruins, Rescue & Carry, Calm Resolution) rather than repeating generic filler labels. Include "zoomStart"/"zoomEnd" and "emotion" ({ eyebrowTilt: -1..1, headDroop: 0..1, shoulderSlump: 0..1, breathingPace: 0.6..1.5 }), and set "narration" on EVERY scene to 1 natural spoken voiceover sentence (${targetWordsPerScene}, crisp active voice, NO stage directions). When two characters speak directly to each other, set "speaker" ("hero" | "opponent" | "companion") and concise spoken "speechBubble" text (4–12 words) on those dialogue scenes so characters lip-sync and speak in distinct voices! Concatenate all narration cleanly into "narrationScript".`,
             /\bstickman\s+only\b/i.test(String(proposal?.prompt || ''))
@@ -2213,7 +2213,8 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
         : 'prop',
       roleHint,
       prompt,
-      useCloud ? 3 : 2
+      useCloud ? 3 : 2,
+      options.packAssetIds || null
     );
 
     const systemPrompt = useCloud
@@ -2459,7 +2460,7 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
  * Phase 2: Separates Starred & Library entries into explicit Production, Style, Animation & Fallback buckets
  * while preserving full working code & verified actions without inventing unimplemented capabilities.
  */
-export function retrieveCategorizedReferences(subjectCategory, roleHint, subjectQuery = '', maxExamples = 2) {
+export function retrieveCategorizedReferences(subjectCategory, roleHint, subjectQuery = '', maxExamples = 2, packAssetIds = null) {
   const queryWords = String(subjectQuery || '')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -2529,6 +2530,7 @@ export function retrieveCategorizedReferences(subjectCategory, roleHint, subject
   }
 
   const starredSet = new Set(getRagReferenceAssetIds());
+  const packSet = Array.isArray(packAssetIds) && packAssetIds.length > 0 ? new Set(packAssetIds.map(String)) : null;
   const effectiveMax = starredSet.size > 0
     ? Math.max(maxExamples, Math.min(4, starredSet.size + 1))
     : Math.max(1, maxExamples);
@@ -2538,6 +2540,7 @@ export function retrieveCategorizedReferences(subjectCategory, roleHint, subject
     let animScore = 0;
     let prodScore = 0;
     const isStarred = starredSet.has(asset.id);
+    const inActivePack = Boolean(packSet && packSet.has(asset.id));
     const isSeed = String(asset.id || '').startsWith('curated_');
     const code = String(asset.drawCode || '');
     const codeActions = extractActionsFromDrawCode(code);
@@ -2551,6 +2554,11 @@ export function retrieveCategorizedReferences(subjectCategory, roleHint, subject
     if (isStarred) {
       styleScore += asset.assetRole === roleHint ? 180 : 110;
       animScore += codeActions.length >= 2 ? 160 : 80;
+    }
+    if (inActivePack) {
+      styleScore += 65;
+      animScore += 55;
+      prodScore += 40;
     }
     if (asset.assetRole === roleHint) {
       styleScore += 12;
@@ -2605,12 +2613,13 @@ export function retrieveCategorizedReferences(subjectCategory, roleHint, subject
   };
 }
 
-export function selectLibraryReferenceExamples(subjectCategory, roleHint, subjectQuery = '', maxExamples = 2) {
+export function selectLibraryReferenceExamples(subjectCategory, roleHint, subjectQuery = '', maxExamples = 2, packAssetIds = null) {
   const { styleReferences, animationReferences } = retrieveCategorizedReferences(
     subjectCategory,
     roleHint,
     subjectQuery,
-    maxExamples
+    maxExamples,
+    packAssetIds
   );
   const combined = [...styleReferences];
   for (const animItem of animationReferences) {
@@ -4746,7 +4755,8 @@ export async function forgeImageToVectorCodeWithAI(imageInfo, detection, userPro
     blueprint.subjectCategory,
     roleHint,
     fullPrompt,
-    useCloud ? 2 : 1
+    useCloud ? 2 : 1,
+    options.packAssetIds || null
   );
   const catRules = getCategoryRigRulesPrompt(blueprint.subjectCategory);
   const sysPrompt = [

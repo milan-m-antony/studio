@@ -57,14 +57,20 @@ function buildYouTubeMetadata(v: ExportedVideoRecord): {
     .trim();
   const isShort = v.orientation === '9:16' && v.duration <= 61;
 
-  const ytTitle = isShort
-    ? `${baseTitle}${baseTitle.toLowerCase().includes('#shorts') ? '' : ' #Shorts'}`.slice(0, 100)
-    : `${baseTitle} — 2.5D Animated Story`.slice(0, 100);
-
   const captions = Array.isArray(v.sceneState?.captions)
     ? v.sceneState!.captions.map((c) => String(c?.text || '').trim()).filter(Boolean)
     : [];
   const shots = Array.isArray(v.sceneState?.sceneShots) ? v.sceneState!.sceneShots : [];
+  const hookLine =
+    captions[0] ||
+    String(shots[0]?.captionText || shots[0]?.visualCue || '').trim() ||
+    `Wait until the final scene of ${baseTitle}...`;
+
+  const cleanTitleCore = baseTitle.replace(/#shorts/gi, '').trim();
+  const ytTitle = isShort
+    ? `${cleanTitleCore} | 2.5D Story #Shorts`.slice(0, 100)
+    : `${cleanTitleCore} — 2.5D Animated Short Film`.slice(0, 100);
+
   const storySummary =
     captions.length > 0
       ? captions.slice(0, 3).join(' ')
@@ -84,6 +90,8 @@ function buildYouTubeMetadata(v: ExportedVideoRecord): {
   };
   const themeTagMap: Record<string, string[]> = {
     forest: ['#Nature', '#Adventure'],
+    western: ['#Western', '#Cowboy', '#Gunslinger'],
+    city: ['#City', '#Hero', '#Action'],
     arena: ['#Action', '#Battle'],
     cyber: ['#Cyberpunk', '#SciFi'],
     cosmic: ['#Space', '#SciFi'],
@@ -92,36 +100,35 @@ function buildYouTubeMetadata(v: ExportedVideoRecord): {
     mountain: ['#Journey', '#Mindset'],
   };
 
-  const titleWords = baseTitle
+  const titleWords = cleanTitleCore
     .split(/[^a-zA-Z0-9]+/)
     .filter((w) => w.length >= 4)
-    .slice(0, 3)
+    .slice(0, 4)
     .map((w) => `#${w.charAt(0).toUpperCase() + w.slice(1)}`);
 
   const tagSet = new Set<string>([
-    ...(isShort ? ['#Shorts'] : []),
-    '#Animation',
-    '#2DAnimation',
+    ...(isShort ? ['#Shorts', '#YouTubeShorts'] : ['#ShortFilm']),
+    '#25DAnimation',
     '#AnimatedShort',
     '#Storytelling',
     ...(moodTagMap[v.mood] || []),
     ...(themeTagMap[v.sceneState?.sceneTheme || ''] || []),
     ...titleWords,
   ]);
-  const hashtags = Array.from(tagSet).slice(0, 10).join(' ');
+  const hashtags = Array.from(tagSet).slice(0, 14).join(' ');
 
   const chapters =
     shots.length >= 2
       ? shots
-          .slice(0, 6)
+          .slice(0, 8)
           .map((s) => `${fmtYtTimestamp(s.start)} ${String(s.action || `Scene ${s.scene}`).replace(/_/g, ' ')}`)
           .join('\n')
       : '';
 
   const descParts = [
-    storySummary || `Watch "${baseTitle}" — a ${Math.round(v.duration)}s procedural 2.5D animated story.`,
-    chapters ? `Chapters:\n${chapters}` : '',
-    'Like & subscribe for more procedural 2.5D animated stories!',
+    `${hookLine}\n\n${storySummary || `Watch "${cleanTitleCore}" — a ${Math.round(v.duration)}s procedural 2.5D animated story.`}`,
+    chapters ? `Scene Timeline:\n${chapters}` : '',
+    'Subscribe for daily stylized 2.5D animated Shorts & visual stories!',
     hashtags,
   ].filter(Boolean);
 

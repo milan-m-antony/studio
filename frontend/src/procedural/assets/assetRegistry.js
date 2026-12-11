@@ -1878,7 +1878,16 @@ return { drawFn: __fn, exportedActions: __acts };
  */
 export function extractActionsFromDrawCode(rawCode) {
   const code = String(rawCode || '');
-  const found = new Set();
+  const foundMap = new Map();
+  const addAction = (rawLabel) => {
+    const clean = String(rawLabel || '').trim();
+    if (!clean) return;
+    const low = clean.toLowerCase();
+    if (IGNORED_ACTION_TOKENS.has(low)) return;
+    if (!foundMap.has(low)) {
+      foundMap.set(low, clean.charAt(0).toUpperCase() + clean.slice(1));
+    }
+  };
   const IGNORED_ACTION_TOKENS = new Set([
     'none',
     'string',
@@ -1900,27 +1909,21 @@ export function extractActionsFromDrawCode(rawCode) {
     const itemRe = /['"]([a-zA-Z0-9_\s-]{2,28})['"]/g;
     let it;
     while ((it = itemRe.exec(arrMatch[1])) !== null) {
-      const clean = it[1].trim();
-      if (clean && !IGNORED_ACTION_TOKENS.has(clean.toLowerCase())) {
-        found.add(clean.charAt(0).toUpperCase() + clean.slice(1));
-      }
+      addAction(it[1]);
     }
   }
-  if (found.size > 0) {
-    return Array.from(found);
+  if (foundMap.size > 0) {
+    return Array.from(foundMap.values());
   }
 
-  const tagMatch = withoutBlockComments.match(/^\s*\/\/\s*@(?:actions?|states?)\s*:\s*([^\r\n]+)/im);
+  const tagMatch = code.match(/(?:^|\n)\s*(?:\/\/|\*)?\s*@(?:actions?|states?)(?:\s*:\s*|\s+)([^\r\n]+)/i);
   if (tagMatch) {
-    const rawTag = tagMatch[1].trim();
+    const rawTag = tagMatch[1].replace(/\*\/\s*$/, '').trim();
     if (/^(none|static\s*only|no\s*actions?)$/i.test(rawTag)) {
       return [];
     }
     for (const part of rawTag.split(/[|,;/]+/)) {
-      const clean = part.trim();
-      if (clean && !IGNORED_ACTION_TOKENS.has(clean.toLowerCase())) {
-        found.add(clean.charAt(0).toUpperCase() + clean.slice(1));
-      }
+      addAction(part);
     }
   }
 
@@ -1929,29 +1932,20 @@ export function extractActionsFromDrawCode(rawCode) {
   while ((m = eqRe.exec(withoutBlockComments)) !== null) {
     const prefix = withoutBlockComments.slice(Math.max(0, m.index - 10), m.index);
     if (/\btypeof\s+$/.test(prefix)) continue;
-    const id = m[1].trim();
-    if (id && !IGNORED_ACTION_TOKENS.has(id.toLowerCase())) {
-      found.add(id.charAt(0).toUpperCase() + id.slice(1));
-    }
+    addAction(m[1]);
   }
 
   const includesRe = /\b(?:action|act|stateName)\s*\.includes\(\s*['"]([a-zA-Z0-9_-]{2,28})['"]\s*\)/g;
   while ((m = includesRe.exec(withoutBlockComments)) !== null) {
-    const id = m[1].trim();
-    if (id && !IGNORED_ACTION_TOKENS.has(id.toLowerCase())) {
-      found.add(id.charAt(0).toUpperCase() + id.slice(1));
-    }
+    addAction(m[1]);
   }
 
   const caseRe = /\bcase\s+['"]([a-zA-Z0-9_-]{2,24})['"]\s*:/g;
   while ((m = caseRe.exec(withoutBlockComments)) !== null) {
-    const id = m[1].trim();
-    if (id && !IGNORED_ACTION_TOKENS.has(id.toLowerCase())) {
-      found.add(id.charAt(0).toUpperCase() + id.slice(1));
-    }
+    addAction(m[1]);
   }
 
-  return Array.from(found);
+  return Array.from(foundMap.values());
 }
 
 /**

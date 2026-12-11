@@ -28,6 +28,11 @@ import {
 } from '../src/procedural/assets/assetRegistry.js';
 import { renderAt } from '../src/procedural/engine/timeline.js';
 import {
+  ZZFX_VIRAL_PRESETS,
+  synthesizeZzfxSamples,
+  resolveMusicStyleForAnimation,
+} from '../src/procedural/engine/audioMixer.js';
+import {
   indexCreativeMemoryFromCatalog,
   retrieveCreativeMemory,
   recordCreativeFeedback,
@@ -1312,6 +1317,56 @@ The final outlaw surrenders and drops his weapon as the cowboy mounts his horse 
   const fullCat = getAssetCatalog();
   const filteredCat = getCatalogForPack(createdPack.id, fullCat);
   assert.deepEqual(filteredCat, fullCat, 'When localStorage is unavailable in Node, getCatalogForPack falls back safely to fullCatalog');
+}
+
+// 19. Viral MIT ZzFX Synthesis & 2.5D Metaphor Pack Consistency
+{
+  const presetIds = Object.keys(ZZFX_VIRAL_PRESETS);
+  for (const id of ['viral_pop', 'viral_ding', 'viral_whoosh', 'viral_bass_drop', 'viral_riser']) {
+    assert.ok(presetIds.includes(id), `ZZFX_VIRAL_PRESETS must include ${id}`);
+    const samples = synthesizeZzfxSamples(id, 44100, 1.0);
+    assert.ok(samples instanceof Float32Array && samples.length > 500, `${id} must synthesize non-empty PCM samples`);
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const a = Math.abs(samples[i]);
+      if (a > peak) peak = a;
+      assert.ok(a <= 1.0 && Number.isFinite(a), `${id} samples must stay bounded [-1, 1]`);
+    }
+    assert.ok(peak > 0.05, `${id} must produce audible non-silent waveform`);
+  }
+  assert.equal(resolveMusicStyleForAnimation({ sceneTheme: 'western' }), 'dark_pulse');
+
+  const metaHero = {
+    id: 'custom_viral_hero',
+    isCustom: true,
+    name: 'Viral 2.5D Hero',
+    assetRole: 'character',
+    category: 'Characters',
+    actions: ['idle', 'walk', 'attack'],
+    drawCode: 'ctx.fillStyle="#fbbf24";ctx.fillRect(-10,-60,20,60);ctx.beginPath();ctx.arc(0,-68,10,0,Math.PI*2);ctx.fill();'.repeat(2),
+  };
+  const metaRival = {
+    id: 'custom_viral_rival',
+    isCustom: true,
+    name: 'Viral 2.5D Rival',
+    assetRole: 'character',
+    category: 'Characters',
+    actions: ['idle', 'walk'],
+    drawCode: 'ctx.fillStyle="#64748b";ctx.fillRect(-10,-60,20,60);ctx.beginPath();ctx.arc(0,-68,10,0,Math.PI*2);ctx.fill();'.repeat(2),
+  };
+  const metaCatalog = [...getAssetCatalog(), metaHero, metaRival];
+  for (const layoutId of ['split_tb', 'incline_climb']) {
+    const mState = {
+      ...createInitialSceneState(),
+      orientation: '9:16',
+      storyLayout: layoutId,
+      duration: 15,
+      enabledAssetIds: [metaHero.id, metaRival.id],
+    };
+    const mCtx = createMockCtx();
+    renderAt(mCtx, 540, 960, 7.5, mState, false, null, metaCatalog);
+    assert.equal(mCtx.getSaveDepth(), 0, `${layoutId} renderAt with custom 2.5D pack chars must balance saveDepth === 0`);
+  }
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

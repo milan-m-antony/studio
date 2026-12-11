@@ -406,11 +406,12 @@ export function renderMetaphorStoryLayout({
   const companionChars = customChars.filter((c) => c && c !== heroCharAsset && c !== oppCharAsset);
   const effectiveAssetState = assetState || state;
 
-  // Subtle 2-3% Grind micro-zoom + smooth Payoff settle (+ optional per-shot zoom override)
-  const microZoom = 1.0 + grindEnv * 0.028 + payoffT * 0.012;
+  // Subtle 2-3% Grind micro-zoom + 2.5s portrait pattern-interrupt beat pulse + Payoff settle
+  const beatPulse = isPortrait ? Math.sin(Math.PI * ((t % 2.6) / 2.6)) * 0.014 : 0;
+  const microZoom = 1.0 + grindEnv * 0.028 + payoffT * 0.012 + beatPulse;
   const userZoom = clampNumber(state.cameraZoom, 0.85, 1.35, 1.0);
   const totalZoom = Number.isFinite(activeShot?.zoomStart)
-    ? lerp(activeShot.zoomStart, activeShot.zoomEnd ?? activeShot.zoomStart, smoothstep(0, 1, clampNumber((t - (activeShot.start || 0)) / Math.max(0.25, (activeShot.end || duration) - (activeShot.start || 0)), 0, 1, 0))) * (1 + grindEnv * 0.02)
+    ? lerp(activeShot.zoomStart, activeShot.zoomEnd ?? activeShot.zoomStart, smoothstep(0, 1, clampNumber((t - (activeShot.start || 0)) / Math.max(0.25, (activeShot.end || duration) - (activeShot.start || 0)), 0, 1, 0))) * (1 + grindEnv * 0.02 + beatPulse * 0.5)
     : userZoom * microZoom;
 
   const layout = state.storyLayout || 'split_lr';
@@ -691,7 +692,20 @@ export function renderMetaphorStoryLayout({
     ctx.lineTo(W * 0.78 + topCrawl, topGroundY - 24 * scale);
     ctx.stroke();
     for (let i = 0; i < 3; i++) {
-      drawHelperStickMan(ctx, { ...charOptsBase, helperScreenX: W * (0.50 + i * 0.13) + topCrawl, groundY: topGroundY, customColor: '#71717a', facing: 1, metaphorPose: 'push_boulder', scale: charOptsBase.scale * 0.82 });
+      const topWorkerAsset = companionChars[i % Math.max(1, companionChars.length)] || oppCharAsset || null;
+      drawStageActor({
+        ctx,
+        charOptsBase,
+        ...sharedActorEnv,
+        charAsset: topWorkerAsset,
+        x: W * (0.50 + i * 0.13) + topCrawl,
+        groundY: topGroundY,
+        customColor: '#71717a',
+        facing: 1,
+        metaphorPose: 'push_boulder',
+        scaleMul: 0.82,
+        actionHint: 'walk',
+      });
     }
 
     // Bottom Half: Luminous Hero / Leader pulling up front side-by-side with team -> racing forward!
@@ -709,7 +723,20 @@ export function renderMetaphorStoryLayout({
     ctx.lineTo(W * 0.78 + botProgress, botGroundY - 24 * scale);
     ctx.stroke();
     for (let i = 0; i < 2; i++) {
-      drawHelperStickMan(ctx, { ...charOptsBase, helperScreenX: W * (0.46 + i * 0.12) + botProgress, groundY: botGroundY, customColor: '#cbd5e1', facing: 1, metaphorPose: 'push_boulder', scale: charOptsBase.scale * 0.84 });
+      const botTeammateAsset = companionChars[i] || heroCharAsset || null;
+      drawStageActor({
+        ctx,
+        charOptsBase,
+        ...sharedActorEnv,
+        charAsset: botTeammateAsset,
+        x: W * (0.46 + i * 0.12) + botProgress,
+        groundY: botGroundY,
+        customColor: '#cbd5e1',
+        facing: 1,
+        metaphorPose: 'push_boulder',
+        scaleMul: 0.84,
+        actionHint: 'walk',
+      });
     }
     drawStageActor({ ctx, charOptsBase, ...sharedActorEnv, charAsset: heroCharAsset, x: stageHeroX, groundY: botGroundY, customColor: '#ffffff', facing: 1, metaphorPose: 'push_boulder', scaleMul: 0.90, actionHint: 'walk', attachGear: true });
 
@@ -766,19 +793,20 @@ export function renderMetaphorStoryLayout({
       // Doubters / Rival along lower slope
       for (let d = 0; d < 3; d++) {
         const df = 0.14 + d * 0.11;
-        if (d === 2 && oppCharAsset) {
-          drawStageActor({ ctx, charOptsBase, ...sharedActorEnv, charAsset: oppCharAsset, x: lerp(startX, endX, df), groundY: lerp(startY, endY, df), customColor: '#525866', facing: 1, metaphorPose: 'laugh_point', scaleMul: 0.84, actionHint: 'idle' });
-        } else {
-          drawHelperStickMan(ctx, {
-            ...charOptsBase,
-            helperScreenX: lerp(startX, endX, df),
-            groundY: lerp(startY, endY, df),
-            customColor: '#525866',
-            facing: 1,
-            metaphorPose: d === 2 ? 'laugh_point' : 'slump_sit',
-            scale: charOptsBase.scale * 0.84,
-          });
-        }
+        const slopeActorAsset = d === 2 ? oppCharAsset : companionChars[d] || oppCharAsset || null;
+        drawStageActor({
+          ctx,
+          charOptsBase,
+          ...sharedActorEnv,
+          charAsset: slopeActorAsset,
+          x: lerp(startX, endX, df),
+          groundY: lerp(startY, endY, df),
+          customColor: '#525866',
+          facing: 1,
+          metaphorPose: d === 2 ? 'laugh_point' : 'slump_sit',
+          scaleMul: 0.84,
+          actionHint: 'idle',
+        });
       }
 
       const pushFrac = lerp(0.40, 0.80, easeInOutCubic(normT));

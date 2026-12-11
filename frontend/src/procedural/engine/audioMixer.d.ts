@@ -26,6 +26,21 @@ export interface OpenCc0AudioProfile {
 
 export const OPEN_CC0_AUDIO_PROFILES: Record<Exclude<MusicStyleId, 'auto'>, OpenCc0AudioProfile>;
 
+export type ZzfxViralPresetId =
+  | 'viral_pop'
+  | 'viral_ding'
+  | 'viral_whoosh'
+  | 'viral_bass_drop'
+  | 'viral_riser';
+
+export const ZZFX_VIRAL_PRESETS: Readonly<Record<ZzfxViralPresetId, readonly number[]>>;
+
+export function synthesizeZzfxSamples(
+  presetOrParams: ZzfxViralPresetId | readonly number[] | string,
+  sampleRate?: number,
+  pitchMul?: number
+): Float32Array;
+
 export interface CustomCc0AudioTrack {
   id: string;
   name: string;

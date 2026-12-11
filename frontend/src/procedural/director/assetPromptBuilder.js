@@ -301,21 +301,24 @@ export function buildAssetChatPrompt({
     anchor || (normalizedRole === 'equipment' ? 'primaryGrip' : 'groundWorld');
 
   const metadataBlock = [
-    '// @format: layered_25d',
-    `// @name: ${assetName.trim() || (normalizedRole === 'character' ? 'Hero Character' : normalizedRole === 'background' ? 'Cinematic Backdrop' : normalizedRole === 'overlay' ? 'Atmospheric FX' : 'Custom Gear')}`,
-    `// @role: ${normalizedRole}`,
-    `// @category: ${suggestedCategory}`,
-    subCategory ? `// @subCategory: ${subCategory}` : '',
-    normalizedRole === 'equipment' ? `// @anchor: ${suggestedAnchor}` : '// @anchor: groundWorld',
-    normalizedRole === 'equipment' && gripType ? `// @gripType: ${gripType}` : '',
+    '/**',
+    ` * @name ${assetName.trim() || (normalizedRole === 'character' ? 'Hero Character' : normalizedRole === 'background' ? 'Cinematic Backdrop' : normalizedRole === 'overlay' ? 'Atmospheric FX' : 'Custom Gear')}`,
+    ` * @description Concise 1-sentence 2.5D visual & motion summary of this ${normalizedRole} asset.`,
+    ` * @role ${normalizedRole}`,
+    ` * @category ${suggestedCategory}`,
+    subCategory ? ` * @subCategory ${subCategory}` : '',
+    normalizedRole === 'equipment' ? ` * @anchor ${suggestedAnchor}` : ' * @anchor groundWorld',
+    normalizedRole === 'equipment' && gripType ? ` * @gripType ${gripType}` : '',
     normalizedRole === 'background'
-      ? '// @actions: Static, Pan'
+      ? ' * @actions Static, Pan'
       : normalizedRole === 'overlay'
-      ? '// @actions: Light, Storm, Pulse'
+      ? ' * @actions Light, Storm, Pulse'
       : normalizedRole === 'character'
-      ? '// @actions: Idle, Walk, Run, Fly, Punch, Kick, Heat_Vision'
-      : '// @actions: Idle, Use',
-    `// @tags: 2.5d, ${normalizedRole}, detailed`,
+      ? ' * @actions Idle, Walk, Run, Fly, Punch, Kick, Heat_Vision'
+      : ' * @actions Idle, Use',
+    ` * @tags 2.5d, ${normalizedRole}, detailed`,
+    ' */',
+    '// @format: layered_25d',
   ]
     .filter(Boolean)
     .join('\n');

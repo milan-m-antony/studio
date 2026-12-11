@@ -84,7 +84,6 @@ const ROLE_TEMPLATES: Record<
     anchor: AnchorPointName;
     gripType: GripType;
     scopeHint: string;
-    code: string;
   }
 > = {
   equipment: {
@@ -94,34 +93,6 @@ const ROLE_TEMPLATES: Record<
     anchor: 'groundWorld',
     gripType: 'ground_prop',
     scopeHint: 'Vars: ctx, scale, t, anchors, state',
-    code: `// Detailed Wooden Ladder (origin 0,0 = ground base)
-// @actions: none
-ctx.save();
-ctx.rotate(-0.14);
-const h = 68 * scale;
-const w = 18 * scale;
-ctx.lineCap = 'round';
-ctx.lineJoin = 'round';
-for (let i = 1; i <= 5; i++) {
-  const ry = -i * (h / 6);
-  ctx.fillStyle = '#78350f';
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.4 * scale;
-  ctx.beginPath();
-  ctx.roundRect(-w * 0.5, ry - 2.2 * scale, w, 4.4 * scale, 1.5 * scale);
-  ctx.fill();
-  ctx.stroke();
-}
-for (const sx of [-w * 0.52, w * 0.52 - 3.6 * scale]) {
-  ctx.fillStyle = '#92400e';
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.5 * scale;
-  ctx.beginPath();
-  ctx.roundRect(sx, -h, 3.6 * scale, h, 1.6 * scale);
-  ctx.fill();
-  ctx.stroke();
-}
-ctx.restore();`,
   },
   character: {
     label: 'Character',
@@ -130,97 +101,6 @@ ctx.restore();`,
     anchor: 'groundWorld',
     gripType: 'companion',
     scopeHint: 'Vars: ctx, scale, t, groundY, action (origin 0,0 = feet)',
-    code: `// Articulated Layered 2.5D Character Blueprint (origin 0,0 = ground feet)
-// @format: layered_25d
-// @actions: Idle, Walk, Jump, Run, Sit, Crouch
-const act = String(action || state?.action || state?.animAction || 'idle').toLowerCase();
-const isWalk = act === 'walk';
-const isRun = act === 'run';
-const isJump = act === 'jump';
-const isSit = act === 'sit';
-const isCrouch = act === 'crouch';
-const spd = isRun ? 11.5 : 6.4;
-const phase = t * spd;
-const legSw = isWalk || isRun ? Math.sin(phase) * (isRun ? 13 : 8.5) * scale : 0;
-const armSw = isWalk || isRun ? Math.sin(phase + Math.PI) * (isRun ? 12 : 7) * scale : Math.sin(t * 2.4) * 2.2 * scale;
-const jumpY = isJump ? Math.abs(Math.sin(t * 4.8)) * 24 * scale : 0;
-const crouchY = isCrouch ? 13 * scale : isSit ? 18 * scale : 0;
-const bob = ((isWalk || isRun) ? Math.abs(Math.sin(phase)) * 2.8 : Math.sin(t * 2.4) * 1.4) * scale - jumpY + crouchY;
-const lean = isRun ? 4.5 * scale : isCrouch ? 5.5 * scale : 0;
-
-ctx.save();
-ctx.fillStyle = 'rgba(0,0,0,0.34)';
-ctx.beginPath();
-ctx.ellipse(0, 1.5 * scale, (14 - jumpY * 0.15) * scale, 4 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-
-// Far leg
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 4.4 * scale;
-ctx.lineCap = 'round';
-ctx.beginPath();
-if (isSit) {
-  ctx.moveTo(-2 * scale, -22 * scale + bob);
-  ctx.lineTo(12 * scale, -20 * scale + bob);
-  ctx.lineTo(13 * scale, 0);
-} else if (isCrouch) {
-  ctx.moveTo(-2 * scale, -20 * scale + bob);
-  ctx.lineTo(7 * scale, -10 * scale + bob);
-  ctx.lineTo(-4 * scale, 0);
-} else {
-  ctx.moveTo(-2 * scale, -22 * scale + bob);
-  ctx.lineTo(-3 * scale + legSw, -jumpY);
-}
-ctx.stroke();
-
-// Near leg
-ctx.strokeStyle = '#334155';
-ctx.beginPath();
-if (isSit) {
-  ctx.moveTo(2 * scale, -22 * scale + bob);
-  ctx.lineTo(15 * scale, -19 * scale + bob);
-  ctx.lineTo(16 * scale, 0);
-} else if (isCrouch) {
-  ctx.moveTo(2 * scale, -20 * scale + bob);
-  ctx.lineTo(10 * scale, -10 * scale + bob);
-  ctx.lineTo(5 * scale, 0);
-} else {
-  ctx.moveTo(2 * scale, -22 * scale + bob);
-  ctx.lineTo(3 * scale - legSw, -jumpY);
-}
-ctx.stroke();
-
-// Torso
-const tGrad = ctx.createLinearGradient(-8 * scale, -48 * scale + bob, 8 * scale, -21 * scale + bob);
-tGrad.addColorStop(0, '#14b8a6');
-tGrad.addColorStop(1, '#0f766e');
-ctx.fillStyle = tGrad;
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.6 * scale;
-ctx.beginPath();
-ctx.roundRect(-8 * scale + lean * 0.4, -48 * scale + bob, 16 * scale, 27 * scale - crouchY * 0.28, 4 * scale);
-ctx.fill();
-ctx.stroke();
-
-// Head + eye
-ctx.fillStyle = '#e2e8f0';
-ctx.beginPath();
-ctx.arc(lean * 0.85, -58 * scale + bob, 8.6 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '#0f172a';
-ctx.beginPath();
-ctx.arc(4 * scale + lean * 0.85, -59 * scale + bob, 1.5 * scale, 0, Math.PI * 2);
-ctx.fill();
-
-// Near swinging arm
-ctx.strokeStyle = '#38bdf8';
-ctx.lineWidth = 3.8 * scale;
-ctx.beginPath();
-ctx.moveTo(1 * scale + lean * 0.5, -43 * scale + bob);
-ctx.lineTo(4 * scale + lean * 0.5 + armSw, isJump ? -54 * scale + bob : -26 * scale + bob);
-ctx.stroke();
-ctx.restore();`,
   },
   background: {
     label: 'Background',
@@ -229,31 +109,6 @@ ctx.restore();`,
     anchor: 'groundWorld',
     gripType: 'ground_prop',
     scopeHint: 'Vars: ctx, width, height, groundY, camX, t, scale, action',
-    code: `// Forest Night Procedural Background
-// @actions: Static, Pan
-const panX = String(action || '').toLowerCase() === 'pan' ? (t * 28) : (camX || 0);
-const sky = ctx.createLinearGradient(0, 0, 0, height);
-sky.addColorStop(0, '#060913');
-sky.addColorStop(0.68, '#0f172a');
-sky.addColorStop(1, '#1e293b');
-ctx.fillStyle = sky;
-ctx.fillRect(0, 0, width, height);
-ctx.fillStyle = '#fef3c7';
-ctx.beginPath();
-ctx.arc(width * 0.78, height * 0.2, 22 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.fillStyle = '#090d16';
-for (let i = 0; i < 9; i++) {
-  const tx = ((i * 92 - panX * 0.35) % (width + 80) + (width + 80)) % (width + 80) - 40;
-  ctx.beginPath();
-  ctx.moveTo(tx, groundY - 82 * scale);
-  ctx.lineTo(tx + 22 * scale, groundY);
-  ctx.lineTo(tx - 22 * scale, groundY);
-  ctx.closePath();
-  ctx.fill();
-}
-ctx.fillStyle = '#05070d';
-ctx.fillRect(0, groundY, width, height - groundY);`,
   },
   overlay: {
     label: 'Overlay / FX',
@@ -262,341 +117,7 @@ ctx.fillRect(0, groundY, width, height - groundY);`,
     anchor: 'groundWorld',
     gripType: 'ground_prop',
     scopeHint: 'Vars: ctx, width, height, groundY, t, scale, action',
-    code: `// Cinematic Rain Overlay
-// @actions: Light, Storm
-const isStorm = String(action || '').toLowerCase() === 'storm';
-const count = isStorm ? 64 : 32;
-const spd = isStorm ? 460 : 280;
-ctx.strokeStyle = isStorm ? 'rgba(147, 197, 253, 0.65)' : 'rgba(125, 211, 252, 0.42)';
-ctx.lineWidth = (isStorm ? 1.6 : 1.1) * scale;
-for (let i = 0; i < count; i++) {
-  const rx = ((i * 67 + t * (isStorm ? 180 : 90)) % width);
-  const ry = ((i * 43 + t * spd) % height);
-  ctx.beginPath();
-  ctx.moveTo(rx, ry);
-  ctx.lineTo(rx - (isStorm ? 7 : 3.5) * scale, ry + (isStorm ? 18 : 13) * scale);
-  ctx.stroke();
-}`,
   },
-};
-
-const NEW_ASSET_REFERENCE_TEMPLATES: Record<AssetRole, string> = {
-  equipment: `// @format: layered_25d
-// @name: Energy Relic
-// @role: equipment
-// @anchor: primaryGrip
-// @actions: Idle, Glow, Pulse
-const act = String(action || 'idle').toLowerCase();
-const pulse = act === 'pulse' ? 0.5 + 0.5 * Math.sin(t * 7) : 0.65 + 0.35 * Math.sin(t * 3);
-ctx.save();
-// Soft aura
-const aura = ctx.createRadialGradient(0, 0, 2 * scale, 0, 0, 22 * scale);
-aura.addColorStop(0, 'rgba(56, 189, 248, ' + (0.42 * pulse) + ')');
-aura.addColorStop(1, 'rgba(56, 189, 248, 0)');
-ctx.fillStyle = aura;
-ctx.beginPath();
-ctx.arc(0, 0, 22 * scale, 0, Math.PI * 2);
-ctx.fill();
-// Beveled metallic hilt & casing
-const metal = ctx.createLinearGradient(-14 * scale, -8 * scale, 14 * scale, 8 * scale);
-metal.addColorStop(0, '#475569');
-metal.addColorStop(0.5, '#94a3b8');
-metal.addColorStop(1, '#1e293b');
-ctx.fillStyle = metal;
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.6 * scale;
-ctx.beginPath();
-ctx.roundRect(-15 * scale, -7 * scale, 30 * scale, 14 * scale, 4 * scale);
-ctx.fill();
-ctx.stroke();
-// Inner glowing energy core & facets
-const core = ctx.createLinearGradient(-8 * scale, -4 * scale, 10 * scale, 4 * scale);
-core.addColorStop(0, '#bae6fd');
-core.addColorStop(0.5, '#38bdf8');
-core.addColorStop(1, '#0284c7');
-ctx.fillStyle = core;
-ctx.beginPath();
-ctx.roundRect(-9 * scale, -4 * scale, 18 * scale, 8 * scale, 3 * scale);
-ctx.fill();
-// Top rim specular highlight
-ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-ctx.lineWidth = 1.1 * scale;
-ctx.beginPath();
-ctx.moveTo(-11 * scale, -5 * scale);
-ctx.lineTo(11 * scale, -5 * scale);
-ctx.stroke();
-ctx.restore();`,
-  character: `// @format: layered_25d
-// @name: Cyber Scout
-// @role: character
-// @anchor: groundWorld
-// @actions: Idle, Walk, Jump, Run, Sit, Crouch
-const act = String(action || 'idle').toLowerCase();
-const isMove = act === 'walk' || act === 'run';
-const spd = act === 'run' ? 11 : 6;
-const phase = t * spd;
-const stride = isMove ? Math.sin(phase) * (act === 'run' ? 12 : 8) * scale : 0;
-const kneeLiftA = isMove ? Math.max(0, Math.cos(phase)) * 5 * scale : 0;
-const kneeLiftB = isMove ? Math.max(0, -Math.cos(phase)) * 5 * scale : 0;
-const jumpY = act === 'jump' ? Math.abs(Math.sin(t * 4.5)) * 22 * scale : 0;
-const crouchY = act === 'crouch' ? 14 * scale : act === 'sit' ? 18 * scale : 0;
-const bob = (isMove ? Math.abs(Math.sin(phase)) * 3 : Math.sin(t * 2.2) * 1.4) * scale - jumpY + crouchY;
-const lean = act === 'run' ? 0.16 : act === 'walk' ? 0.06 : act === 'crouch' ? 0.2 : 0;
-ctx.save();
-// Ground contact shadow
-ctx.fillStyle = 'rgba(0,0,0,0.36)';
-ctx.beginPath();
-ctx.ellipse(0, 1.5 * scale, (16 - jumpY * 0.2) * scale, 4.2 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-
-// Flowing 2.5D scarf behind torso
-const scarfWave = Math.sin(t * (isMove ? 8 : 3.2)) * 4 * scale;
-ctx.fillStyle = '#f59e0b';
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
-ctx.beginPath();
-ctx.moveTo(-4 * scale, -47 * scale + bob);
-ctx.quadraticCurveTo(-18 * scale, -49 * scale + bob + scarfWave, -24 * scale - (isMove ? 4 * scale : 0), -40 * scale + bob - scarfWave * 0.6);
-ctx.quadraticCurveTo(-14 * scale, -39 * scale + bob + scarfWave * 0.4, -3 * scale, -42 * scale + bob);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-
-// Far-side leg (darker 2.5D depth)
-ctx.strokeStyle = '#1e293b';
-ctx.lineWidth = 4.6 * scale;
-ctx.lineCap = 'round';
-ctx.beginPath();
-ctx.moveTo(-2 * scale, -24 * scale + bob);
-ctx.lineTo(-4 * scale - stride * 0.4, -12 * scale + bob - kneeLiftB);
-ctx.lineTo(-3 * scale - stride, -jumpY - kneeLiftB * 0.5);
-ctx.stroke();
-
-// Far-side arm
-ctx.lineWidth = 3.8 * scale;
-ctx.beginPath();
-ctx.moveTo(2 * scale, -44 * scale + bob);
-ctx.lineTo(5 * scale + stride * 0.55, -29 * scale + bob);
-ctx.stroke();
-
-ctx.save();
-ctx.translate(0, -24 * scale + bob);
-ctx.rotate(lean);
-
-// Layered gradient tunic / armor torso
-const torsoGrad = ctx.createLinearGradient(-9 * scale, -26 * scale, 9 * scale, 2 * scale);
-torsoGrad.addColorStop(0, '#38bdf8');
-torsoGrad.addColorStop(0.55, '#0284c7');
-torsoGrad.addColorStop(1, '#0f172a');
-ctx.fillStyle = torsoGrad;
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.5 * scale;
-ctx.beginPath();
-ctx.roundRect(-8.5 * scale, -26 * scale, 17 * scale, 27 * scale - crouchY * 0.25, 4.5 * scale);
-ctx.fill();
-ctx.stroke();
-
-// Belt & gold buckle
-ctx.fillStyle = '#0f172a';
-ctx.fillRect(-8.5 * scale, -8 * scale, 17 * scale, 3.5 * scale);
-ctx.fillStyle = '#fbbf24';
-ctx.fillRect(2 * scale, -8.5 * scale, 5 * scale, 4.5 * scale);
-
-// Hooded side-profile head + glowing visor eye
-const headGrad = ctx.createRadialGradient(2 * scale, -37 * scale, 2 * scale, 1 * scale, -35 * scale, 11 * scale);
-headGrad.addColorStop(0, '#e2e8f0');
-headGrad.addColorStop(1, '#64748b');
-ctx.fillStyle = headGrad;
-ctx.beginPath();
-ctx.arc(1 * scale, -35 * scale, 9 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-
-// Hood / crest
-ctx.fillStyle = '#0369a1';
-ctx.beginPath();
-ctx.arc(0, -36 * scale, 9.5 * scale, Math.PI * 0.72, Math.PI * 1.92);
-ctx.lineTo(-10 * scale, -31 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-
-// Detailed eye (sclera + iris)
-ctx.fillStyle = '#0f172a';
-ctx.beginPath();
-ctx.ellipse(5.5 * scale, -35.5 * scale, 2.4 * scale, 1.7 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.fillStyle = '#38bdf8';
-ctx.beginPath();
-ctx.arc(6.1 * scale, -35.5 * scale, 1.0 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.restore();
-
-// Near-side leg & boot
-ctx.strokeStyle = '#334155';
-ctx.lineWidth = 5 * scale;
-ctx.beginPath();
-ctx.moveTo(1 * scale, -24 * scale + bob);
-ctx.lineTo(2 * scale + stride * 0.45, -12 * scale + bob - kneeLiftA);
-ctx.lineTo(2 * scale + stride, -jumpY - kneeLiftA * 0.5);
-ctx.stroke();
-ctx.fillStyle = '#0f172a';
-ctx.beginPath();
-ctx.ellipse(4 * scale + stride, -jumpY - kneeLiftA * 0.5, 4.5 * scale, 2.5 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-
-// Near-side arm & shoulder pauldron
-ctx.strokeStyle = '#0ea5e9';
-ctx.lineWidth = 4.2 * scale;
-ctx.beginPath();
-ctx.moveTo(-1 * scale, -44 * scale + bob);
-ctx.lineTo(-4 * scale - stride * 0.55, -29 * scale + bob);
-ctx.stroke();
-ctx.fillStyle = '#38bdf8';
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
-ctx.beginPath();
-ctx.arc(-1 * scale, -44 * scale + bob, 4.2 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.restore();`,
-  background: `// @format: layered_25d
-// @name: Midnight Forest
-// @role: background
-// @actions: Static, Pan
-const panX = String(action || '').toLowerCase() === 'pan' ? t * 28 : (camX || 0);
-const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-sky.addColorStop(0, '#090d1f');
-sky.addColorStop(1, '#1e293b');
-ctx.fillStyle = sky;
-ctx.fillRect(0, 0, width, groundY);
-ctx.fillStyle = '#0f172a';
-ctx.fillRect(0, groundY, width, height - groundY);`,
-  overlay: `// @format: layered_25d
-// @name: Golden Sparks FX
-// @role: overlay
-// @actions: Light, Storm
-const isStorm = String(action || '').toLowerCase() === 'storm';
-ctx.save();
-ctx.fillStyle = isStorm ? 'rgba(56, 189, 248, 0.7)' : 'rgba(245, 206, 78, 0.55)';
-for (let i = 0; i < (isStorm ? 36 : 18); i++) {
-  const px = ((i * 73 + t * (isStorm ? 90 : 30)) % width);
-  const py = ((i * 49 + t * (isStorm ? 140 : 40)) % height);
-  ctx.beginPath();
-  ctx.arc(px, py, 2 * scale, 0, Math.PI * 2);
-  ctx.fill();
-}
-ctx.restore();`,
-};
-
-const NEW_3D_REFERENCE_TEMPLATES: Record<'equipment' | 'character', string> = {
-  equipment: `/* ============================================================================
- * STUDIO 3D THREE.JS ASSET REFERENCE (EQUIPMENT / PROP / WEAPON)
- * Copy this entire comment + starter into any AI chat (Gemini/ChatGPT/Claude)
- * and ask it to generate a detailed 3D Three.js prop or weapon model.
- *
- * VARIABLES & HELPERS IN SCOPE:
- *   THREE, root (THREE.Group), action (lowercase string), t (seconds), scale,
- *   makeMat(hex, glow=0, roughness=0.45, metalness=0.12),
- *   addBox(x,y,z, w,h,d, hex, glow=0), addSphere(x,y,z, r, hex, glow=0),
- *   addCylinder(x,y,z, rTop,rBot,h, hex, glow=0), addCone(x,y,z, r,h, hex, glow=0),
- *   addTorus(x,y,z, r,tube, hex, glow=0), addCapsule(x,y,z, r,len, hex, glow=0),
- *   addPoly([[x0,y0],...], depth, z, hex, glow=0)
- *
- * RULES:
- * 1. Output ONLY top-level JS statements (NO import lines, NO markdown fences).
- * 2. Origin (0, 0, 0) is the floor center (Y+ is UP, ~0.8m-1.6m size).
- * 3. Add all meshes/groups to \`root\`. Does NOT affect 2.5D Canvas code.
- * 4. Declare \`// @actions: Idle, Slash\` (or \`none\`) on a \`//\` line.
- * 5. Optionally \`return (time, act) => { ... };\` for 60 FPS live animation.
- * ============================================================================ */
-// @actions: Idle, Slash
-const weapon = new THREE.Group();
-root.add(weapon);
-
-const grip = addCylinder(0, 0.35, 0, 0.04, 0.045, 0.36, 0x78350f);
-const guard = addBox(0, 0.56, 0, 0.42, 0.07, 0.12, 0xf5ce4e);
-const blade = addBox(0, 1.05, 0, 0.14, 0.92, 0.04, 0xe2e8f0, 0.15);
-const gem = addSphere(0, 0.56, 0.07, 0.055, 0x38bdf8, 0.8);
-weapon.add(grip, guard, blade, gem);
-
-return (time, act) => {
-  const a = String(act || 'idle').toLowerCase();
-  if (/slash|swing|attack|fire/.test(a)) {
-    weapon.rotation.z = Math.sin(time * 8.5) * 0.65;
-    weapon.position.y = Math.abs(Math.sin(time * 8.5)) * 0.12;
-  } else {
-    weapon.rotation.set(0, Math.sin(time * 1.4) * 0.25, 0);
-    weapon.position.y = Math.sin(time * 2.4) * 0.04;
-  }
-};`,
-  character: `/* ============================================================================
- * STUDIO 3D THREE.JS ASSET REFERENCE (CHARACTER / CREATURE / VEHICLE)
- * Copy this entire comment + starter into any AI chat (Gemini/ChatGPT/Claude)
- * and ask it to generate a detailed articulated 3D Three.js character or creature.
- *
- * VARIABLES & HELPERS IN SCOPE:
- *   THREE, root (THREE.Group), action (lowercase string), t (seconds), scale,
- *   makeMat(hex, glow=0, roughness=0.45, metalness=0.12),
- *   addBox(x,y,z, w,h,d, hex, glow=0), addSphere(x,y,z, r, hex, glow=0),
- *   addCylinder(x,y,z, rTop,rBot,h, hex, glow=0), addCone(x,y,z, r,h, hex, glow=0),
- *   addTorus(x,y,z, r,tube, hex, glow=0), addCapsule(x,y,z, r,len, hex, glow=0),
- *   addPoly([[x0,y0],...], depth, z, hex, glow=0)
- *
- * RULES:
- * 1. Output ONLY top-level JS statements (NO import lines, NO markdown fences).
- * 2. Origin (0, 0, 0) is the floor (Y+ is UP, ~1.6m-2.0m tall, facing +Z or +X).
- * 3. Build separate pivot THREE.Group joints (body, head, leftArm, rightArm, leftLeg, rightLeg, wings).
- * 4. Add root model to \`root\`. Does NOT affect 2.5D Canvas code.
- * 5. Declare \`// @actions: Idle, Walk, Jump, Run, Attack\` and \`return (time, act) => { ... };\`.
- * ============================================================================ */
-// @actions: Idle, Walk, Jump, Run, Attack
-const model = new THREE.Group();
-root.add(model);
-
-const body = new THREE.Group();
-body.position.set(0, 0.92, 0);
-model.add(body);
-
-const torso = addBox(0, 0.16, 0, 0.52, 0.62, 0.32, 0x0ea5e9);
-const visor = addBox(0, 0.68, 0.16, 0.3, 0.12, 0.16, 0x38bdf8, 0.6);
-const head = addSphere(0, 0.68, 0, 0.22, 0xe2e8f0);
-body.add(torso, head, visor);
-
-const leftArm = addCapsule(-0.36, 0.15, 0, 0.08, 0.36, 0x334155);
-const rightArm = addCapsule(0.36, 0.15, 0, 0.08, 0.36, 0x334155);
-const leftLeg = addCapsule(-0.14, 0.42, 0, 0.095, 0.42, 0x1e293b);
-const rightLeg = addCapsule(0.14, 0.42, 0, 0.095, 0.42, 0x1e293b);
-body.add(leftArm, rightArm);
-model.add(leftLeg, rightLeg);
-
-return (time, act) => {
-  const a = String(act || 'idle').toLowerCase();
-  leftLeg.rotation.x = rightLeg.rotation.x = 0;
-  leftArm.rotation.x = rightArm.rotation.x = 0;
-  body.position.y = 0.92;
-  body.rotation.set(0, 0, 0);
-  if (/walk|run/.test(a)) {
-    const spd = a === 'run' ? 10 : 6;
-    const sw = Math.sin(time * spd) * (a === 'run' ? 0.7 : 0.45);
-    leftLeg.rotation.x = sw;
-    rightLeg.rotation.x = -sw;
-    leftArm.rotation.x = -sw;
-    rightArm.rotation.x = sw;
-    body.position.y = 0.92 + Math.abs(Math.sin(time * spd)) * 0.06;
-  } else if (/jump/.test(a)) {
-    const arc = Math.abs(Math.sin(time * 4.8)) * 0.55;
-    model.position.y = arc;
-  } else if (/attack|roar|slash/.test(a)) {
-    const p = Math.max(0, Math.sin(time * 5.2));
-    rightArm.rotation.x = -1.6 * p;
-    body.rotation.x = 0.18 * p;
-    model.position.y = 0;
-  } else {
-    model.position.y = 0;
-    body.position.y = 0.92 + Math.sin(time * 2.5) * 0.025;
-  }
-};`,
 };
 
 function findRoleSeedAsset(role: AssetRole, catalog: StudioAsset[]): StudioAsset | null {
@@ -686,8 +207,9 @@ export function AssetSandboxView({
   const [offsetY, setOffsetY] = useState(0);
   const [scaleMult, setScaleMult] = useState(1.0);
   const [rotationDeg, setRotationDeg] = useState(0);
-  const [drawCode, setDrawCode] = useState(ROLE_TEMPLATES.equipment.code);
+  const [drawCode, setDrawCode] = useState('');
   const [drawCode3D, setDrawCode3D] = useState('');
+  const [isBlankNewAsset, setIsBlankNewAsset] = useState(true);
   const [custom3dActive, setCustom3dActive] = useState(false);
   const [editorCodeMode, setEditorCodeMode] = useState<'2d' | '3d'>('2d');
   const [builtInKind, setBuiltInKind] = useState<string | undefined>(undefined);
@@ -787,6 +309,7 @@ export function AssetSandboxView({
       }
     }
     if (!seed) {
+      setIsBlankNewAsset(true);
       setEditingId('');
       setAssetRole(fallbackRole);
       setHideDummy(true);
@@ -802,13 +325,15 @@ export function AssetSandboxView({
       setScaleMult(1);
       setRotationDeg(0);
       setBuiltInKind(undefined);
-      setDrawCode(tpl.code);
+      setDrawCode('');
       setDrawCode3D('');
       setCustom3dActive(false);
+      setAction('idle');
       setSaveNotice('');
       return;
     }
     const role: AssetRole = seed.assetRole || fallbackRole;
+    setIsBlankNewAsset(false);
     setEditingId(seed.id || '');
     setAssetRole(role);
     setHideDummy(true);
@@ -824,11 +349,7 @@ export function AssetSandboxView({
     setScaleMult(savedTf?.scale ?? seed.transform?.scale ?? 1);
     setRotationDeg(savedTf?.rotationDeg ?? seed.transform?.rotationDeg ?? 0);
     setBuiltInKind(seed.builtInKind);
-    setDrawCode(
-      seed.drawCode && seed.drawCode.trim()
-        ? seed.drawCode
-        : ROLE_TEMPLATES[role].code
-    );
+    setDrawCode(seed.drawCode && seed.drawCode.trim() ? seed.drawCode : '');
     const seed3d = typeof seed.drawCode3D === 'string' ? seed.drawCode3D : '';
     setDrawCode3D(seed3d);
     setCustom3dActive(Boolean(seed3d.trim()));
@@ -918,31 +439,35 @@ export function AssetSandboxView({
   }, [editingId, assetRole, name, category, subCategory, tagsText, anchor, gripType, offsetX, offsetY, scaleMult, rotationDeg, builtInKind, drawCode, drawCode3D, custom3dActive]);
 
   const handleSelectAssetRole = (nextRole: AssetRole) => {
+    if (isBlankNewAsset || (!editingId && !drawCode.trim() && !drawCode3D.trim())) {
+      const tpl = ROLE_TEMPLATES[nextRole];
+      setIsBlankNewAsset(true);
+      setAssetRole(nextRole);
+      setEditingId('');
+      setBuiltInKind(undefined);
+      setHideDummy(true);
+      setCategory(tpl.category);
+      setSubCategory(tpl.subCategory);
+      setTagsText(nextRole);
+      setAnchor(tpl.anchor);
+      setGripType(tpl.gripType);
+      setDrawCode('');
+      setDrawCode3D('');
+      setCustom3dActive(false);
+      setAction('idle');
+      setSaveNotice(`Blank ${tpl.label} workspace ready — paste code, upload image, or use AI Forge.`);
+      return;
+    }
     const seed = findRoleSeedAsset(nextRole, catalog);
     loadSeedAssetIntoEditor(seed, nextRole);
   };
 
   const handleStartNewAsset = () => {
     const tpl = ROLE_TEMPLATES[assetRole];
-    if (editorCodeMode === '3d' || view3D) {
-      const ref3D = NEW_3D_REFERENCE_TEMPLATES[assetRole === 'equipment' ? 'equipment' : 'character'];
-      const ref3dActs = extractActionsFromDrawCode(ref3D);
-      setDrawCode3D(ref3D);
-      setCustom3dActive(true);
-      setCodeError('');
-      setEditorCodeMode('3d');
-      if (!view3D) {
-        setRender3dMs(null);
-        setView3D(true);
-      }
-      setAction(ref3dActs[0] ? ref3dActs[0].toLowerCase() : 'idle');
-      setSaveNotice('Loaded 3D Three.js Instructions + Starter — copy into any AI or edit without affecting 2.5D!');
-      return;
-    }
-    const refCode = NEW_ASSET_REFERENCE_TEMPLATES[assetRole];
-    const refActs = extractActionsFromDrawCode(refCode);
+    setIsBlankNewAsset(true);
     setEditingId('');
     setBuiltInKind(undefined);
+    setShowHorseRig(false);
     setHideDummy(true);
     setName('');
     setDescription('');
@@ -955,11 +480,17 @@ export function AssetSandboxView({
     setOffsetY(0);
     setScaleMult(1.0);
     setRotationDeg(0);
-    setAction(refActs[0] ? refActs[0].toLowerCase() : 'idle');
-    setDrawCode(refCode);
+    setCodeError('');
+    setAction('idle');
+    setDrawCode('');
     setDrawCode3D('');
     setCustom3dActive(false);
-    setSaveNotice(`Ready for new ${tpl.label} asset — copy reference instructions into any AI chat or paste code!`);
+    try {
+      window.localStorage.removeItem('studio_sandbox_draft_v1');
+    } catch {
+      // ignore storage errors
+    }
+    setSaveNotice(`Blank ${tpl.label} workspace ready — paste code, upload image, or use AI Forge.`);
   };
 
   const handleCreateInlineCat = () => {
@@ -1006,8 +537,8 @@ export function AssetSandboxView({
     setDetectingMetadata(true);
     try {
       const readTag = (tag: string) => {
-        const m = code.match(new RegExp(`^\\s*//\\s*@${tag}\\s*:\\s*([^\\r\\n]+)`, 'im'));
-        return m ? m[1].trim() : '';
+        const m = code.match(new RegExp(`(?:^|\\n)\\s*(?://|\\*)?\\s*@${tag}(?:\\s*:\\s*|\\s+)([^\\r\\n]+)`, 'i'));
+        return m ? m[1].replace(/\*\/\s*$/, '').trim() : '';
       };
       const tagName = readTag('name');
       const tagRole = readTag('role').toLowerCase();
@@ -1923,15 +1454,9 @@ export function AssetSandboxView({
               /\b(gun|rifle|pistol|shotgun|blaster|carbine|smg|sniper|revolver|cannon|firearm|bow|crossbow)\b/.test(equipText));
           const isWeapon = isFirearm;
 
-          const extraButtons: Array<readonly [string, string, string]> = codeActions
+          const actionButtons: Array<readonly [string, string, string]> = codeActions
             .filter((lbl) => lbl.toLowerCase() !== 'fire')
             .map((lbl) => [lbl.toLowerCase(), lbl, `Asset action: ${lbl}`] as const);
-          const actionButtons: Array<readonly [string, string, string]> = [
-            ...extraButtons,
-            ...(showHorseRig && !extraButtons.some(([id]) => id === 'trot')
-              ? ([['trot', 'Trot', 'Brisk trotting cycle']] as const)
-              : []),
-          ];
 
           return (
             <div className="border-t border-zinc-200/80 dark:border-white/10 p-3.5 bg-white dark:bg-[#181B24] space-y-2.5 shrink-0">
