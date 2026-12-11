@@ -140,6 +140,7 @@ export function planProductionFromScript(
     duration?: number;
     assetCatalog?: StudioAsset[];
     starredIds?: string[];
+    packAssetIds?: string[];
     executeGeneration?: boolean;
     allowAiSynthesis?: boolean;
     baseUrl?: string;

@@ -319,6 +319,7 @@ export function synthesizeStoryAssets(
   options?: {
     assetCatalog?: StudioAsset[] | null;
     persistToLibrary?: boolean;
+    packAssetIds?: string[];
     baseUrl?: string;
     model?: string;
     cloudAi?: CloudAiConfig;

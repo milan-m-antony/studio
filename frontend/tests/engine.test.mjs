@@ -8,6 +8,7 @@ import {
 import {
   buildStoryProposalLocally,
   buildScriptFromProposalLocally,
+  buildEquipmentBlueprintLocally,
   detectMetaphorConfigFromPrompt,
   parsePromptLocally,
 } from '../src/procedural/director/fallbackParser.js';
@@ -22,6 +23,7 @@ import {
 import {
   getAssetCatalog,
   inspectAssetCapabilities,
+  extractActionsFromDrawCode,
   getCatalogForPack,
   saveStoryPack,
   getStoryPacks,
@@ -1391,6 +1393,11 @@ The traveler bolts out into the rainy alley.`;
   assert.equal(bellParsed.scenes.length, 5);
   assert.equal(bellParsed.scenes[0].bgTheme, 'market', 'Candlelit shop scene must preserve bgTheme=market');
   assert.equal(bellParsed.scenes[4].bgTheme, 'city', 'Rainy alley escape scene must preserve bgTheme=city');
+
+  const cowboyBp = buildEquipmentBlueprintLocally('lone cowboy gunslinger', { assetRole: 'character' });
+  assert.ok(cowboyBp.drawCode.includes('layered_25d'), 'Generated cowboy character must use layered_25d anatomy');
+  assert.ok(/createLinearGradient|createRadialGradient/.test(cowboyBp.drawCode), 'Generated cowboy must include gradient shading');
+  assert.ok(extractActionsFromDrawCode(cowboyBp.drawCode).length >= 3, 'Generated cowboy must declare multiple actions');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

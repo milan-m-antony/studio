@@ -783,8 +783,9 @@ export async function executeResourcePlan(resourcePlan, analysis, inspection, op
             baseUrl: options.baseUrl,
             model: options.model,
             cloudAi: options.cloudAi,
+            packAssetIds: options.packAssetIds,
             ragReferenceIds: inspection.visualMatches[item.canonicalKey]?.ragReferences?.map((r) => r.entry.refId),
-            timeoutMs: options.timeoutMs || 28000,
+            timeoutMs: options.timeoutMs || 38000,
           });
           if (forged && !forged.error && !forged.compileError && forged.drawCode) {
             bp = forged;

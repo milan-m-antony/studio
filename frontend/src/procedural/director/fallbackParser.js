@@ -1780,7 +1780,7 @@ ctx.restore();`,
     const isDragon = /\b(dragon|wyvern|drake)\b/.test(p);
     const isMonkey = /\b(monkey|chimp|baboon|macaque|ape)\b/.test(p);
     const isPredator = /\b(wolf|fox|dog|hound|lion|tiger|cat|panther|leopard|bear)\b/.test(p);
-    const isHumanoid = /\b(knight|warrior|wizard|mage|witch|ninja|samurai|pirate|astronaut|soldier|king|queen|villager|girl|boy|man|woman|elf|orc|goblin|skeleton|zombie|hero|guard|monk|archer)\b/.test(p);
+    const isHumanoid = /\b(knight|warrior|wizard|mage|witch|ninja|samurai|pirate|astronaut|soldier|king|queen|villager|girl|boy|man|woman|elf|orc|goblin|skeleton|zombie|hero|guard|monk|archer|cowboy|outlaw|bandit|sheriff|gunslinger|rider|stranger|traveler|shopkeeper|merchant|clerk|child|kid|civilian|townspeople|superman|shadow|phantom|figure|person)\b/.test(p);
     const hasPackGear = /\b(steampunk|pack|saddle|saddlebag|cargo|brass|rope|blanket)\b/.test(p);
     const isQuadruped =
       isEquine ||
@@ -3170,70 +3170,214 @@ ctx.fill();
 ctx.restore();`,
         }
       : isHumanoid
-      ? {
-          name: raw.length <= 28 ? raw : 'Armored Guardian',
-          assetRole: 'character',
-          category: 'Characters & NPCs',
-          subCategory: 'Heroes & NPCs',
-          anchor: 'groundWorld',
-          gripType: 'companion',
-          tags: ['character', 'humanoid', 'npc'],
-          description: 'Articulated humanoid character with layered armor/tunic, cape, helmet, and animated stride.',
-          drawCode: `// Forged Detailed Humanoid Character (origin 0,0 = ground feet)
-// @actions: Idle, Walk, Run, Attack
-const isMove = action === 'walk' || action === 'run';
-const spd = action === 'run' ? 11 : 6;
-const stride = isMove ? Math.sin(t * spd) * 8 * scale : 0;
-const bob = isMove ? Math.abs(Math.sin(t * spd)) * 2 * scale : Math.sin(t * 2.4) * 1 * scale;
+      ? (() => {
+          const isCowboy = /\b(cowboy|gunslinger|sheriff|ranger|stranger)\b/.test(p);
+          const isOutlaw = /\b(outlaw|bandit|pirate|villain|thief)\b/.test(p);
+          const isShadow = /\b(shadow|phantom|ghost|specter|wraith|dark)\b/.test(p);
+          const isShopkeeper = /\b(shopkeeper|merchant|clerk|villager|townspeople)\b/.test(p);
+          const isSuper = /\b(superman|cape|superhero|hero)\b/.test(p) && !isCowboy && !isOutlaw;
+          const isChild = /\b(boy|girl|child|kid)\b/.test(p);
+          const coatTop = isCowboy ? '#78350f' : isOutlaw ? '#1f2937' : isShadow ? '#090d16' : isShopkeeper ? '#7c2d12' : isSuper ? '#1d4ed8' : '#3b4d63';
+          const coatBot = isCowboy ? '#451a03' : isOutlaw ? '#090d16' : isShadow ? '#020617' : isShopkeeper ? '#431407' : isSuper ? '#1e3a8a' : '#1e293b';
+          const accent = isCowboy ? '#dc2626' : isOutlaw ? '#ef4444' : isShadow ? '#a855f7' : isShopkeeper ? '#f59e0b' : isSuper ? '#dc2626' : '#f5ce4e';
+          const skinTop = isShadow ? '#1e1b4b' : '#fde68a';
+          const skinBot = isShadow ? '#090d16' : '#f59e0b';
+          const scaleFactor = isChild ? '0.82' : '1.08';
+          const hasHat = isCowboy || isOutlaw;
+          const hasCape = isSuper || isShadow;
+          const charLabel = raw.length <= 30 ? raw : isCowboy ? 'Gunslinger Wanderer' : isOutlaw ? 'Outlaw Raider' : isShadow ? 'Midnight Shadow Stalker' : isShopkeeper ? 'Veteran Shopkeeper' : isSuper ? 'Caped Guardian' : 'Stylized Story Character';
+          return {
+            name: charLabel,
+            assetRole: 'character',
+            category: 'Characters & NPCs',
+            subCategory: 'Heroes & NPCs',
+            anchor: 'groundWorld',
+            gripType: 'companion',
+            tags: ['character', '2.5d', 'humanoid', ...(isCowboy ? ['western', 'cowboy'] : isOutlaw ? ['outlaw', 'villain'] : isShadow ? ['horror', 'shadow'] : ['npc'])],
+            description: `Multi-layered 2.5D ${charLabel} with shaded gradients, darkened far limbs, articulated gait, and rim light.`,
+            drawCode: `// @format: layered_25d
+// @name: ${charLabel}
+// @actions: Idle, Walk, Run, Attack, Crouch
+const s = ((typeof scale === 'number' && scale > 0) ? scale : 1) * ${scaleFactor};
+const act = String((typeof action !== 'undefined' ? action : state?.action) || 'idle').toLowerCase();
+const isRun = act === 'run' || act === 'sprint';
+const isWalk = act === 'walk' || act === 'approach' || isRun;
+const isCrouch = act === 'crouch' || act === 'dodge';
+const isAtk = act === 'attack' || act === 'quickdraw' || act === 'shoot' || act === 'punch';
+const spd = isRun ? 10.5 : 5.4;
+const phase = t * spd;
+const stride = isWalk ? Math.sin(phase) * (isRun ? 11.5 : 7.5) * s : (isAtk ? 4.5 * s : 0);
+const liftNear = isWalk ? Math.max(0, Math.cos(phase)) * 4.5 * s : 0;
+const liftFar = isWalk ? Math.max(0, -Math.cos(phase)) * 4.5 * s : 0;
+const bob = (isWalk ? Math.abs(Math.sin(phase)) * 2.4 : Math.sin(t * 2.3) * 0.9) * s - (isCrouch ? 10 * s : 0);
+const torsoTilt = isRun ? 0.16 : isCrouch ? 0.24 : isAtk ? 0.12 : 0.03;
+
 ctx.save();
-ctx.fillStyle = 'rgba(0,0,0,0.34)';
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+
+// Ground shadow
+const shGrad = ctx.createRadialGradient(0, 0, 2 * s, 0, 0, 20 * s);
+shGrad.addColorStop(0, 'rgba(2, 6, 23, 0.45)');
+shGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
+ctx.fillStyle = shGrad;
 ctx.beginPath();
-ctx.ellipse(0, 1.5 * scale, 14 * scale, 4 * scale, 0, 0, Math.PI * 2);
+ctx.ellipse(0, 1.2 * s, 18 * s, 4.4 * s, 0, 0, Math.PI * 2);
 ctx.fill();
-// Flowing Cape
-ctx.fillStyle = '#7f1d1d';
+
+// [part:leg_far] Darkened far leg with knee & boot
+const drawLimbLeg = (hipX, footX, liftY, legDark, bootCol) => {
+  const hipY = -28 * s - bob;
+  const kneeX = (hipX + footX) * 0.5 + 2.5 * s;
+  const kneeY = -14 * s - bob * 0.5 - liftY * 0.6;
+  const footY = -liftY;
+  ctx.strokeStyle = legDark;
+  ctx.lineWidth = 5.4 * s;
+  ctx.beginPath();
+  ctx.moveTo(hipX, hipY);
+  ctx.lineTo(kneeX, kneeY);
+  ctx.lineTo(footX, footY - 3.2 * s);
+  ctx.stroke();
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 1.4 * s;
+  ctx.stroke();
+  ctx.fillStyle = bootCol;
+  ctx.beginPath();
+  ctx.roundRect(footX - 3.6 * s, footY - 4.8 * s, 9.2 * s, 4.8 * s, 2 * s);
+  ctx.fill();
+  ctx.stroke();
+};
+
+drawLimbLeg(-3.2 * s, -3.2 * s - stride, liftFar, '#090d16', '#090d16');
+
+// [part:arm_far]
+const farSwing = isWalk ? Math.sin(phase) * 7.5 * s : 0;
 ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
+ctx.lineWidth = 4.4 * s;
 ctx.beginPath();
-ctx.moveTo(-4 * scale, -44 * scale - bob);
-ctx.quadraticCurveTo((-16 - Math.sin(t * 4) * 3) * scale, -24 * scale, -14 * scale, -8 * scale);
-ctx.lineTo(-2 * scale, -12 * scale);
+ctx.moveTo(-4 * s, -48 * s - bob);
+ctx.lineTo((-5 - farSwing * 0.5) * s, -37 * s - bob);
+ctx.lineTo((-4 + farSwing) * s, -27 * s - bob);
+ctx.stroke();
+
+${hasCape ? `// [part:scarf_or_cape]
+const capeGrad = ctx.createLinearGradient(-4 * s, -50 * s, -22 * s, -8 * s);
+capeGrad.addColorStop(0, '${accent}');
+capeGrad.addColorStop(1, '#090d16');
+ctx.fillStyle = capeGrad;
+ctx.strokeStyle = '#090d16';
+ctx.lineWidth = 1.5 * s;
+ctx.beginPath();
+ctx.moveTo(-4 * s, -51 * s - bob);
+ctx.bezierCurveTo((-20 - Math.sin(t * 4.5) * 4) * s, -35 * s - bob, (-23 - Math.cos(t * 3.8) * 5) * s, -16 * s, -17 * s, -6 * s);
+ctx.lineTo(-2 * s, -14 * s);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();` : ''}
+
+// [part:torso] Multi-stop gradient torso & coat silhouette
+ctx.save();
+ctx.translate(0, -28 * s - bob);
+ctx.rotate(torsoTilt);
+const tGrad = ctx.createLinearGradient(0, -24 * s, 0, 4 * s);
+tGrad.addColorStop(0, '${coatTop}');
+tGrad.addColorStop(1, '${coatBot}');
+ctx.fillStyle = tGrad;
+ctx.strokeStyle = '#090d16';
+ctx.lineWidth = 1.6 * s;
+ctx.beginPath();
+ctx.moveTo(-8.5 * s, -23 * s);
+ctx.bezierCurveTo(-10 * s, -12 * s, -9.5 * s, -2 * s, -8 * s, 4 * s);
+ctx.lineTo(8.5 * s, 4 * s);
+ctx.bezierCurveTo(10.2 * s, -4 * s, 10.5 * s, -14 * s, 8.2 * s, -23 * s);
 ctx.closePath();
 ctx.fill();
 ctx.stroke();
-// Legs
-for (const [lx, ph] of [[-4, 1], [4, -1]]) {
-  ctx.strokeStyle = '#334155';
-  ctx.lineWidth = 4.2 * scale;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(lx * scale, -22 * scale - bob);
-  ctx.lineTo(lx * scale + stride * ph * 0.5, -11 * scale);
-  ctx.lineTo(lx * scale + stride * ph, 0);
-  ctx.stroke();
+
+// Belt / scarf / emblem accent
+ctx.fillStyle = '${accent}';
+ctx.beginPath();
+ctx.roundRect(-8.5 * s, -3.5 * s, 17 * s, 3.6 * s, 1.5 * s);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '#fbbf24';
+ctx.beginPath();
+ctx.roundRect(-2.4 * s, -3.7 * s, 4.8 * s, 4 * s, 1 * s);
+ctx.fill();
+ctx.restore();
+
+// [part:leg_near]
+drawLimbLeg(3.2 * s, 3.2 * s + stride, liftNear, '#1e293b', '#1e293b');
+
+// [part:head] Shaded 2.5D head + eyes + optional hat
+ctx.save();
+ctx.translate(1.5 * s, -60 * s - bob);
+const hGrad = ctx.createRadialGradient(-2 * s, -2 * s, 1.5 * s, 0, 0, 10 * s);
+hGrad.addColorStop(0, '${skinTop}');
+hGrad.addColorStop(1, '${skinBot}');
+ctx.fillStyle = hGrad;
+ctx.strokeStyle = '#090d16';
+ctx.lineWidth = 1.5 * s;
+ctx.beginPath();
+ctx.ellipse(0, 0, 7.6 * s, 8.4 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+
+// [part:goggles_or_eyes]
+ctx.fillStyle = '${isShadow ? '#e879f9' : '#090d16'}';
+ctx.beginPath();
+ctx.arc(3.8 * s, -1.2 * s, ${isShadow ? '2.1' : '1.45'} * s, 0, Math.PI * 2);
+ctx.fill();
+
+${hasHat ? `// Broad brimmed Western / Outlaw Hat
+ctx.fillStyle = '${isCowboy ? '#451a03' : '#0f172a'}';
+ctx.strokeStyle = '#090d16';
+ctx.lineWidth = 1.5 * s;
+ctx.beginPath();
+ctx.ellipse(0, -5.8 * s, 14.5 * s, 3.2 * s, -0.05, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.beginPath();
+ctx.roundRect(-7.2 * s, -14.5 * s, 14.4 * s, 9.5 * s, 3 * s);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '${accent}';
+ctx.fillRect(-7.2 * s, -8.2 * s, 14.4 * s, 2 * s);` : `// Sculpted hair / brow silhouette
+ctx.fillStyle = '${isShadow ? '#020617' : '#1e293b'}';
+ctx.beginPath();
+ctx.arc(-1 * s, -2.5 * s, 7.9 * s, Math.PI * 0.95, Math.PI * 2.02);
+ctx.closePath();
+ctx.fill();`}
+ctx.restore();
+
+// [part:arm_near] Articulated front forearm
+const armAngle = isAtk ? -0.95 - Math.sin(t * 14) * 0.18 : isWalk ? -stride * 0.05 : Math.sin(t * 2.2) * 0.06;
+ctx.save();
+ctx.translate(4.5 * s, -48 * s - bob);
+ctx.rotate(armAngle);
+const armGrad = ctx.createLinearGradient(0, 0, 0, 22 * s);
+armGrad.addColorStop(0, '${coatTop}');
+armGrad.addColorStop(1, '${coatBot}');
+ctx.strokeStyle = '#090d16';
+ctx.lineWidth = 1.4 * s;
+ctx.fillStyle = armGrad;
+ctx.beginPath();
+ctx.roundRect(-2.6 * s, 0, 5.2 * s, 19.5 * s, 2.5 * s);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '${skinTop}';
+ctx.beginPath();
+ctx.arc(0, 20.5 * s, 2.6 * s, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.restore();
+
+if (typeof drawRimLight === 'function') {
+  drawRimLight(ctx, 0, -40 * s - bob, 26 * s, '${accent}', 0.25);
 }
-// Tunic / Chestplate
-ctx.fillStyle = '#475569';
-ctx.beginPath();
-ctx.roundRect(-8 * scale, -46 * scale - bob, 16 * scale, 25 * scale, 4 * scale);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '#f5ce4e';
-ctx.fillRect(-8 * scale, -26 * scale - bob, 16 * scale, 3 * scale);
-// Head & Helm
-ctx.fillStyle = '#cbd5e1';
-ctx.beginPath();
-ctx.arc(0, -56 * scale - bob, 8.5 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '#1e293b';
-ctx.beginPath();
-ctx.arc(0, -58 * scale - bob, 8.8 * scale, Math.PI, 0);
-ctx.fill();
-ctx.fillStyle = '#38bdf8';
-ctx.fillRect(2 * scale, -57 * scale - bob, 5 * scale, 2.2 * scale);
 ctx.restore();`,
-        }
+          };
+        })()
       : isQuadruped
       ? {
           name: raw.length <= 28 ? raw : isCow ? 'Spotted Dairy Cow' : 'Forest Creature',

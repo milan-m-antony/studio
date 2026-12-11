@@ -2245,7 +2245,7 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
             ? ''
             : 'LAYERED 2.5D -> 3D RIG CONTRACT: Emit `// @format: layered_25d` at the top and organize draw order into semantic depth layers (`// [part:leg_far]`, `// [part:arm_far]`, `// [part:torso]`, `// [part:scarf_or_cape]`, `// [part:head]`, `// [part:goggles_or_eyes]`, `// [part:leg_near]`, `// [part:arm_near]`) using darkened far limbs, multi-stop gradients, and rim lighting so the Studio 2.5D -> 3D compiler extracts exact colors, accessories, and limbs cleanly.',
           'CRITICAL ACTION SELECTION RULE: Choose `// @actions: ...` strictly based on what the creation actually is — NEVER add generic unwanted actions! Examples: (a) Humanoid/human character -> `// @actions: Idle, Walk, Jump, Run, Sit, Crouch`; (b) Frog/toad -> `// @actions: Idle, Hop, Jump, Walk, Croak`; (c) Panda/bear -> `// @actions: Idle, Walk, Chew, Sit, Roll`; (d) Flying/winged creature -> `// @actions: Idle, Fly, Walk, Attack`; (e) Quadruped animal -> `// @actions: Idle, Trot, Gallop, RearUp, Graze`; (f) Weapon -> ONLY `// @actions: Idle, Draw, Fire` or `Idle, Slash`; (g) Static prop/structure -> `// @actions: none`; (h) Background -> `// @actions: Static, Pan`; (i) Overlay/FX -> `// @actions: Light, Medium, Heavy`.',
-          'ART QUALITY RULE: Write 55-120 lines of rich, multi-layered Canvas2D code (NO function wrapper, NO markdown fences, NO trailing extra "}"). NEVER draw plain flat ovals, single-circle domes, or bare stick figures — strictly match Studio 2.5D depth: multi-stop gradients, bezier/quadratic organic silhouettes, dark `#0f172a` ink outlines (`lineWidth: 1.6 * scale`), shading, `drawRimLight`, and `glowCtx` bloom on glowing features. Wrap in `ctx.save(); ... ctx.restore();`.',
+          'ART QUALITY RULE: Write 90-220 lines of rich, multi-layered Canvas2D code matching the craftsmanship of the ★ STARRED reference examples above (NO function wrapper, NO markdown fences, NO trailing extra "}"). NEVER draw plain flat ovals, single-circle domes, or bare stick figures — strictly match Studio 2.5D depth: multi-stop gradients (`createLinearGradient`/`createRadialGradient`), bezier/quadratic organic silhouettes, darkened far-side limbs (`#090d16` / deeper tones), dark `#0f172a` ink outlines (`lineWidth: 1.5 * scale`), articulated joints, `drawRimLight`, and `glowCtx` bloom on glowing features. Wrap in `ctx.save(); ... ctx.restore();`.',
           referenceExamples ? `STUDY THESE WORKING STUDIO LIBRARY EXAMPLES (match this anatomy & coding idiom):\n${referenceExamples}` : '',
           `Valid categories: ${ASSET_CATEGORIES.join(', ')}.`,
           prevCodeContext,
@@ -2260,7 +2260,7 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
             ? 'For background/overlay, draw across full canvas using `width`, `height`, `groundY`, `camX`, `t`, `scale`, `ctx`.'
             : 'For character/ground prop, (0,0) is ground contact directly under feet — draw upward into negative Y (about -45*scale to -85*scale tall). For held weapons/gear, center around (0,0).',
           'Variables in scope: `ctx`, `scale`, `t`, `anchors`, `state`, `action`, `recoilPulse`, `width`, `height`, `groundY`, `camX`, `helpers`. NEVER redeclare them with const/let/var.',
-          'Rules: (1) Include `// @actions: ...` tailored specifically to the creature/object. (2) Set >=2 distinct colors (`#0f172a` ink outline + rich gradient). (3) Normalize `const act = String(action || state?.action || "idle").toLowerCase();` and animate EVERY action clearly with `t`. (4) Valid JS body (NO markdown, NO trailing "}"). Wrap in `ctx.save(); ... ctx.restore();`.',
+          '2.5D ART QUALITY RULES: (1) Emit `// @format: layered_25d` and `// @actions: ...` tailored specifically to the subject. (2) Use multi-stop gradients (`createLinearGradient`/`createRadialGradient`), quadratic/bezier curves, dark `#0f172a` ink outlines, darkened far limbs, and >=4 shading colors — NEVER output flat blobs or stick figures. (3) Normalize `const act = String(action || state?.action || "idle").toLowerCase();` and animate EVERY action continuously with `t`. (4) Valid JS body (NO markdown, NO trailing "}"). Wrap in `ctx.save(); ... ctx.restore();`.',
           referenceExamples ? `REFERENCE STUDIO EXAMPLE:\n${referenceExamples}` : '',
           `Valid categories: ${ASSET_CATEGORIES.join(', ')}.`,
           prevCodeContext,
@@ -2304,10 +2304,10 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
     ];
 
     let parsed = await callOllamaStructured(baseUrl, model, messages, 'json', timeoutMs, 0.4, {
-      numCtx: 2048,
-      numPredict: 1200,
+      numCtx: 8192,
+      numPredict: 2600,
       cloudAi: options.cloudAi,
-      cloudMaxTokens: 3200,
+      cloudMaxTokens: 5200,
     });
     let candidateCode = sanitizeCustomDrawCode(
       stripRedeclaredScopeParams(typeof parsed?.drawCode === 'string' ? parsed.drawCode.trim() : '')
@@ -2341,7 +2341,7 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
           'json',
           timeoutMs,
           0.25,
-          { numCtx: 2048, numPredict: 950, cloudAi: options.cloudAi, cloudMaxTokens: 2800 }
+          { numCtx: 8192, numPredict: 2400, cloudAi: options.cloudAi, cloudMaxTokens: 4600 }
         );
         candidateCode = sanitizeCustomDrawCode(
           stripRedeclaredScopeParams(typeof parsed?.drawCode === 'string' ? parsed.drawCode.trim() : '')
@@ -2877,16 +2877,16 @@ function validateBlueprintSandbox(drawCode, assetRole = 'equipment', expectedAct
 
   const minPrims =
     assetRole === 'character'
-      ? 16
+      ? 20
       : assetRole === 'background'
-      ? 12
+      ? 14
       : assetRole === 'equipment'
       ? 8
       : 6;
   if (baseCalls < minPrims) {
     throw new Error(`Stage 2 Detail Audit failed: too few primitives (${baseCalls} draw calls < ${minPrims}) — needs multi-layered 2.5D anatomy`);
   }
-  const minColors = assetRole === 'character' || assetRole === 'background' ? 3 : 2;
+  const minColors = assetRole === 'character' || assetRole === 'background' ? 4 : 2;
   if (usedColors.size < minColors) {
     throw new Error(`Stage 2 Detail Audit failed: Blueprint lacks multi-color shading/detail (${usedColors.size} < ${minColors})`);
   }
@@ -3336,7 +3336,8 @@ export async function synthesizeStoryAssets(scriptPlan, options = {}) {
           baseUrl: options.baseUrl,
           model: options.model,
           cloudAi: options.cloudAi,
-          timeoutMs: 38000,
+          packAssetIds: options.packAssetIds,
+          timeoutMs: 42000,
         });
         if (forged?.drawCode && !forged.compileError) {
           bp = forged;

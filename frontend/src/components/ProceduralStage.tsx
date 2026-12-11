@@ -1935,6 +1935,7 @@ export function ProceduralStage({
         {
           assetCatalog: synthCatalog,
           persistToLibrary: false,
+          packAssetIds: scopedPackCatalog.map((a) => a.id),
           baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
           model: selectedModel,
           cloudAi: synthCloudCfg,
@@ -2013,6 +2014,7 @@ export function ProceduralStage({
           assetCatalog: expandedCatalog,
           executeGeneration: true,
           allowAiSynthesis: true,
+          packAssetIds: scopedPackCatalog.map((a) => a.id),
           baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
           model: selectedModel,
           cloudAi: synthCloudCfg,
