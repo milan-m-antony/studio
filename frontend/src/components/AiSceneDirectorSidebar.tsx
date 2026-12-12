@@ -1122,103 +1122,112 @@ export function AiSceneDirectorSidebar({
                             <div className="flex flex-wrap gap-1">
                               {(
                                 [
-                                  ['enableVoiceover', 'Voice', Volume2],
-                                  ['enableMusic', 'Music', Music],
-                                  ['enableCaptions', 'Captions', Subtitles],
-                                  ['enableTitleOverlay', 'Title', Type],
-                                  ['enableSpeechBubbles', 'Bubbles', MessageSquare],
-                                  ['autoExportMp4', 'Auto .MP4', Film],
+                                  ['enableVoiceover', 'Voice', Volume2, 'AI Edge-TTS spoken narration synced to every scene (turn off for silent animation)'],
+                                  ['enableMusic', 'Music', Music, 'Copyright-free background soundtrack + beat-matched ZzFX sound effects'],
+                                  ['enableCaptions', 'Captions', Subtitles, 'Kinetic word-by-word subtitles rendered directly into the video'],
+                                  ['enableTitleOverlay', 'Title', Type, 'Bold opening title banner card shown at the start of the video'],
+                                  ['enableSpeechBubbles', 'Bubbles', MessageSquare, 'Comic speech bubbles shown above characters on dialogue scenes'],
+                                  ['autoExportMp4', 'Auto .MP4', Film, 'Automatically export & save final .MP4 to Gallery right after rendering'],
                                 ] as const
-                              ).map(([key, label, Icon]) => {
+                              ).map(([key, label, Icon, tip]) => {
                                 const active = automation[key];
                                 return (
-                                  <button
-                                    key={key}
-                                    type="button"
-                                    onClick={() => {
-                                      const nextVal = !automation[key];
-                                      setAutomation((a) => ({ ...a, [key]: nextVal }));
-                                      const scenePatchMap: Partial<ProceduralSceneState> =
-                                        key === 'enableMusic'
-                                          ? { musicEnabled: nextVal }
-                                          : key === 'enableCaptions'
-                                          ? { captionEnabled: nextVal }
-                                          : key === 'enableTitleOverlay'
-                                          ? { titleOverlayEnabled: nextVal }
-                                          : key === 'enableSpeechBubbles'
-                                          ? { speechBubblesEnabled: nextVal }
-                                          : {};
-                                      if (Object.keys(scenePatchMap).length > 0) {
-                                        if (onPatchScene) {
-                                          onPatchScene(scenePatchMap);
-                                        } else {
-                                          onLoadSceneState({ ...sceneState, ...scenePatchMap });
+                                  <WarmTooltip key={key} content={tip} side="top">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextVal = !automation[key];
+                                        setAutomation((a) => ({ ...a, [key]: nextVal }));
+                                        const scenePatchMap: Partial<ProceduralSceneState> =
+                                          key === 'enableMusic'
+                                            ? { musicEnabled: nextVal }
+                                            : key === 'enableCaptions'
+                                            ? { captionEnabled: nextVal }
+                                            : key === 'enableTitleOverlay'
+                                            ? { titleOverlayEnabled: nextVal }
+                                            : key === 'enableSpeechBubbles'
+                                            ? { speechBubblesEnabled: nextVal }
+                                            : {};
+                                        if (Object.keys(scenePatchMap).length > 0) {
+                                          if (onPatchScene) {
+                                            onPatchScene(scenePatchMap);
+                                          } else {
+                                            onLoadSceneState({ ...sceneState, ...scenePatchMap });
+                                          }
                                         }
-                                      }
-                                    }}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                                      active
-                                        ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
-                                        : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                                    }`}
-                                  >
-                                    <Icon className="h-2.5 w-2.5" />
-                                    <span>{label}</span>
-                                  </button>
+                                      }}
+                                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                        active
+                                          ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
+                                          : 'border-zinc-200 dark:border-white/10 text-zinc-500'
+                                      }`}
+                                    >
+                                      <Icon className="h-2.5 w-2.5" />
+                                      <span>{label}</span>
+                                    </button>
+                                  </WarmTooltip>
                                 );
                               })}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setAutomation((a) => ({ ...a, enableAiStage: a.enableAiStage === false }))
-                                }
-                                title="AI Diorama (Code Engine): when active, uses Gemini/Ollama to synthesize a bespoke interactive scene with matching props & events for $0 extra"
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                                  automation.enableAiStage !== false
-                                    ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                    : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                                }`}
+                              <WarmTooltip
+                                content="Code Engine AI Diorama: uses Gemini/Ollama ($0 extra) to generate bespoke interactive props & actions for your exact script"
+                                side="top"
                               >
-                                <Code2 className="h-2.5 w-2.5" />
-                                <span>AI Diorama</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const isVisualOnly = !automation.enableVoiceover && automation.enableMusic;
-                                  const nextVisualOnly = !isVisualOnly;
-                                  const nextVoice = !nextVisualOnly;
-                                  const nextStyle = nextVisualOnly ? 'bold' : automation.captionStyle;
-                                  setAutomation((a) => ({
-                                    ...a,
-                                    enableVoiceover: nextVoice,
-                                    enableMusic: true,
-                                    enableCaptions: true,
-                                    captionStyle: nextStyle,
-                                    enableTitleOverlay: false,
-                                  }));
-                                  const visualPatch: Partial<ProceduralSceneState> = {
-                                    musicEnabled: true,
-                                    captionEnabled: true,
-                                    captionStyle: nextStyle,
-                                    titleOverlayEnabled: false,
-                                  };
-                                  if (onPatchScene) {
-                                    onPatchScene(visualPatch);
-                                  } else {
-                                    onLoadSceneState({ ...sceneState, ...visualPatch });
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAutomation((a) => ({ ...a, enableAiStage: a.enableAiStage === false }))
                                   }
-                                }}
-                                title="Silent Animation + Bold Animated Text + Music/SFX (No Voiceover — toggle Captions/Title individually if desired)"
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                                  !automation.enableVoiceover && automation.enableMusic
-                                    ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300'
-                                    : 'border-zinc-200 dark:border-white/10 text-zinc-500 hover:border-cyan-400/60'
-                                }`}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                    automation.enableAiStage !== false
+                                      ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                      : 'border-zinc-200 dark:border-white/10 text-zinc-500'
+                                  }`}
+                                >
+                                  <Code2 className="h-2.5 w-2.5" />
+                                  <span>AI Diorama</span>
+                                </button>
+                              </WarmTooltip>
+                              <WarmTooltip
+                                content="Animation + Bold Text + Music/SFX preset with Voiceover OFF (viral Shorts style)"
+                                side="top"
                               >
-                                <Sparkles className="h-2.5 w-2.5" />
-                                <span>Visual-Only</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const isVisualOnly = !automation.enableVoiceover && automation.enableMusic;
+                                    const nextVisualOnly = !isVisualOnly;
+                                    const nextVoice = !nextVisualOnly;
+                                    const nextStyle = nextVisualOnly ? 'bold' : automation.captionStyle;
+                                    setAutomation((a) => ({
+                                      ...a,
+                                      enableVoiceover: nextVoice,
+                                      enableMusic: true,
+                                      enableCaptions: true,
+                                      captionStyle: nextStyle,
+                                      enableTitleOverlay: false,
+                                    }));
+                                    const visualPatch: Partial<ProceduralSceneState> = {
+                                      musicEnabled: true,
+                                      captionEnabled: true,
+                                      captionStyle: nextStyle,
+                                      titleOverlayEnabled: false,
+                                    };
+                                    if (onPatchScene) {
+                                      onPatchScene(visualPatch);
+                                    } else {
+                                      onLoadSceneState({ ...sceneState, ...visualPatch });
+                                    }
+                                  }}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                    !automation.enableVoiceover && automation.enableMusic
+                                      ? 'border-cyan-400 bg-cyan-500/20 text-cyan-300'
+                                      : 'border-zinc-200 dark:border-white/10 text-zinc-500 hover:border-cyan-400/60'
+                                  }`}
+                                >
+                                  <Sparkles className="h-2.5 w-2.5" />
+                                  <span>Visual-Only</span>
+                                </button>
+                              </WarmTooltip>
                             </div>
 
                             <div className="grid grid-cols-3 gap-1">
