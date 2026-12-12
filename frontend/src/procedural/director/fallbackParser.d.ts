@@ -63,6 +63,7 @@ export interface StoryProposal {
   storyIdeas?: StoryIdeaItem[];
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
+  endingQuote?: string;
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;
@@ -90,6 +91,7 @@ export interface StoryScriptPlan {
   error?: string;
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
+  endingQuote?: string;
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;

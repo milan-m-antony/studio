@@ -197,15 +197,51 @@ export function drawVolumetricSpotlightCone(ctx, topX, topY, botX, botY, spreadW
 }
 
 /**
- * Crisp rounded Comic Speech Bubble (`"WITH THESE GRADES..."`, `"NOT WORTH IT"`).
+ * Renders optional closing centered lesson / quote overlay (`viral2` end frame style).
  */
-export function drawComicSpeechBubble(ctx, x, y, text, scale = 1, maxW = 190, pointerDir = 'down') {
+export function drawEndingQuoteCard(ctx, W, H, scale, quoteText, alpha = 1) {
+  const clean = String(quoteText || '').trim();
+  if (!clean || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  const fSize = Math.round(12.5 * scale);
+  ctx.font = `800 ${fSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const maxW = W * 0.84;
+  const lines = drawWrappedLines(ctx, clean.toUpperCase(), maxW - 24 * scale);
+  const lineH = fSize * 1.38;
+  const blockH = lines.length * lineH;
+  const cardW = maxW;
+  const cardH = blockH + 26 * scale;
+  const cy = H * 0.23;
+
+  ctx.fillStyle = 'rgba(4, 6, 14, 0.72)';
+  ctx.strokeStyle = 'rgba(245, 206, 78, 0.45)';
+  ctx.lineWidth = Math.max(1.2, 1.5 * scale);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(W * 0.5 - cardW * 0.5, cy - cardH * 0.5, cardW, cardH, 10 * scale);
+  else ctx.rect(W * 0.5 - cardW * 0.5, cy - cardH * 0.5, cardW, cardH);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f8fafc';
+  for (let i = 0; i < lines.length; i++) {
+    ctx.fillText(lines[i], W * 0.5, cy - blockH * 0.5 + lineH * (i + 0.5));
+  }
+  ctx.restore();
+}
+
+/**
+ * Crisp rounded Comic Speech Bubble (`"WHY EVEN TRY?"`, `"KEEP KICKING."`).
+ */
+export function drawComicSpeechBubble(ctx, x, y, text, scale = 1, maxW = 200, pointerDir = 'down') {
   const clean = String(text || '').trim();
   if (!clean) return;
   ctx.save();
-  const fontSize = Math.round(10.5 * scale);
-  ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
-  const lines = drawWrappedLines(ctx, clean.toUpperCase(), maxW - 18 * scale);
+  const fontSize = Math.round(11.2 * scale);
+  ctx.font = `800 ${fontSize}px ui-monospace, SFMono-Regular, Inter, sans-serif`;
+  const lines = drawWrappedLines(ctx, clean.toUpperCase(), maxW - 22 * scale);
   if (!lines.length) {
     ctx.restore();
     return;
@@ -504,7 +540,7 @@ export function renderMetaphorStoryLayout({
     t,
     width: W,
     height: H,
-    scale: scale * (isPortrait ? 0.94 : 1.05),
+    scale: scale * (isPortrait ? 1.12 : 1.15),
     skinId: heroCharAsset ? state.skinId || 'default' : 'luminescent_minimal',
     minimalChiaroscuro: !heroCharAsset && !isLightStyle,
     palette,
@@ -524,7 +560,315 @@ export function renderMetaphorStoryLayout({
   let stageGroundY = H * 0.68;
   let stageHeroX = W * 0.72;
 
-  if (layout === 'split_lr') {
+  if (layout === 'diorama' && theme === 'underwater_chains') {
+    const waterTopY = H * 0.24;
+    const seaFloorY = H * 0.86;
+    stageGroundY = seaFloorY;
+    const waterGrad = ctx.createLinearGradient(0, waterTopY, 0, H);
+    waterGrad.addColorStop(0, '#0c4a6e');
+    waterGrad.addColorStop(0.55, '#082f49');
+    waterGrad.addColorStop(0.85, '#06192b');
+    waterGrad.addColorStop(1, '#1c1208');
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(0, waterTopY, W, H - waterTopY);
+    ctx.fillStyle = '#291c0d';
+    ctx.fillRect(0, seaFloorY, W, H - seaFloorY);
+
+    // Light shafts penetrating water
+    drawVolumetricSpotlightCone(ctx, W * 0.34, waterTopY, W * 0.26, seaFloorY, W * 0.22, '56,189,248', 0.14, t, scale);
+    drawVolumetricSpotlightCone(ctx, W * 0.72, waterTopY, W * 0.74, seaFloorY, W * 0.26, '125,211,252', 0.18 + payoffT * 0.12, t + 1, scale);
+
+    // Animated water surface wave
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.75)';
+    ctx.lineWidth = 2.4 * scale;
+    ctx.beginPath();
+    for (let wx = 0; wx <= W; wx += 18 * scale) {
+      const wy = waterTopY + Math.sin(wx * 0.03 + t * 4.2) * 3.5 * scale;
+      if (wx === 0) ctx.moveTo(wx, wy);
+      else ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+
+    // Sea floor weeds
+    ctx.strokeStyle = '#15803d';
+    ctx.lineWidth = 2.6 * scale;
+    for (let sIdx = 0; sIdx < 6; sIdx++) {
+      const sx = W * (0.12 + sIdx * 0.15);
+      const sw = Math.sin(t * 2.1 + sIdx) * 8 * scale;
+      ctx.beginPath();
+      ctx.moveTo(sx, seaFloorY);
+      ctx.quadraticCurveTo(sx + sw, seaFloorY - 26 * scale, sx + sw * 1.4, seaFloorY - 48 * scale);
+      ctx.stroke();
+    }
+
+    // Left (Quitting) vs Right (Giving 120% -> chain snap -> breakthrough)
+    const snapTimeFrac = 0.62;
+    const isSnapped = normT >= snapTimeFrac;
+    const leftX = W * 0.27;
+    const rightX = W * 0.73;
+    const leftY = normT < 0.4 ? lerp(seaFloorY - 48 * scale, seaFloorY - 68 * scale, normT / 0.4) : lerp(seaFloorY - 68 * scale, seaFloorY - 6 * scale, smoothstep(0.4, 0.75, normT));
+    const rightY = !isSnapped
+      ? lerp(seaFloorY - 46 * scale, waterTopY + 54 * scale, smoothstep(0.0, snapTimeFrac, normT))
+      : lerp(waterTopY + 54 * scale, waterTopY - 8 * scale, easeInOutCubic(smoothstep(snapTimeFrac, snapTimeFrac + 0.14, normT)));
+    stageHeroX = rightX;
+
+    // Iron weights + articulated chain links
+    const drawChainToWeight = (ax, ay, floorY, snapped) => {
+      const ballR = 14 * scale;
+      const bx = ax;
+      const by = floorY - ballR;
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.6 * scale;
+      ctx.beginPath();
+      ctx.arc(bx, by, ballR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      const endY = snapped ? lerp(ay + 8 * scale, by - 14 * scale, smoothstep(snapTimeFrac, snapTimeFrac + 0.16, normT)) : ay + 6 * scale;
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2.2 * scale;
+      const links = 7;
+      for (let k = 0; k < links; k++) {
+        const f0 = k / links;
+        const f1 = (k + 0.72) / links;
+        const y0 = lerp(by - ballR, endY, f0);
+        const y1 = lerp(by - ballR, endY, f1);
+        ctx.beginPath();
+        ctx.ellipse(bx + Math.sin(k * 1.4) * 2 * scale, (y0 + y1) * 0.5, 3 * scale, Math.max(4 * scale, Math.abs(y1 - y0) * 0.55), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    };
+    drawChainToWeight(leftX, leftY, seaFloorY, false);
+    drawChainToWeight(rightX, rightY, seaFloorY, isSnapped);
+
+    // Rising breath bubbles
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+    ctx.lineWidth = 1.2 * scale;
+    for (let b = 0; b < 8; b++) {
+      const bProg = (t * 0.45 + b * 0.17) % 1;
+      const side = b % 2 === 0 ? leftX : rightX;
+      const bby = lerp(b % 2 === 0 ? leftY - 40 * scale : rightY - 40 * scale, waterTopY + 4 * scale, bProg);
+      if (bby > waterTopY) {
+        ctx.beginPath();
+        ctx.arc(side + Math.sin(t * 5 + b) * 7 * scale, bby, (2.2 + (b % 3)) * scale, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // Chain snap spark + surface breach sun halo
+    if (isSnapped && normT < snapTimeFrac + 0.14) {
+      const spR = (12 + (normT - snapTimeFrac) * 180) * scale;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.2 * scale;
+      for (let sp = 0; sp < 8; sp++) {
+        const a = (sp / 8) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(rightX + Math.cos(a) * spR * 0.4, waterTopY + 56 * scale + Math.sin(a) * spR * 0.4);
+        ctx.lineTo(rightX + Math.cos(a) * spR, waterTopY + 56 * scale + Math.sin(a) * spR);
+        ctx.stroke();
+      }
+    }
+    if (isSnapped) {
+      const haloA = smoothstep(snapTimeFrac + 0.08, 0.88, normT);
+      const sunHalo = ctx.createRadialGradient(rightX, waterTopY - 26 * scale, 8 * scale, rightX, waterTopY - 26 * scale, 96 * scale);
+      sunHalo.addColorStop(0, `rgba(253, 224, 71, ${(0.85 * haloA).toFixed(3)})`);
+      sunHalo.addColorStop(0.55, `rgba(251, 191, 36, ${(0.25 * haloA).toFixed(3)})`);
+      sunHalo.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = sunHalo;
+      ctx.beginPath();
+      ctx.arc(rightX, waterTopY - 26 * scale, 96 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawStageActor({
+      ctx,
+      charOptsBase,
+      ...sharedActorEnv,
+      charAsset: oppCharAsset,
+      x: leftX,
+      groundY: leftY + 18 * scale,
+      customColor: normT > 0.45 ? '#64748b' : '#facc15',
+      facing: 1,
+      metaphorPose: normT > 0.55 ? 'slump_sit' : 'auto',
+      actionHint: normT > 0.55 ? 'idle' : 'walk',
+    });
+    drawStageActor({
+      ctx,
+      charOptsBase: { ...charOptsBase, rimLightColor: isSnapped ? '#fef08a' : '#7dd3fc' },
+      ...sharedActorEnv,
+      charAsset: heroCharAsset,
+      x: rightX,
+      groundY: rightY + 18 * scale,
+      customColor: isSnapped ? '#fde047' : '#f8fafc',
+      facing: -1,
+      metaphorPose: isSnapped ? 'auto' : 'climb_stair',
+      celebrateT: isSnapped ? 1.0 : 0,
+      actionHint: isSnapped ? 'jump' : 'walk',
+      attachGear: true,
+    });
+
+    drawSafeHeaderLabel(ctx, state.leftLabel || 'QUITTING', leftX, H * 0.14, scale, '#94a3b8', isPortrait ? 13 : 16);
+    drawSafeHeaderLabel(ctx, state.rightLabel || 'GIVING 120%', rightX, H * 0.14, scale, '#F5CE4E', isPortrait ? 13 : 16);
+  } else if (layout === 'diorama' && theme === 'tunnel_gold') {
+    const surfaceY = H * 0.36;
+    const caveFloorY = H * 0.72;
+    stageGroundY = surfaceY;
+    stageHeroX = W * 0.56;
+
+    // Twilight sunset sky + dark silhouetted mountains
+    const twSky = ctx.createLinearGradient(0, 0, 0, surfaceY);
+    twSky.addColorStop(0, '#1e1b4b');
+    twSky.addColorStop(0.55, '#6b2149');
+    twSky.addColorStop(1, '#d97706');
+    ctx.fillStyle = twSky;
+    ctx.fillRect(0, 0, W, surfaceY);
+    const sunGrad = ctx.createRadialGradient(W * 0.18, surfaceY - 12 * scale, 6 * scale, W * 0.18, surfaceY - 12 * scale, 66 * scale);
+    sunGrad.addColorStop(0, '#fef08a');
+    sunGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(W * 0.18, surfaceY - 12 * scale, 66 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Underground earth strata + excavated shaft + tunnel
+    const soilGrad = ctx.createLinearGradient(0, surfaceY, 0, H);
+    soilGrad.addColorStop(0, '#451a03');
+    soilGrad.addColorStop(1, '#1c0b02');
+    ctx.fillStyle = soilGrad;
+    ctx.fillRect(0, surfaceY, W, H - surfaceY);
+    // Upper sloped hillside on right holding boulders
+    ctx.fillStyle = '#57280a';
+    ctx.beginPath();
+    ctx.moveTo(W * 0.44, surfaceY);
+    ctx.lineTo(W, surfaceY - 82 * scale);
+    ctx.lineTo(W, surfaceY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Vertical shaft + horizontal underground chamber
+    const shaftX = W * 0.34;
+    const shaftW = 48 * scale;
+    ctx.fillStyle = '#090604';
+    ctx.fillRect(shaftX, surfaceY - 2 * scale, shaftW, caveFloorY - surfaceY + 4 * scale);
+    ctx.beginPath();
+    ctx.roundRect(shaftX, surfaceY + 52 * scale, W * 0.44, caveFloorY - (surfaceY + 52 * scale), 18 * scale);
+    ctx.fill();
+
+    // Wooden ladder inside vertical shaft
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 2.4 * scale;
+    const ladX1 = shaftX + 8 * scale;
+    const ladX2 = shaftX + 26 * scale;
+    ctx.beginPath();
+    ctx.moveTo(ladX1, surfaceY);
+    ctx.lineTo(ladX1, caveFloorY);
+    ctx.moveTo(ladX2, surfaceY);
+    ctx.lineTo(ladX2, caveFloorY);
+    for (let ry = surfaceY + 12 * scale; ry < caveFloorY; ry += 16 * scale) {
+      ctx.moveTo(ladX1, ry);
+      ctx.lineTo(ladX2, ry);
+    }
+    ctx.stroke();
+
+    // Labeled rolling boulders on slope (`ILLNESS`, `DEBT`, `LONELINESS`, `FAILURE`)
+    const rockWords = ['ILLNESS', 'DEBT', 'LONELINESS', 'FAILURE'];
+    const escapeProg = smoothstep(0.76, 0.92, normT);
+    const beamDropped = escapeProg > 0.15;
+    rockWords.forEach((lbl, rIdx) => {
+      const rockAppearsAt = rIdx * 0.12;
+      if (normT < rockAppearsAt && rIdx > 0) return;
+      const baseRx = W * (0.49 + rIdx * 0.12);
+      const baseRy = surfaceY - (6 + rIdx * 24) * scale;
+      const rx = beamDropped ? lerp(baseRx, shaftX + shaftW * 0.5, Math.min(1, escapeProg * 1.15)) : baseRx;
+      const ry = beamDropped ? lerp(baseRy, caveFloorY - (12 + rIdx * 24) * scale, Math.pow(escapeProg, 1.3)) : baseRy;
+      const rr = (15 + (rIdx % 2) * 3) * scale;
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6 * scale;
+      ctx.beginPath();
+      ctx.arc(rx, ry, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawSafeHeaderLabel(ctx, lbl, rx, ry, scale * 0.65, '#f8fafc', 8);
+    });
+
+    // Bracing timber beam held until couple reunites
+    if (!beamDropped) {
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 4.2 * scale;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.25, surfaceY - 38 * scale);
+      ctx.lineTo(W * 0.45, surfaceY - 12 * scale);
+      ctx.stroke();
+    }
+
+    // Glowing gold nugget strike at right end of cave
+    const strikeGold = normT >= 0.62;
+    const goldTaken = normT >= 0.66;
+    const goldX = goldTaken
+      ? normT < 0.78
+        ? lerp(W * 0.71, ladX1 + 8 * scale, (normT - 0.66) / 0.12)
+        : W * 0.28
+      : W * 0.71;
+    const goldY = goldTaken
+      ? normT < 0.78
+        ? caveFloorY - 26 * scale
+        : lerp(caveFloorY - 26 * scale, surfaceY - 26 * scale, smoothstep(0.7, 0.82, normT))
+      : caveFloorY - 20 * scale;
+    const gGlow = ctx.createRadialGradient(goldX, goldY, 2 * scale, goldX, goldY, (strikeGold ? 46 : 26) * scale);
+    gGlow.addColorStop(0, 'rgba(253, 224, 71, 0.92)');
+    gGlow.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = gGlow;
+    ctx.beginPath();
+    ctx.arc(goldX, goldY, (strikeGold ? 46 : 26) * scale, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(goldX, goldY, 7.5 * scale, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Underground miner hero -> climbs ladder -> embraces partner
+    const minerX = !goldTaken ? W * 0.56 : normT < 0.78 ? lerp(W * 0.56, ladX1 + 8 * scale, (normT - 0.66) / 0.12) : W * 0.30;
+    const minerY = normT < 0.70 ? caveFloorY : lerp(caveFloorY, surfaceY, smoothstep(0.7, 0.82, normT));
+    drawStageActor({
+      ctx,
+      charOptsBase,
+      ...sharedActorEnv,
+      charAsset: oppCharAsset,
+      x: W * 0.22,
+      groundY: surfaceY,
+      customColor: '#f8fafc',
+      facing: 1,
+      metaphorPose: beamDropped ? 'auto' : 'push_boulder',
+      celebrateT: beamDropped ? 0.9 : 0,
+      actionHint: beamDropped ? 'idle' : 'guard',
+    });
+    drawStageActor({
+      ctx,
+      charOptsBase,
+      ...sharedActorEnv,
+      charAsset: heroCharAsset,
+      x: minerX,
+      groundY: minerY,
+      customColor: '#ffffff',
+      facing: !goldTaken ? 1 : -1,
+      combatPunch: !strikeGold ? Math.max(0, Math.sin(t * 8.2)) : 0,
+      celebrateT: beamDropped ? 1.0 : 0,
+      actionHint: !strikeGold ? 'attack' : normT < 0.82 ? 'walk' : 'idle',
+      attachGear: true,
+    });
+    if (beamDropped) {
+      for (let h = 0; h < 3; h++) {
+        const hy = surfaceY - (64 + h * 11 + Math.sin(t * 4 + h) * 4) * scale;
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(W * (0.24 + h * 0.025), hy, 3.2 * scale, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    drawSafeHeaderLabel(ctx, state.leftLabel || 'PARTNER', W * 0.20, surfaceY - 76 * scale, scale * 0.75, '#f8fafc', 9);
+    drawSafeHeaderLabel(ctx, state.rightLabel || 'DIGGER', minerX, minerY - 76 * scale, scale * 0.75, '#fde047', 9);
+  } else if (layout === 'split_lr') {
     const gY = H * 0.68;
     // Left vs Right volumetric overhead spotlights
     drawVolumetricSpotlightCone(ctx, W * 0.25, 0, W * 0.25, gY, W * 0.36, theme === 'campfire' ? '249,115,22' : '203,213,225', 0.22 - payoffT * 0.09, t, scale);
@@ -1069,6 +1413,10 @@ export function renderMetaphorStoryLayout({
 
   if (state.watermarkText) {
     drawSafeHeaderLabel(ctx, state.watermarkText, W * 0.5, H * (isPortrait ? 0.68 : 0.84), scale, 'rgba(255,255,255,0.36)', 9);
+  }
+
+  if (state.endingQuote && payoffT > 0.35) {
+    drawEndingQuoteCard(ctx, W, H, scale, state.endingQuote, smoothstep(0.35, 0.7, payoffT));
   }
 
   // Captions kept cleanly inside Shorts Safe Zone (above bottom 22% UI buttons)

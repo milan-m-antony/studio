@@ -591,7 +591,7 @@ export function detectMetaphorConfigFromPrompt(promptText) {
   }
 
   const vsMatch = raw.match(/\b([a-z0-9][a-z0-9 '&-]{1,22})\s+(?:vs\.?|versus|over)\s+([a-z0-9][a-z0-9 '&-]{1,22})/i);
-  const isMindsetKeywords = /\b(working hard|working smart|consistency|intensity|ego|confidence|boss|leader|grades|doctor|trust the timing|boulder|not worth it|fail stairs|tree roots|cutaway|mindset|discipline|simply animated|chiaroscuro|split screen|split-screen)\b/.test(p);
+  const isMindsetKeywords = /\b(working hard|working smart|consistency|intensity|ego|confidence|boss|leader|grades|doctor|trust the timing|boulder|not worth it|fail stairs|tree roots|cutaway|mindset|discipline|simply animated|chiaroscuro|split screen|split-screen|underwater|giving 120|one more kick|chained swimmer|tunnel.*gold|digging.*gold|pickaxe)\b/.test(p);
 
   if (!vsMatch && !isMindsetKeywords) {
     return null;
@@ -607,7 +607,27 @@ export function detectMetaphorConfigFromPrompt(promptText) {
   let timelapseCounter = { enabled: true, prefix: 'DAY ', startVal: 1, endVal: 365, unit: '' };
   let bubbleSetup = 'NOT WORTH IT';
 
-  if (/\b(boss|leader|rope|pull|workers|team)\b/.test(p)) {
+  if (/\b(underwater|giving 120|one more kick|chained|swim|drown|ocean chain)\b/.test(p)) {
+    storyLayout = 'diorama';
+    metaphorTheme = 'underwater_chains';
+    leftLabel = 'QUITTING';
+    rightLabel = 'GIVING 120%';
+    title = vsMatch ? `${vsMatch[1].trim()} vs ${vsMatch[2].trim()}` : 'Quitting vs Giving 120%';
+    synopsis = 'Chained underwater, one stops kicking while the other refuses to quit until the chain snaps and breaks through to sunlight.';
+    musicStyle = 'epic_drive';
+    timelapseCounter = { enabled: false, prefix: '', startVal: 1, endVal: 10, unit: '' };
+    bubbleSetup = 'ONE MORE KICK!';
+  } else if (/\b(tunnel|pickaxe|gold nugget|husband.*wife|illness.*debt|digging.*gold)\b/.test(p)) {
+    storyLayout = 'diorama';
+    metaphorTheme = 'tunnel_gold';
+    leftLabel = 'LOYALTY';
+    rightLabel = 'PERSEVERANCE';
+    title = 'Hold the Line Together';
+    synopsis = 'Above ground one braces crashing boulders of adversity while below ground the other digs steadily until striking gold together.';
+    musicStyle = 'minimal_piano';
+    timelapseCounter = { enabled: false, prefix: '', startVal: 1, endVal: 10, unit: '' };
+    bubbleSetup = 'NO.';
+  } else if (/\b(boss|leader|rope|pull|workers|team)\b/.test(p)) {
     storyLayout = 'split_tb';
     metaphorTheme = 'rope_pull';
     leftLabel = 'BOSS';

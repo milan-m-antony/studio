@@ -8,7 +8,8 @@ export type StoryLayoutId =
   | 'split_tb'
   | 'incline_climb'
   | 'cutaway_roots'
-  | 'interior_comic';
+  | 'interior_comic'
+  | 'diorama';
 
 export type VisualStyleId =
   | 'auto'
@@ -41,7 +42,9 @@ export type MetaphorThemeId =
   | 'trees_roots'
   | 'classroom'
   | 'basketball'
-  | 'rope_pull';
+  | 'rope_pull'
+  | 'underwater_chains'
+  | 'tunnel_gold';
 export type MetaphorPoseId =
   | 'auto'
   | 'push_boulder'
@@ -321,6 +324,8 @@ export interface ProceduralSceneState {
   customAssetActions?: Record<string, string>;
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
+  storyStageCode?: string;
+  endingQuote?: string;
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;

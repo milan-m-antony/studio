@@ -325,3 +325,28 @@ export function synthesizeStoryAssets(
     cloudAi?: CloudAiConfig;
   }
 ): Promise<StoryAssetSynthesisResult>;
+
+export function buildExternalStoryScriptPrompt(options?: {
+  assetCatalog?: StudioAsset[] | null;
+  activePackName?: string;
+  visualStyle?: string;
+  duration?: number;
+  orientation?: '9:16' | '16:9';
+}): string;
+
+export function generateStoryStageCodeWithAI(
+  scriptPlan: Partial<StoryScriptPlan>,
+  options?: {
+    assetCatalog?: StudioAsset[] | null;
+    baseUrl?: string;
+    model?: string;
+    cloudAi?: CloudAiConfig;
+    timeoutMs?: number;
+  }
+): Promise<{
+  storyStageCode: string;
+  endingQuote: string;
+  sfxEvents: Array<{ tPct: number; type: string; intensity: number }>;
+  model: string;
+  source: string;
+} | null>;

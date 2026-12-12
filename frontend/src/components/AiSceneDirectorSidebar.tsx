@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import {
   analyzeUploadedImageForForge,
+  buildExternalStoryScriptPrompt,
   prepareUploadedImageForVision,
   type UploadedImageDetection,
   type UploadedImageInfo,
@@ -70,6 +71,7 @@ export interface StoryAutomationOptions {
   enableTitleOverlay: boolean;
   enableSpeechBubbles: boolean;
   visualStyle: VisualStyleId;
+  enableAiStage?: boolean;
   autoExportMp4: boolean;
 }
 
@@ -316,6 +318,7 @@ export function AiSceneDirectorSidebar({
   const [jsonDraft, setJsonDraft] = useState('');
   const [jsonErr, setJsonErr] = useState('');
   const [copied, setCopied] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [savedForgeIds, setSavedForgeIds] = useState<Record<string, boolean>>({});
   const [selectedStoryAssetKeys, setSelectedStoryAssetKeys] = useState<Record<string, boolean>>({});
   const [savedStoryAssetMsgIds, setSavedStoryAssetMsgIds] = useState<Record<string, boolean>>({});
@@ -350,6 +353,7 @@ export function AiSceneDirectorSidebar({
     enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
     enableSpeechBubbles: false,
     visualStyle: sceneState.visualStyle || 'auto',
+    enableAiStage: true,
     autoExportMp4: false,
   });
 
@@ -1165,6 +1169,21 @@ export function AiSceneDirectorSidebar({
                               })}
                               <button
                                 type="button"
+                                onClick={() =>
+                                  setAutomation((a) => ({ ...a, enableAiStage: a.enableAiStage === false }))
+                                }
+                                title="AI Diorama (Code Engine): when active, uses Gemini/Ollama to synthesize a bespoke interactive scene with matching props & events for $0 extra"
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                  automation.enableAiStage !== false
+                                    ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'border-zinc-200 dark:border-white/10 text-zinc-500'
+                                }`}
+                              >
+                                <Code2 className="h-2.5 w-2.5" />
+                                <span>AI Diorama</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => {
                                   const isVisualOnly = !automation.enableVoiceover && automation.enableMusic;
                                   const nextVisualOnly = !isVisualOnly;
@@ -1732,6 +1751,47 @@ export function AiSceneDirectorSidebar({
         )}
 
         <form onSubmit={(e) => void handleSubmit(e)} className="flex gap-1.5">
+          {mode === 'story' && (
+            <WarmTooltip
+              content={
+                copiedPrompt
+                  ? 'Copied Script Format Prompt! Paste into ChatGPT/Gemini/Claude'
+                  : 'Copy Script Prompt for ChatGPT / Gemini / Claude (outputs Studio scene/SFX/style format)'
+              }
+              side="top"
+            >
+              <button
+                type="button"
+                onClick={async () => {
+                  const activePack = storyPacks.find((p) => p.id === activePackId);
+                  const promptStr = buildExternalStoryScriptPrompt({
+                    activePackName: activePack?.name || '',
+                    visualStyle: automation.visualStyle || sceneState.visualStyle || 'auto',
+                    duration: sceneState.duration || 30,
+                    orientation: sceneState.orientation || '9:16',
+                  });
+                  try {
+                    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                      await navigator.clipboard.writeText(promptStr);
+                    }
+                    setCopiedPrompt(true);
+                    window.setTimeout(() => setCopiedPrompt(false), 1800);
+                  } catch {
+                    setCopiedPrompt(false);
+                  }
+                }}
+                aria-label="Copy External AI Script Prompt"
+                className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[10px] font-bold transition-colors shrink-0 ${
+                  copiedPrompt
+                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                    : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E] hover:text-[#F5CE4E]'
+                }`}
+              >
+                {copiedPrompt ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedPrompt ? 'Copied' : 'AI Prompt'}</span>
+              </button>
+            </WarmTooltip>
+          )}
           {mode === 'forge' && (
             <>
               <input

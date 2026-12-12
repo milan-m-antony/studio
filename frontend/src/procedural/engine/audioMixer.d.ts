@@ -31,7 +31,13 @@ export type ZzfxViralPresetId =
   | 'viral_ding'
   | 'viral_whoosh'
   | 'viral_bass_drop'
-  | 'viral_riser';
+  | 'viral_riser'
+  | 'chain_snap'
+  | 'water_splash'
+  | 'pickaxe_hit'
+  | 'car_screech'
+  | 'door_slam'
+  | 'bell_ding';
 
 export const ZZFX_VIRAL_PRESETS: Readonly<Record<ZzfxViralPresetId, readonly number[]>>;
 

@@ -90,7 +90,7 @@ export const DEFAULT_HYBRID_FX = Object.freeze({
 
 export const VALID_PAN_TARGETS = ['auto', 'hero', 'opponent', 'center', 'wide_isolation', 'custom'];
 export const VALID_PARTICLE_MODES = ['preset', 'none', 'dust', 'rain', 'embers'];
-export const STORY_LAYOUTS = ['standard', 'split_lr', 'split_tb', 'incline_climb', 'cutaway_roots', 'interior_comic'];
+export const STORY_LAYOUTS = ['standard', 'split_lr', 'split_tb', 'incline_climb', 'cutaway_roots', 'interior_comic', 'diorama'];
 export const VISUAL_STYLES = [
   'auto',
   'story_pack_25d',
@@ -111,7 +111,7 @@ export const VISUAL_STYLE_META = Object.freeze({
   b5_explainer: { id: 'b5_explainer', label: 'B5 Char Explainer', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: true },
   b9_whiteboard: { id: 'b9_whiteboard', label: 'B9 Whiteboard', lightBg: true, accent: '#ef4444', ink: '#0f172a', useMetaphorInk: true },
 });
-export const METAPHOR_THEMES = ['auto', 'boulder', 'stairs', 'campfire', 'fishing', 'trees_roots', 'classroom', 'basketball', 'rope_pull'];
+export const METAPHOR_THEMES = ['auto', 'boulder', 'stairs', 'campfire', 'fishing', 'trees_roots', 'classroom', 'basketball', 'rope_pull', 'underwater_chains', 'tunnel_gold'];
 export const METAPHOR_POSES = ['auto', 'push_boulder', 'sit_chair', 'slump_sit', 'laugh_point', 'kneel_plant', 'climb_stair', 'shoot_hoop'];
 export const MUSIC_STYLES = ['auto', 'minimal_piano', 'dark_pulse', 'epic_drive', 'lofi_warm', 'cosmic_pad'];
 
@@ -187,6 +187,8 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   customAssetActions: {},
   storyLayout: 'standard',
   visualStyle: 'auto',
+  storyStageCode: '',
+  endingQuote: '',
   chiaroscuroMode: false,
   leftLabel: '',
   rightLabel: '',
@@ -1244,6 +1246,12 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
 
   if (typeof patch.storyLayout === 'string' && STORY_LAYOUTS.includes(patch.storyLayout)) {
     next.storyLayout = patch.storyLayout;
+  }
+  if (typeof patch.storyStageCode === 'string') {
+    next.storyStageCode = patch.storyStageCode.slice(0, 60000);
+  }
+  if (typeof patch.endingQuote === 'string') {
+    next.endingQuote = patch.endingQuote.trim().slice(0, 220);
   }
   if (typeof patch.visualStyle === 'string' && VISUAL_STYLES.includes(patch.visualStyle)) {
     next.visualStyle = patch.visualStyle;

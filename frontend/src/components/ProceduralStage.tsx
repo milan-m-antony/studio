@@ -42,6 +42,7 @@ import {
   discoverOllamaModels,
   forgeEquipmentWithAI,
   forgeImageToVectorCodeWithAI,
+  generateStoryStageCodeWithAI,
   parseDirectStoryJsonPrompt,
   proposeStoryWithAI,
   synthesizeStoryAssets,
@@ -2063,6 +2064,49 @@ export function ProceduralStage({
         (productionManifest.sceneShots || []).map((s) => [s.scene, s])
       );
 
+      // Optional Code Engine Story Diorama Stage (uses Gemini API key or Ollama at $0 extra cost)
+      let resolvedStageCode = '';
+      let resolvedStageSfx: Array<{ tPct: number; type: string; intensity: number }> = [];
+      let resolvedEndingQuote = scriptPlan.endingQuote || '';
+      const shouldTryAiStage =
+        automation.enableAiStage !== false &&
+        (scriptPlan.storyLayout || 'standard') === 'standard' &&
+        Boolean(synthCloudCfg || selectedModel);
+      if (shouldTryAiStage) {
+        setPipelinePhase({
+          active: true,
+          stage: 'dot_matrix',
+          headline: 'Directing Interactive Diorama',
+          subtext: 'Synthesizing story props, choreography & timed sound cues...',
+          progressPct: 48,
+          canStop: true,
+        });
+        const aiStage = await generateStoryStageCodeWithAI(
+          {
+            ...scriptPlan,
+            scenes: scaledShotsBase || scriptPlan.scenes || [],
+            visualStyle:
+              automation.visualStyle && automation.visualStyle !== 'auto'
+                ? automation.visualStyle
+                : scriptPlan.visualStyle || sceneState.visualStyle || 'auto',
+          },
+          {
+            assetCatalog: expandedCatalog,
+            baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
+            model: selectedModel,
+            cloudAi: synthCloudCfg,
+          }
+        );
+        if (ac.signal.aborted || genSessionId !== generationSessionIdRef.current) return;
+        if (aiStage?.storyStageCode) {
+          resolvedStageCode = aiStage.storyStageCode;
+          resolvedStageSfx = aiStage.sfxEvents || [];
+          if (!resolvedEndingQuote && aiStage.endingQuote) {
+            resolvedEndingQuote = aiStage.endingQuote;
+          }
+        }
+      }
+
       const bindingMap = new Map(
         (synth.sceneAssetBindings || []).map((b) => [b.scene, b])
       );
@@ -2070,6 +2114,21 @@ export function ProceduralStage({
         ? scaledShotsBase.map((s) => {
             const b = bindingMap.get(s.scene);
             const mShot = manifestShotMap.get(s.scene);
+            const stageMappedSfx =
+              resolvedStageSfx.length > 0 && Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start
+                ? resolvedStageSfx
+                    .filter((ev) => {
+                      const absT = ev.tPct * (scriptPlan.duration || 12);
+                      return absT >= s.start && absT <= s.end;
+                    })
+                    .map((ev) => ({
+                      tPct: Number(
+                        Math.max(0, Math.min(0.95, (ev.tPct * (scriptPlan.duration || 12) - s.start) / Math.max(0.25, s.end - s.start))).toFixed(2)
+                      ),
+                      type: ev.type,
+                      intensity: ev.intensity,
+                    }))
+                : [];
             const roleMatchedGenerated = savedGeneratedMeta
               .filter(
                 (item) =>
@@ -2086,6 +2145,7 @@ export function ProceduralStage({
                 ...roleMatchedGenerated,
               ])
             );
+            const mergedShotSfx = [...(mShot?.sfxEvents || []), ...stageMappedSfx];
             return {
               ...s,
               ...(mShot
@@ -2097,11 +2157,13 @@ export function ProceduralStage({
                     actors: mShot.actors,
                     interactions: mShot.interactions,
                     fxEvents: mShot.fxEvents,
-                    sfxEvents: mShot.sfxEvents,
+                    sfxEvents: mergedShotSfx,
                     environmentState: mShot.environmentState,
                     cameraPath: mShot.cameraPath,
                     transitionIn: mShot.transitionIn,
                   }
+                : mergedShotSfx.length > 0
+                ? { sfxEvents: mergedShotSfx }
                 : {}),
               activeAssetIds: mergedIds,
               focalEntity: mShot?.focalEntity || b?.focalEntity || 'auto',
@@ -2172,6 +2234,8 @@ export function ProceduralStage({
           automation.visualStyle && automation.visualStyle !== 'auto'
             ? automation.visualStyle
             : scriptPlan.visualStyle || sceneState.visualStyle || 'auto',
+        storyStageCode: resolvedStageCode,
+        endingQuote: resolvedEndingQuote,
         chiaroscuroMode: Boolean(scriptPlan.chiaroscuroMode || (scriptPlan.storyLayout && scriptPlan.storyLayout !== 'standard')),
         leftLabel: scriptPlan.leftLabel || '',
         rightLabel: scriptPlan.rightLabel || '',

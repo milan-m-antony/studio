@@ -1233,17 +1233,21 @@ function parseStructuredScreenplayToObj(raw) {
   }
   if (matches.length < 2) return null;
 
-  const titleMatch = text.match(/TITLE\s*:\s*([^\n]+?)(?=\s+(?:DURATION|ORIENTATION|FPS)\s*:|\s+SCENE\s+1\b|\r?\n|$)/i);
+  const titleMatch = text.match(/TITLE\s*:\s*([^\n]+?)(?=\s+(?:DURATION|ORIENTATION|FPS|STYLE|ENDING_QUOTE)\s*:|\s+SCENE\s+1\b|\r?\n|$)/i);
   const durMatch = text.match(/DURATION\s*:\s*(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)?/i);
   const oriMatch = text.match(/ORIENTATION\s*:\s*(9:16|16:9)/i);
   const fpsMatch = text.match(/FPS\s*:\s*(24|30|60)\b/i);
+  const styleMatch = text.match(/STYLE\s*:\s*([a-z0-9_]+)/i);
+  const quoteMatch = text.match(/ENDING_QUOTE\s*:\s*([^\n]+?)(?=\s+SCENE\s+1\b|\r?\n|$)/i);
   const title = titleMatch
     ? titleMatch[1].replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim() || titleMatch[1].trim()
     : 'Structured Story';
 
   const scenes = matches.map((cur, idx) => {
     const nextIdx = idx + 1 < matches.length ? matches[idx + 1].index : text.length;
-    const body = text.slice(cur.headerEnd, nextIdx).replace(/\s+/g, ' ').trim();
+    const rawBody = text.slice(cur.headerEnd, nextIdx);
+    const sfxInline = rawBody.match(/\[SFX\s*:\s*([^\]]+)\]/i);
+    const body = rawBody.replace(/\[SFX\s*:\s*[^\]]+\]/gi, '').replace(/\s+/g, ' ').trim();
     const low = `${cur.subtitle} ${body}`.toLowerCase();
     const start = Number.isFinite(cur.start) ? cur.start : idx * 8;
     const end = Number.isFinite(cur.end) ? cur.end : start + 8;
@@ -1258,6 +1262,9 @@ function parseStructuredScreenplayToObj(raw) {
       : /\b(space|cosmos|sun|orbit)\b/.test(low)
       ? 'cosmic'
       : undefined;
+    const sfxTypes = sfxInline
+      ? sfxInline[1].split(/[,;]+/).map((x) => x.trim().toLowerCase().replace(/\s+/g, '_')).filter(Boolean)
+      : [];
     return {
       scene: cur.num || idx + 1,
       role: idx === 0 ? 'hook' : idx === matches.length - 1 ? 'payoff_and_cta' : idx === matches.length - 2 ? 'climax' : 'build_up',
@@ -1267,6 +1274,7 @@ function parseStructuredScreenplayToObj(raw) {
       visual_direction: body || cur.subtitle,
       voiceover: body || cur.subtitle,
       ...(bgTheme ? { bgTheme } : {}),
+      ...(sfxTypes.length > 0 ? { sfxEvents: sfxTypes.map((tp, sIdx) => ({ tPct: 0.15 + sIdx * 0.35, type: tp, intensity: 0.85 })) } : {}),
     };
   });
 
@@ -1275,6 +1283,8 @@ function parseStructuredScreenplayToObj(raw) {
     title,
     fps: fpsMatch ? Number(fpsMatch[1]) : 60,
     ...(oriMatch ? { orientation: oriMatch[1] } : {}),
+    ...(styleMatch ? { visualStyle: styleMatch[1].toLowerCase() } : {}),
+    ...(quoteMatch ? { endingQuote: quoteMatch[1].trim() } : {}),
     total_duration_seconds: explicitDur,
     scenes,
   };
@@ -1445,6 +1455,9 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     if (typeof s?.bgTheme === 'string' && s.bgTheme.trim()) {
       item.bgTheme = s.bgTheme.trim().toLowerCase();
     }
+    if (Array.isArray(s?.sfxEvents) && s.sfxEvents.length > 0) {
+      item.sfxEvents = s.sfxEvents;
+    }
     if (dlg.speaker) item.speaker = dlg.speaker;
     if (dlg.speechBubble) item.speechBubble = dlg.speechBubble;
     if (dlg.voice) item.voice = dlg.voice;
@@ -1483,6 +1496,8 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     template,
     mood,
     sceneTheme,
+    ...(typeof obj.visualStyle === 'string' && obj.visualStyle.trim() ? { visualStyle: obj.visualStyle.trim().toLowerCase() } : {}),
+    ...(typeof obj.endingQuote === 'string' && obj.endingQuote.trim() ? { endingQuote: obj.endingQuote.trim() } : {}),
     fps,
     orientation,
     duration: dur,
@@ -5206,6 +5221,187 @@ export async function detectAssetMetadataWithAI(drawCode, options = {}) {
         ? parsed.tags.map((t) => String(t).trim().toLowerCase()).filter(Boolean)
         : [],
       description: String(parsed.description || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds a copy-paste-ready External AI Script Prompt so users can ask ChatGPT / Gemini / Claude
+ * to generate scripts directly in Studio's native multi-scene + SFX + dialogue + style format.
+ */
+export function buildExternalStoryScriptPrompt({
+  assetCatalog = null,
+  activePackName = '',
+  visualStyle = 'auto',
+  duration = 30,
+  orientation = '9:16',
+} = {}) {
+  const cat = Array.isArray(assetCatalog) && assetCatalog.length ? assetCatalog : getAssetCatalog();
+  const customAssets = cat
+    .filter((a) => a && a.isCustom && a.name)
+    .slice(0, 12)
+    .map((a) => `${a.name} [${a.assetRole || 'prop'}]`)
+    .join(', ');
+
+  return [
+    'Write a viral high-retention YouTube Short script formatted STRICTLY for Studio so I can paste it straight into Studio without edits.',
+    '',
+    'FORMAT RULES (follow this exact header + scene structure):',
+    'TITLE: <Punchy curiosity-gap title>',
+    `DURATION: ${Math.max(12, Math.min(180, Number(duration) || 30))} SECONDS`,
+    `ORIENTATION: ${orientation === '16:9' ? '16:9' : '9:16'}`,
+    'FPS: 60',
+    `STYLE: ${visualStyle || 'auto'}`,
+    'ENDING_QUOTE: <Optional crisp 1-line moral or loop takeaway at the end>',
+    '',
+    'SCENE 1 — <SHORT PHASE TITLE> (0–4s)',
+    '<1-2 vivid sentences showing exact visual props, physical actions, and optional quoted dialogue like "Why even try?" — plus optional [SFX: viral_bass_drop] or [SFX: bell_ding, door_slam] tags.>',
+    '',
+    'SCENE 2 — ...',
+    '...',
+    '',
+    'AVAILABLE SFX TAGS: viral_bass_drop, viral_whoosh, viral_pop, viral_riser, viral_ding, chain_snap, water_splash, pickaxe_hit, car_screech, door_slam, bell_ding, gunfire, hoofbeats, explosion',
+    'AVAILABLE STYLES: story_pack_25d, a1_bw_white, a1_bw_black, a2_minimal_tech, a2_colorful_story, b5_explainer, b9_whiteboard',
+    activePackName ? `ACTIVE STORY PACK: ${activePackName}` : '',
+    customAssets ? `AVAILABLE STUDIO 2.5D ASSETS TO FEATURE: ${customAssets}` : '',
+    '',
+    'RETENTION RULES:',
+    '- Frame 1 (0–3s) MUST open with physical tension or a curiosity hook (zero generic filler like "chaos ensues").',
+    '- Describe concrete visual props & physical changes in every scene (objects breaking, opening, swinging, climbing, splashing, reacting).',
+    '- Put any spoken character lines in double quotes "..." so Studio renders speech bubbles & distinct character voices.',
+    '',
+    'MY TOPIC / IDEA: <Write your story topic here>',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * Code Engine Mode (0 cost with Gemini API key or Ollama):
+ * Synthesizes a bespoke interactive HTML5 <canvas> storyboard stage (`storyStageCode`)
+ * with synced `sfxEvents` and `speechBubbles` tailored to the exact script & assets.
+ */
+export async function generateStoryStageCodeWithAI(scriptPlan, options = {}) {
+  if (!scriptPlan || !Array.isArray(scriptPlan.scenes) || scriptPlan.scenes.length === 0) return null;
+  const useCloud = hasValidCloudAi(options.cloudAi);
+  const baseUrl = String(options.baseUrl || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
+  if (!useCloud && !baseUrl) return null;
+
+  try {
+    const model = useCloud
+      ? getCloudModelName(options.cloudAi)
+      : await resolveActiveModel(baseUrl, options.model);
+    if (!model) return null;
+
+    const dur = clampNumber(scriptPlan.duration, 8, 180, 30);
+    const catalog = Array.isArray(options.assetCatalog) ? options.assetCatalog : getAssetCatalog();
+    const customActors = catalog
+      .filter((a) => a && (a.assetRole === 'character' || a.gripType === 'mount') && a.drawCode)
+      .slice(0, 6)
+      .map((a, idx) => `renderCustomActor(${idx}, ...) => "${a.name}" (${a.category || 'Character'})`);
+
+    const sceneSummary = scriptPlan.scenes
+      .slice(0, 10)
+      .map((s) => `Scene ${s.scene} (${Number(s.start || 0).toFixed(1)}s–${Number(s.end || dur).toFixed(1)}s): ${s.visualCue || s.captionText || s.action}`)
+      .join('\n');
+
+    const sysPrompt = [
+      'You are Code Engine Diorama Director for Studio (HTML5 Canvas 2.5D storyteller).',
+      'Write a single continuous, deterministic HTML5 Canvas drawing script (`storyStageCode`) that animates EVERY physical prop, environment transition, camera framing, and character interaction described in this script across `t = 0..duration` (`progress = t / duration`).',
+      'IN SCOPE VARIABLES (NEVER redeclare `const width = ...`, `const ctx = ...`, `const t = ...`, etc.):',
+      '`ctx`, `width`, `height`, `groundY`, `t`, `duration`, `progress`, `scale`, `state`, `palette`, `activeShot`, `glowCtx`, `renderCustomActor`, `drawBubble`, `drawRimLight`.',
+      customActors.length > 0
+        ? `EQUIPPED CUSTOM 2.5D ACTORS (call \`renderCustomActor(index, { x, y: groundY, groundY, scale: scale, action: 'walk'|'run'|'idle'|'attack'|'jump', facing: 1|-1 })\` so your diorama features the user's real Pack characters!): ${customActors.join('; ')}`
+        : 'Draw expressive, smooth rounded vector/silhouette characters with clear proportions, dark outlines (`#0f172a`), smooth animated limbs, sweat/motion trails, and rim highlights.',
+      'REQUIREMENTS:',
+      '1. Fill the full `(width x height)` canvas every frame using rich gradients matching scene mood/time (`visualStyle`: ' + (scriptPlan.visualStyle || 'auto') + ').',
+      '2. Physically draw & animate ALL signature props/events mentioned in each scene (counters, bells, candles, doors, chains snapping, tunnels, wagons, lanterns, rain, gold glow, etc.) keyed strictly to `t` / `progress` so every beat unfolds visually!',
+      '3. Leave the bottom 20% readable for subtitles (`height * 0.80` down) and place any short comic dialogue callouts using `drawBubble(x, y, "TEXT", scale)`.',
+      '4. Wrap drawing cleanly in `ctx.save(); ... ctx.restore();` (zero uncaught errors, zero NaN math, NO markdown fences, NO function wrapper).',
+      '5. Also return synchronized `sfxEvents` (`[{ tPct: 0..1, type: "viral_bass_drop"|"viral_whoosh"|"viral_pop"|"viral_riser"|"viral_ding"|"chain_snap"|"water_splash"|"pickaxe_hit"|"car_screech"|"door_slam"|"bell_ding"|"gunfire"|"hoofbeats"|"explosion", intensity: 0.5..1 }]`).',
+      'Return valid JSON: { "storyStageCode": "...", "endingQuote": "...", "sfxEvents": [ ... ] }.',
+    ].join('\n');
+
+    const userMsg = `Title: ${scriptPlan.title}\nDuration: ${dur}s (${scriptPlan.orientation || '9:16'})\nVisual Style: ${scriptPlan.visualStyle || 'auto'}\nScenes:\n${sceneSummary}`;
+    const timeoutMs = clampNumber(options.timeoutMs, 5000, 75000, 42000);
+    let parsed = await callOllamaStructured(
+      baseUrl,
+      model,
+      [{ role: 'system', content: sysPrompt }, { role: 'user', content: userMsg }],
+      'json',
+      timeoutMs,
+      0.45,
+      { numCtx: 8192, numPredict: 3200, cloudAi: options.cloudAi, cloudMaxTokens: 6000 }
+    );
+
+    const validateStageCode = (rawCode) => {
+      const cleaned = sanitizeCustomDrawCode(stripRedeclaredScopeParams(String(rawCode || '').trim())).code;
+      const compiled = compileCustomDrawCode(cleaned);
+      if (compiled.error || !compiled.fn) throw new Error(compiled.error || 'Empty stage code');
+      const fps = [];
+      let maxCalls = 0;
+      for (const sampleT of [0.05, dur * 0.5, dur * 0.88]) {
+        let calls = 0;
+        const pts = [];
+        const stubGrad = { addColorStop: () => {} };
+        const mock = {
+          fillStyle: '#fff', strokeStyle: '#000', lineWidth: 1, globalAlpha: 1, globalCompositeOperation: 'source-over',
+          lineCap: 'round', lineJoin: 'round', shadowBlur: 0, shadowColor: 'transparent', font: '12px sans-serif',
+          textAlign: 'left', textBaseline: 'middle',
+          save: () => {}, restore: () => {}, beginPath: () => {}, closePath: () => {},
+          moveTo: (x, y) => pts.push(Math.round(x), Math.round(y)),
+          lineTo: (x, y) => pts.push(Math.round(x), Math.round(y)),
+          arc: (x, y, r) => { calls++; pts.push(Math.round(x), Math.round(y), Math.round(r)); },
+          ellipse: (x, y, rx, ry) => { calls++; pts.push(Math.round(x), Math.round(y), Math.round(rx), Math.round(ry)); },
+          rect: (x, y, w, h) => { calls++; pts.push(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); },
+          roundRect: (x, y, w, h) => { calls++; pts.push(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); },
+          fillRect: (x, y, w, h) => { calls++; pts.push(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); },
+          strokeRect: (x, y, w, h) => { calls++; },
+          quadraticCurveTo: () => { calls++; },
+          bezierCurveTo: () => { calls++; },
+          fillText: () => { calls++; },
+          strokeText: () => { calls++; },
+          measureText: (txt) => ({ width: String(txt || '').length * 7 }),
+          fill: () => { calls++; },
+          stroke: () => { calls++; },
+          clip: () => {}, translate: () => {}, rotate: () => {}, scale: () => {},
+          createLinearGradient: () => stubGrad,
+          createRadialGradient: () => stubGrad,
+        };
+        compiled.fn(mock, {
+          width: 540, height: 960, groundY: 690, t: sampleT, duration: dur, progress: sampleT / dur,
+          scale: 1.4, camX: 0, state: { visualStyle: scriptPlan.visualStyle || 'auto' },
+          palette: { skyTop: '#0b0e17', accent: '#f5ce4e' }, activeShot: scriptPlan.scenes[0],
+          glowCtx: mock, renderCustomActor: () => { calls += 6; }, drawBubble: () => { calls += 3; }, drawRimLight: () => {},
+        });
+        if (pts.some((n) => !Number.isFinite(n))) throw new Error('NaN coordinate in stage code');
+        maxCalls = Math.max(maxCalls, calls);
+        fps.push(pts.slice(0, 32).join(','));
+      }
+      if (maxCalls < 18) throw new Error(`Insufficient stage detail (${maxCalls} < 18 draw calls)`);
+      if (fps[0] === fps[1] && fps[1] === fps[2]) throw new Error('Stage diorama is static across time');
+      return cleaned;
+    };
+
+    const validatedCode = validateStageCode(parsed?.storyStageCode);
+    const sfxEvents = Array.isArray(parsed?.sfxEvents)
+      ? parsed.sfxEvents
+          .filter((e) => e && typeof e.type === 'string')
+          .slice(0, 14)
+          .map((e) => ({
+            tPct: clampNumber(e.tPct, 0, 0.98, 0.1),
+            type: e.type.trim().toLowerCase(),
+            intensity: clampNumber(e.intensity, 0.2, 1.2, 0.85),
+          }))
+      : [];
+    return {
+      storyStageCode: validatedCode,
+      endingQuote: typeof parsed?.endingQuote === 'string' ? parsed.endingQuote.trim().slice(0, 200) : '',
+      sfxEvents,
+      model,
+      source: useCloud ? (options.cloudAi?.provider || 'cloud') : 'ollama',
     };
   } catch {
     return null;

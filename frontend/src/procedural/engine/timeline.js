@@ -1,4 +1,4 @@
-import { extractActionsFromDrawCode, getAssetCatalog } from '../assets/assetRegistry.js';
+import { compileCustomDrawCode, extractActionsFromDrawCode, getAssetCatalog } from '../assets/assetRegistry.js';
 import { getMoodPreset } from '../state/moods.js';
 import {
   clampNumber,
@@ -49,7 +49,12 @@ import {
   smoothstep,
 } from './environment.js';
 import { drawKineticSpeedLines, interpolate, noise1D, spring, springOvershoot, squashStretch } from './motionHelpers.js';
-import { drawComicSpeechBubble, drawVolumetricSpotlightCone, renderMetaphorStoryLayout } from './metaphorLayouts.js';
+import {
+  drawComicSpeechBubble,
+  drawEndingQuoteCard,
+  drawVolumetricSpotlightCone,
+  renderMetaphorStoryLayout,
+} from './metaphorLayouts.js';
 import { getTheatreValuesAtTime } from './theatreBridge.js';
 import { enforceBiomeWeather, evaluateScenePhysicsAt } from './physicsSolver.js';
 
@@ -1706,6 +1711,97 @@ export function renderAt(
     !explicitlyWantsBuiltInRanger
   ) {
     heroOverrideChar = customChars.shift();
+  }
+
+  // Code Engine AI Story Diorama Stage (`state.storyStageCode`): renders cohesive custom physical stage/props
+  if (typeof state.storyStageCode === 'string' && state.storyStageCode.trim().length > 40) {
+    const compiledStage = compileCustomDrawCode(state.storyStageCode);
+    if (compiledStage?.fn && !compiledStage.error) {
+      const stageActorPool = [
+        heroOverrideChar,
+        ...customChars,
+        ...customOpponentChars,
+        customMountAsset,
+      ].filter(Boolean);
+      const renderCustomActor = (idxOrId, actorOpts = {}) => {
+        const picked =
+          typeof idxOrId === 'number'
+            ? stageActorPool[Math.max(0, Math.min(stageActorPool.length - 1, idxOrId))]
+            : stageActorPool.find((a) => a.id === idxOrId) || stageActorPool[0];
+        if (!picked) {
+          return drawHelperStickMan(ctx, {
+            t,
+            helperScreenX: actorOpts.x ?? W * 0.5,
+            groundY: actorOpts.groundY ?? H * 0.72,
+            scale: (actorOpts.scale ?? scale) * (isPortrait ? 1.08 : 1.05),
+            facing: actorOpts.facing ?? 1,
+            palette,
+            customColor: actorOpts.color || '#ffffff',
+            isWalking: actorOpts.action === 'walk',
+            isRunning: actorOpts.action === 'run',
+            celebrateT: actorOpts.action === 'celebrate' ? 0.9 : 0,
+            combatPunch: actorOpts.action === 'attack' || actorOpts.action === 'punch' ? 0.85 : 0,
+          });
+        }
+        const ax = actorOpts.x ?? W * 0.5;
+        const ay = actorOpts.groundY ?? H * 0.72;
+        const aFacing = actorOpts.facing ?? 1;
+        ctx.save();
+        ctx.translate(ax, ay);
+        if (aFacing < 0) ctx.scale(-1, 1);
+        renderCustomSceneLayer(ctx, picked, {
+          x: 0,
+          y: 0,
+          groundY: 0,
+          width: W,
+          height: H,
+          camX: 0,
+          t,
+          scale: (actorOpts.scale ?? scale) * 1.15,
+          state: assetState,
+          palette,
+          action: actorOpts.action || 'idle',
+          recoilPulse: actorOpts.recoilPulse || 0,
+          glowCtx,
+        });
+        ctx.restore();
+      };
+      try {
+        ctx.save();
+        compiledStage.fn(ctx, {
+          width: W,
+          height: H,
+          groundY: H * 0.72,
+          camX: 0,
+          t,
+          duration,
+          progress: clampNumber(t / Math.max(1, duration), 0, 1, 0),
+          scale: scale * (isPortrait ? 1.08 : 1.05),
+          state: assetState,
+          palette,
+          activeShot,
+          glowCtx,
+          renderCustomActor,
+          drawBubble: (bx, by, txt, sc) => drawComicSpeechBubble(ctx, bx, by, txt, sc ?? scale, W * 0.72, 'down'),
+          drawRimLight: () => {},
+        });
+        ctx.restore();
+        if (state.endingQuote && t >= duration * 0.82) {
+          drawEndingQuoteCard(ctx, W, H, scale, state.endingQuote, smoothstep(duration * 0.82, duration * 0.92, t));
+        }
+        if (state.endingQuote && t >= duration * 0.82) {
+    drawEndingQuoteCard(ctx, W, H, scale, state.endingQuote, smoothstep(duration * 0.82, duration * 0.92, t));
+  }
+
+  drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state);
+        if (allowAudio && sfxEngine) {
+          sfxEngine.syncPlayback(t, state, true);
+        }
+        return;
+      } catch {
+        ctx.restore();
+      }
+    }
   }
 
   if (hasMetaphorLayout) {
@@ -3707,6 +3803,10 @@ export function renderAt(
       }
       ctx.restore();
     }
+  }
+
+  if (state.endingQuote && t >= duration * 0.82) {
+    drawEndingQuoteCard(ctx, W, H, scale, state.endingQuote, smoothstep(duration * 0.82, duration * 0.92, t));
   }
 
   drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state);

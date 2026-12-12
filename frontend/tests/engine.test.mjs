@@ -19,6 +19,7 @@ import {
   buildScriptWithAI,
   proposeStoryWithAI,
   parseDirectStoryJsonPrompt,
+  buildExternalStoryScriptPrompt,
 } from '../src/procedural/director/ollamaDirector.js';
 import {
   getAssetCatalog,
@@ -1432,6 +1433,78 @@ The traveler bolts out into the rainy alley.`;
     renderAt(vCtx, 540, 960, 4.0, vsState, false, null, getAssetCatalog());
     assert.equal(vCtx.getSaveDepth(), 0, `Visual style ${vs} must render cleanly with saveDepth === 0`);
   }
+
+  // 21. Interactive Viral Dioramas (`underwater_chains`, `tunnel_gold`), Code Engine `storyStageCode`, Diorama ZzFX & Copy Prompt
+  for (const fxId of ['chain_snap', 'water_splash', 'pickaxe_hit', 'car_screech', 'door_slam', 'bell_ding']) {
+    const pcm = synthesizeZzfxSamples(fxId, 44100, 1.0);
+    assert.ok(pcm instanceof Float32Array && pcm.length > 400, `${fxId} ZzFX must synthesize cleanly`);
+  }
+
+  const uwCfg = detectMetaphorConfigFromPrompt('Quitting vs Giving 120% chained underwater one more kick');
+  assert.equal(uwCfg?.storyLayout, 'diorama');
+  assert.equal(uwCfg?.metaphorTheme, 'underwater_chains');
+  const tgCfg = detectMetaphorConfigFromPrompt('Tunnel digging gold with pickaxe while holding boulders');
+  assert.equal(tgCfg?.storyLayout, 'diorama');
+  assert.equal(tgCfg?.metaphorTheme, 'tunnel_gold');
+
+  for (const dTheme of ['underwater_chains', 'tunnel_gold']) {
+    for (const sampleT of [2.0, 9.5, 13.8]) {
+      const dState = {
+        ...createInitialSceneState(),
+        storyLayout: 'diorama',
+        metaphorTheme: dTheme,
+        duration: 15,
+        orientation: '9:16',
+        endingQuote: 'Two are better than one.',
+      };
+      const dCtx = createMockCtx();
+      renderAt(dCtx, 540, 960, sampleT, dState, false, null, getAssetCatalog());
+      assert.equal(dCtx.getSaveDepth(), 0, `${dTheme} @ ${sampleT}s must balance saveDepth === 0`);
+    }
+  }
+
+  const codeStageState = {
+    ...createInitialSceneState(),
+    duration: 15,
+    orientation: '9:16',
+    endingQuote: 'Discipline wins.',
+    storyStageCode: `
+      ctx.save();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(width * 0.5, groundY - 40 - progress * 80, 18 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      renderCustomActor(0, { x: width * 0.5, y: groundY, groundY, scale, action: 'walk', facing: 1 });
+      drawBubble(width * 0.5, groundY - 120, 'KEEP GOING!', scale);
+      ctx.restore();
+    `,
+  };
+  const stageCtx = createMockCtx();
+  renderAt(stageCtx, 540, 960, 13.5, codeStageState, false, null, getAssetCatalog());
+  assert.equal(stageCtx.getSaveDepth(), 0, 'Code Engine storyStageCode must render cleanly with saveDepth === 0');
+
+  const extPrompt = buildExternalStoryScriptPrompt({
+    activePackName: 'Western Pack',
+    visualStyle: 'a2_colorful_story',
+    duration: 45,
+    orientation: '9:16',
+  });
+  assert.ok(extPrompt.includes('STYLE: a2_colorful_story') && extPrompt.includes('ENDING_QUOTE:'));
+  const richParsed = parseDirectStoryJsonPrompt(`TITLE: CHAIN BREAK
+DURATION: 30 SECONDS
+ORIENTATION: 9:16
+FPS: 60
+STYLE: a1_bw_black
+ENDING_QUOTE: Never stop kicking.
+SCENE 1 — DEEP WATER (0–15s)
+Two chained swimmers kick upward as [SFX: chain_snap, water_splash] ripples appear.
+SCENE 2 — BREAKTHROUGH (15–30s)
+One swimmer breaks the chain and reaches golden sunlight [SFX: viral_ding].`, createInitialSceneState());
+  assert.equal(richParsed?.visualStyle, 'a1_bw_black');
+  assert.equal(richParsed?.endingQuote, 'Never stop kicking.');
+  assert.ok(richParsed?.scenes[0]?.sfxEvents?.some((e) => e.type === 'chain_snap'));
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');
