@@ -1505,6 +1505,39 @@ One swimmer breaks the chain and reaches golden sunlight [SFX: viral_ding].`, cr
   assert.equal(richParsed?.visualStyle, 'a1_bw_black');
   assert.equal(richParsed?.endingQuote, 'Never stop kicking.');
   assert.ok(richParsed?.scenes[0]?.sfxEvents?.some((e) => e.type === 'chain_snap'));
+
+  // 22. Separated VISUAL:/VOICE: Screenplay Parsing & Smart Script-Driven Duration Auto-Sizing
+  const bramGolemPrompt = `TITLE: Why Did the Iron Golem Kneel by the Dying Campfire?
+DURATION: 12 SECONDS
+ORIENTATION: 9:16
+FPS: 60
+STYLE: auto
+ENDING_QUOTE: Even iron breaks if you never warm the spark that keeps you going.
+SCENE 1 — THE RAIN-SOAKED CLEARING (0–4s)
+In a Moonlit Woodland Clearing Background under Cinematic Rain, Bram — Heavy Armored Golem stands motionless as rain hisses against a nearly dead Campfire and a Wooden Bow Rack gleams nearby. Bram's heavy iron fingers twitch toward the last ember while thunder rumbles low. [SFX: viral_riser, water_splash]
+SCENE 2 — THE CRACK IN THE ARMOR (4–8s)
+A glowing fissure splits across Bram — Heavy Armored Golem's chestplate as Bram drops to one knee beside the sputtering Campfire, knocking a single arrow loose from the Wooden Bow Rack. "Still standing?" Bram rumbles deeply as a bright spark flares inside the crack. [SFX: chain_snap, viral_bass_drop]
+SCENE 3 — THE REIGNITED FLAME (8–12s)
+Bram — Heavy Armored Golem cups massive armored hands around the Campfire, shielding it from Cinematic Rain as golden fire surges upward and lights up the Moonlit Woodland Clearing Background. "Then don't go out." Bram rises tall as a final ember pops toward the lens. [SFX: viral_whoosh, viral_ding]`;
+  const bramParsed = parseDirectStoryJsonPrompt(bramGolemPrompt, createInitialSceneState());
+  assert.ok(bramParsed && bramParsed.duration >= 30, `Long 3-scene Golem script must auto-expand above 12s (got ${bramParsed?.duration}s)`);
+  assert.ok(!/Moonlit Woodland Clearing Background/i.test(bramParsed.narrationScript), 'Internal Background label must not leak into spoken narration');
+
+  const splitVisVoicePrompt = `TITLE: Quiet Spark
+DURATION: AUTO
+ORIENTATION: 9:16
+FPS: 60
+SCENE 1 — RAINY NIGHT
+VISUAL: Heavy Armored Golem stands in Moonlit Woodland Clearing Background under Cinematic Rain [SFX: water_splash]
+VOICE: Even steel remembers the warmth of a single ember.
+SCENE 2 — SILENT SPARK
+VISUAL: He shields the campfire flame cleanly with both iron hands [SFX: viral_ding]
+VOICE: NONE`;
+  const splitParsed = parseDirectStoryJsonPrompt(splitVisVoicePrompt, createInitialSceneState());
+  assert.ok(splitParsed && splitParsed.duration >= 15, 'DURATION: AUTO must select >= 15s cleanly');
+  assert.ok(splitParsed.scenes[0].visualCue.includes('Moonlit Woodland Clearing Background'), 'VISUAL must retain full visual props');
+  assert.equal(splitParsed.scenes[0].captionText, 'Even steel remembers the warmth of a single ember.');
+  assert.equal(splitParsed.scenes[1].captionText, '', 'VOICE: NONE must produce empty spoken line');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

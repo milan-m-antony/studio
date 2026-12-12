@@ -2374,14 +2374,10 @@ export function ProceduralStage({
                   0.24
                 );
                 const packedEnd = Number((rawRebalanced[rawRebalanced.length - 1]?.end || scriptPlan.duration).toFixed(2));
-                const fitRatio = packedEnd > scriptPlan.duration ? scriptPlan.duration / packedEnd : 1;
-                const rebalanced = fitRatio < 1
-                  ? rawRebalanced.map((sh, i) => ({
-                      ...sh,
-                      start: Number((sh.start * fitRatio).toFixed(2)),
-                      end: i === rawRebalanced.length - 1 ? scriptPlan.duration : Number((sh.end * fitRatio).toFixed(2)),
-                    }))
-                  : rawRebalanced;
+                const expandedForTts = packedEnd > scriptPlan.duration + 0.6
+                  ? Math.min(300, Math.ceil(packedEnd + 0.35))
+                  : scriptPlan.duration;
+                const rebalanced = rawRebalanced;
                 effectiveShots = rebalanced;
                 const rebalancedCaptions = rebalanced
                   .filter((s) => s.captionText)
@@ -2394,7 +2390,7 @@ export function ProceduralStage({
                     text: s.speechBubble!,
                     speaker: s.speaker || 'hero',
                   }));
-                effectiveDuration = Math.min(scriptPlan.duration, Math.max(4, packedEnd));
+                effectiveDuration = Math.max(4, expandedForTts);
                 effectiveBubbles = rebalancedBubbles;
                 const syncUpdate: Partial<ProceduralSceneState> = {
                   duration: effectiveDuration,

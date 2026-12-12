@@ -1234,7 +1234,7 @@ function parseStructuredScreenplayToObj(raw) {
   if (matches.length < 2) return null;
 
   const titleMatch = text.match(/TITLE\s*:\s*([^\n]+?)(?=\s+(?:DURATION|ORIENTATION|FPS|STYLE|ENDING_QUOTE)\s*:|\s+SCENE\s+1\b|\r?\n|$)/i);
-  const durMatch = text.match(/DURATION\s*:\s*(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)?/i);
+  const durMatch = text.match(/DURATION\s*:\s*(?:(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s)?|(auto))\b/i);
   const oriMatch = text.match(/ORIENTATION\s*:\s*(9:16|16:9)/i);
   const fpsMatch = text.match(/FPS\s*:\s*(24|30|60)\b/i);
   const styleMatch = text.match(/STYLE\s*:\s*([a-z0-9_]+)/i);
@@ -1247,11 +1247,35 @@ function parseStructuredScreenplayToObj(raw) {
     const nextIdx = idx + 1 < matches.length ? matches[idx + 1].index : text.length;
     const rawBody = text.slice(cur.headerEnd, nextIdx);
     const sfxInline = rawBody.match(/\[SFX\s*:\s*([^\]]+)\]/i);
-    const body = rawBody.replace(/\[SFX\s*:\s*[^\]]+\]/gi, '').replace(/\s+/g, ' ').trim();
-    const low = `${cur.subtitle} ${body}`.toLowerCase();
+    const cleanedBody = rawBody
+      .replace(/\[SFX\s*:\s*[^\]]+\]/gi, '')
+      .replace(/\b(?:TITLE|DURATION|ORIENTATION|FPS|STYLE|ENDING_QUOTE)\s*:[^\n]*/gi, '')
+      .trim();
+
+    // Support explicit separated VISUAL: / VOICE: (or NARRATION:/DIALOGUE:) blocks
+    const visMatch = cleanedBody.match(/(?:^|\n)\s*VISUAL\s*:\s*([\s\S]*?)(?=(?:\n\s*(?:VOICE|VOICEOVER|NARRATION|SPOKEN|DIALOGUE)\s*:)|$)/i);
+    const voiceMatch = cleanedBody.match(/(?:^|\n)\s*(?:VOICE|VOICEOVER|NARRATION|SPOKEN)\s*:\s*([\s\S]*?)(?=(?:\n\s*(?:VISUAL|SFX)\s*:)|$)/i);
+
+    const flatBody = cleanedBody.replace(/\s+/g, ' ').trim();
+    const visualDir = (visMatch ? visMatch[1] : flatBody).replace(/\s+/g, ' ').trim();
+    let spokenDir = '';
+    if (voiceMatch) {
+      const rawVoice = voiceMatch[1].replace(/\s+/g, ' ').trim();
+      spokenDir = /^(none|silent|no voice|n\/a|-)$/i.test(rawVoice) ? '' : rawVoice;
+    } else {
+      // Clean accidental internal asset descriptors ("— Heavy Armored Golem", " Background") if user pasted single-paragraph scene
+      spokenDir = flatBody
+        .replace(/\s+[—–-]\s+Heavy\s+Armored\s+Golem(?='s|\b)/gi, '')
+        .replace(/\bMoonlit\s+Woodland\s+Clearing\s+Background\b/gi, 'moonlit clearing')
+        .replace(/\bBackground\b/g, 'clearing')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    const low = `${cur.subtitle} ${visualDir}`.toLowerCase();
     const start = Number.isFinite(cur.start) ? cur.start : idx * 8;
     const end = Number.isFinite(cur.end) ? cur.end : start + 8;
-    const bgTheme = /\b(forest|trees|woods|glade)\b/.test(low) && !/\btown\b/.test(low)
+    const bgTheme = /\b(forest|trees|woods|glade|woodland|clearing)\b/.test(low) && !/\btown\b/.test(low)
       ? 'forest'
       : /\b(saloon|western|cowboy|outlaw|outlaws|gunslinger|frontier|horseback|wagon|dusty\s+(?:trail|road|street|town))\b/.test(low)
       ? 'western'
@@ -1271,21 +1295,47 @@ function parseStructuredScreenplayToObj(raw) {
       start_seconds: start,
       end_seconds: end,
       hook_line: cur.subtitle || `Scene ${idx + 1}`,
-      visual_direction: body || cur.subtitle,
-      voiceover: body || cur.subtitle,
+      visual_direction: visualDir || cur.subtitle,
+      voiceover: spokenDir,
       ...(bgTheme ? { bgTheme } : {}),
       ...(sfxTypes.length > 0 ? { sfxEvents: sfxTypes.map((tp, sIdx) => ({ tPct: 0.15 + sIdx * 0.35, type: tp, intensity: 0.85 })) } : {}),
     };
   });
 
-  const explicitDur = durMatch ? Number(durMatch[1]) : undefined;
+  // Smart Script-Based Duration: understand spoken word count & scene count so TTS never cuts off at 12s!
+  const explicitDurRaw = durMatch && durMatch[1] ? Number(durMatch[1]) : undefined;
+  const totalSpokenWords = scenes
+    .map((sc) => String(sc.voiceover || '').trim())
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const estimatedSpeechDur = Math.max(15, Math.ceil(totalSpokenWords / 2.25 + scenes.length * 0.8));
+  const durationBuckets = [15, 30, 45, 60, 90, 120, 180, 240, 300];
+  const snapDur = (sec) => durationBuckets.find((b) => b >= sec) || 300;
+  let resolvedDur = explicitDurRaw;
+  if (!Number.isFinite(resolvedDur) || resolvedDur <= 0) {
+    resolvedDur = snapDur(estimatedSpeechDur);
+  } else if (resolvedDur <= 15 && totalSpokenWords >= 32 && estimatedSpeechDur > resolvedDur * 1.25) {
+    resolvedDur = snapDur(estimatedSpeechDur);
+  }
+
+  // Proportionally expand scene end/start times if duration was auto-sized upward beyond original scene timestamps
+  const maxRawEnd = scenes.reduce((mx, sc) => Math.max(mx, sc.end_seconds || 0), 0);
+  if (maxRawEnd > 0 && resolvedDur > maxRawEnd + 1) {
+    const scaleFactor = resolvedDur / maxRawEnd;
+    for (const sc of scenes) {
+      sc.start_seconds = Number((sc.start_seconds * scaleFactor).toFixed(2));
+      sc.end_seconds = Number((sc.end_seconds * scaleFactor).toFixed(2));
+    }
+  }
+
   return {
     title,
     fps: fpsMatch ? Number(fpsMatch[1]) : 60,
     ...(oriMatch ? { orientation: oriMatch[1] } : {}),
     ...(styleMatch ? { visualStyle: styleMatch[1].toLowerCase() } : {}),
     ...(quoteMatch ? { endingQuote: quoteMatch[1].trim() } : {}),
-    total_duration_seconds: explicitDur,
+    total_duration_seconds: resolvedDur,
     scenes,
   };
 }
@@ -1427,9 +1477,12 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
 
   const preparedScenes = rawScenes.map((s, idx) => {
     const role = String(s?.role || '').toLowerCase();
-    const rawSpoken = String(s?.voiceover || s?.narration || s?.dialogue || s?.line || s?.captionText || s?.hook_line || '').trim();
+    const hasExplicitEmptyVoice = Object.prototype.hasOwnProperty.call(s || {}, 'voiceover') && s.voiceover === '';
+    const rawSpoken = hasExplicitEmptyVoice
+      ? ''
+      : String(s?.voiceover || s?.narration || s?.dialogue || s?.line || s?.captionText || s?.hook_line || '').trim();
     const dlg = normalizeSceneDialogue(s, rawSpoken);
-    const spoken = dlg.cleanedSpoken;
+    const spoken = hasExplicitEmptyVoice ? '' : dlg.cleanedSpoken;
     const visual = String(s?.visual_direction || s?.visualCue || s?.action || spoken).trim();
     const rawCam = String(s?.camera || '').trim();
     let cam = validCamSet.has(rawCam) ? rawCam : 'wide_establishing';
@@ -5235,7 +5288,7 @@ export function buildExternalStoryScriptPrompt({
   assetCatalog = null,
   activePackName = '',
   visualStyle = 'auto',
-  duration = 30,
+  duration = 0,
   orientation = '9:16',
 } = {}) {
   const cat = Array.isArray(assetCatalog) && assetCatalog.length ? assetCatalog : getAssetCatalog();
@@ -5244,33 +5297,40 @@ export function buildExternalStoryScriptPrompt({
     .slice(0, 12)
     .map((a) => `${a.name} [${a.assetRole || 'prop'}]`)
     .join(', ');
+  const durInstruction =
+    Number(duration) >= 15
+      ? `${Math.max(15, Math.min(180, Number(duration)))} SECONDS`
+      : 'AUTO (choose 30, 45, or 60 SECONDS fitting the full story naturally at ~2.2 spoken words/sec — NEVER cram a multi-scene story into 12s)';
 
   return [
     'Write a viral high-retention YouTube Short script formatted STRICTLY for Studio so I can paste it straight into Studio without edits.',
     '',
-    'FORMAT RULES (follow this exact header + scene structure):',
+    'FORMAT RULES (keep VISUAL stage actions and VOICE narration on SEPARATE lines so TTS never reads asset names aloud!):',
     'TITLE: <Punchy curiosity-gap title>',
-    `DURATION: ${Math.max(12, Math.min(180, Number(duration) || 30))} SECONDS`,
+    `DURATION: ${durInstruction}`,
     `ORIENTATION: ${orientation === '16:9' ? '16:9' : '9:16'}`,
     'FPS: 60',
     `STYLE: ${visualStyle || 'auto'}`,
-    'ENDING_QUOTE: <Optional crisp 1-line moral or loop takeaway at the end>',
+    'ENDING_QUOTE: <Optional crisp 1-line moral or loop takeaway>',
     '',
-    'SCENE 1 — <SHORT PHASE TITLE> (0–4s)',
-    '<1-2 vivid sentences showing exact visual props, physical actions, and optional quoted dialogue like "Why even try?" — plus optional [SFX: viral_bass_drop] or [SFX: bell_ding, door_slam] tags.>',
+    'SCENE 1 — <SHORT PHASE TITLE> (0–6s)',
+    'VISUAL: <Exact props, environment, physical actions, and Studio asset names to animate — plus optional [SFX: viral_bass_drop]>',
+    'VOICE: <Natural concise spoken line (8–15 words max, NO asset labels like "Background" or stage directions — or write VOICE: NONE for silent Visual-Only)>',
     '',
-    'SCENE 2 — ...',
-    '...',
+    'SCENE 2 — <SHORT PHASE TITLE> (6–13s)',
+    'VISUAL: ...',
+    'VOICE: ...',
     '',
     'AVAILABLE SFX TAGS: viral_bass_drop, viral_whoosh, viral_pop, viral_riser, viral_ding, chain_snap, water_splash, pickaxe_hit, car_screech, door_slam, bell_ding, gunfire, hoofbeats, explosion',
     'AVAILABLE STYLES: story_pack_25d, a1_bw_white, a1_bw_black, a2_minimal_tech, a2_colorful_story, b5_explainer, b9_whiteboard',
     activePackName ? `ACTIVE STORY PACK: ${activePackName}` : '',
-    customAssets ? `AVAILABLE STUDIO 2.5D ASSETS TO FEATURE: ${customAssets}` : '',
+    customAssets ? `AVAILABLE STUDIO 2.5D ASSETS FOR VISUAL LINES ONLY: ${customAssets}` : '',
     '',
     'RETENTION RULES:',
-    '- Frame 1 (0–3s) MUST open with physical tension or a curiosity hook (zero generic filler like "chaos ensues").',
-    '- Describe concrete visual props & physical changes in every scene (objects breaking, opening, swinging, climbing, splashing, reacting).',
-    '- Put any spoken character lines in double quotes "..." so Studio renders speech bubbles & distinct character voices.',
+    '- NEVER put asset titles, camera cues, `[SFX]` tags, or `TITLE/DURATION` headers inside `VOICE:` lines.',
+    '- Frame 1 MUST open with concrete physical motion or tension (never generic filler like "chaos ensues").',
+    '- Describe exact physical changes in `VISUAL:` (cracks flaring, chains snapping, rain hissing, hands shielding flame).',
+    '- Size scene time ranges honestly to fit the spoken words (~2.2 words/second) so narration finishes cleanly.',
     '',
     'MY TOPIC / IDEA: <Write your story topic here>',
   ]

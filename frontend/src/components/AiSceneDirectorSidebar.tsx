@@ -1767,7 +1767,7 @@ export function AiSceneDirectorSidebar({
                   const promptStr = buildExternalStoryScriptPrompt({
                     activePackName: activePack?.name || '',
                     visualStyle: automation.visualStyle || sceneState.visualStyle || 'auto',
-                    duration: sceneState.duration || 30,
+                    duration: sceneState.duration > 15 ? sceneState.duration : 0,
                     orientation: sceneState.orientation || '9:16',
                   });
                   try {
