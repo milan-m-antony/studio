@@ -514,6 +514,29 @@ export function resetSceneState() {
   return createInitialSceneState();
 }
 
+/**
+ * Requirement 3: Per-story reset patch.
+ * Clears every carried-over character/prop/backdrop/bg-layer flag from any previous story
+ * so the new story derives all of them strictly from the new production plan.
+ */
+export function buildStoryResetPatch(newPlanPatch = {}) {
+  return {
+    hasLantern: false,
+    hasHorse: false,
+    hasDog: false,
+    hasBackpack: false,
+    hasDroppedGear: false,
+    heroOverrideAssetId: '',
+    opponentOverrideAssetId: '',
+    backdropImageUrl: '',
+    imageLayers: [],
+    enabledAssetIds: [],
+    sceneAssetBindings: {},
+    customAssetActions: {},
+    ...(newPlanPatch && typeof newPlanPatch === 'object' ? newPlanPatch : {}),
+  };
+}
+
 function syncAssetFlagsAndList(state, patch) {
   const prevEnabled = Array.isArray(state.enabledAssetIds) ? [...state.enabledAssetIds] : [];
   const prevIds = new Set(prevEnabled);

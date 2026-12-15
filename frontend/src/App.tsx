@@ -72,7 +72,7 @@ const INITIAL_SETTINGS: StudioSettings = {
   },
   render_defaults: {
     orientation: '9:16',
-    fps: 60,
+    fps: 30,
     tts_voice: 'auto',
     caption_enabled: true,
     caption_style: 'bold',
@@ -127,6 +127,11 @@ function loadStoredSettings(): StudioSettings {
       render_defaults: {
         ...INITIAL_SETTINGS.render_defaults,
         ...(parsed?.render_defaults || {}),
+        // Migrate saved 60fps default -> 30fps
+        fps:
+          parsed?.render_defaults?.fps === 60 || !parsed?.render_defaults?.fps
+            ? 30
+            : parsed.render_defaults.fps,
       },
     };
   } catch {

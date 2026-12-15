@@ -77,6 +77,7 @@ import {
 } from '../procedural/export/mp4Exporter.js';
 import {
   applyScenePatch,
+  buildStoryResetPatch,
   computeNarrationWeightedTimings,
   diffSceneState,
   getBeatAtTime,
@@ -341,10 +342,13 @@ export function ProceduralStage({
   const [forgeAction, setForgeAction] = useState<string>('idle');
   const [forgeShowDummy, setForgeShowDummy] = useState(false);
   const [forgeRecoilTick, setForgeRecoilTick] = useState(0);
-  const [renderDiag, setRenderDiag] = useState<{ mode: '3D' | '2D'; reason: string }>({
+  const [renderDiag, setRenderDiag] = useState<{ mode: '3D' | '2D'; reason: string; preset?: string; modelCount?: number }>({
     mode: '3D',
     reason: '',
+    preset: '',
+    modelCount: 0,
   });
+  const [kokoroOfflineBanner, setKokoroOfflineBanner] = useState<string>('');
   const forgeMeta = useForgeAssetMeta(forgedPreviewAsset, forgeShowDummy);
   const showForgeSandbox = Boolean(
     aiMode === 'forge' &&
@@ -395,8 +399,14 @@ export function ProceduralStage({
             allowAudio && !ttsAudioBufferRef.current ? sfxRef.current : null,
             assetCatalog
           );
-          const nextDiag = (sceneState as unknown as { __renderDiag?: { mode: '3D' | '2D'; reason: string } }).__renderDiag;
-          if (nextDiag && (nextDiag.mode !== renderDiag.mode || nextDiag.reason !== renderDiag.reason)) {
+          const nextDiag = (sceneState as unknown as { __renderDiag?: { mode: '3D' | '2D'; reason: string; preset?: string; modelCount?: number } }).__renderDiag;
+          if (
+            nextDiag &&
+            (nextDiag.mode !== renderDiag.mode ||
+              nextDiag.reason !== renderDiag.reason ||
+              nextDiag.preset !== renderDiag.preset ||
+              nextDiag.modelCount !== renderDiag.modelCount)
+          ) {
             setRenderDiag(nextDiag);
           }
         } catch (err) {
@@ -915,21 +925,7 @@ export function ProceduralStage({
       setCurrentTime(nextT);
       drawAllCanvases(nextT, true);
 
-      // Browser Web Speech fallback narration synced to decoupled voiceCues (or captions) when Edge-TTS buffer is absent
-      const activeSpeechCues =
-        Array.isArray(sceneState.voiceCues) && sceneState.voiceCues.length > 0
-          ? sceneState.voiceCues
-          : sceneState.captions;
-      if (!sfxMuted && !ttsInfo && sceneState.ttsText.trim() && activeSpeechCues.length > 0) {
-        const cueIdx = activeSpeechCues.findIndex(
-          (c) => nextT >= c.start && nextT <= c.end
-        );
-        if (cueIdx !== -1 && cueIdx !== lastSpokenCueRef.current) {
-          lastSpokenCueRef.current = cueIdx;
-          const cue = activeSpeechCues[cueIdx];
-          speakCueFallback(cue.text, sceneState.ttsVoice || 'en-US-AndrewMultilingualNeural', Math.max(1.2, cue.end - cue.start));
-        }
-      }
+      // Preview uses Kokoro-82M exclusively (no Edge-TTS / Web Speech fallback)
 
       if (nextT < dur || loopEnabled) {
         rafId = requestAnimationFrame(step);
@@ -1357,8 +1353,10 @@ export function ProceduralStage({
             role: 'assistant',
             mode: 'story',
             text: proposal.reply,
-            source: isError ? 'system' : proposal.source,
+            source: proposal.source,
             model: proposal.model || activeModelName,
+            errorMessage: isError ? proposal.error : undefined,
+            retryPrompt: isError ? promptText : undefined,
             thoughts: proposal.thoughts,
             thoughtSec: proposal.thoughtSec,
             storyIdeas: hasIdeas ? proposal.storyIdeas : undefined,
@@ -1815,8 +1813,10 @@ export function ProceduralStage({
           text: scriptPlan.error
             ? scriptPlan.error
             : `Script & captions built for "${scriptPlan.title}". Review or edit lines below, configure voice/captions, and approve video generation.`,
-          source: scriptPlan.error ? 'system' : scriptPlan.source,
+          source: scriptPlan.source,
           model: scriptPlan.model || activeModelName,
+          errorMessage: scriptPlan.error || undefined,
+          retryPrompt: scriptPlan.error ? (proposal.prompt || proposal.title) : undefined,
           thoughts: scriptPlan.thoughts,
           thoughtSec: scriptPlan.thoughtSec,
           storyScript: scriptPlan.error ? undefined : scriptPlan,
@@ -2306,7 +2306,7 @@ export function ProceduralStage({
           ? 'cosmic'
           : scriptPlan.sceneTheme || 'forest';
 
-      const patch: Partial<ProceduralSceneState> = {
+      const patch: Partial<ProceduralSceneState> = buildStoryResetPatch({
         storyTitle: scriptPlan.title,
         storyTemplate: scriptPlan.template,
         sceneTheme: resolvedStageTheme,
@@ -2361,7 +2361,7 @@ export function ProceduralStage({
         ttsText: spokenNarration,
         ttsVoice: resolvedVoice,
         ...(storyBackdropUrl ? { backdropImageUrl: storyBackdropUrl } : {}),
-      };
+      });
       onPatchScene(patch, true);
 
       setPipelinePhase({
@@ -2476,14 +2476,17 @@ export function ProceduralStage({
               Object.assign(patch, { ...lintedSingle, wordTimings, ttsVoice: kokoroBundle.voice });
               onPatchScene(patch, false);
             }
+            setKokoroOfflineBanner('');
             setTtsInfo({ voice: kokoroBundle.voice, duration: Number((kokoroBundle.duration || rawVoiceBuffer.duration).toFixed(1)) });
             ttsStatus = `Kokoro-82M + Whisper Sync (${kokoroBundle.voice})`;
           }
-        } catch {
+        } catch (ttsErr) {
           ttsEngineRef.current = 'none';
           ttsSegments = null;
           setTtsInfo(null);
-          ttsStatus = 'Voiceover Preview Offline (Kokoro-82M required cleanly on MP4 export)';
+          const errDetail = ttsErr instanceof Error ? ttsErr.message : 'Backend unreachable';
+          setKokoroOfflineBanner(`Kokoro-82M voiceover offline (${errDetail}) — start backend on port 8000 for audio & word captions.`);
+          ttsStatus = 'Voiceover Offline (Kokoro-82M backend required)';
         }
       } else {
         stopTtsPlayback();
@@ -2867,7 +2870,17 @@ export function ProceduralStage({
               }`}
               title={renderDiag.reason || 'Lit Three.js 3D Stage active'}
             >
-              {renderDiag.mode === '3D' ? '3D' : `2D: ${renderDiag.reason}`}
+              {renderDiag.mode === '3D'
+                ? `3D: ${renderDiag.preset || 'auto'}, ${renderDiag.modelCount ?? 0} models${
+                    (renderDiag.modelCount ?? 0) === 0 && renderDiag.reason ? ` (${renderDiag.reason})` : ''
+                  }`
+                : `2D: ${renderDiag.reason}`}
+            </span>
+            <span
+              className="hidden xl:inline-flex rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-2 py-0.5 font-mono text-[9.5px] font-semibold text-zinc-600 dark:text-zinc-300"
+              title="Kokoro-82M voiceover & Faster-Whisper caption sync status"
+            >
+              Voice: Kokoro | cues {(sceneState.voiceCues || []).length} | words {(sceneState.wordTimings || []).length} | captions {sceneState.captionEnabled !== false ? 'ON' : 'OFF'}
             </span>
           </div>
 
@@ -2979,6 +2992,19 @@ export function ProceduralStage({
         )}
 
         {/* Full-Bleed Uncropped Canvas Viewport (no outer dark letterbox gaps on M/L) */}
+        {kokoroOfflineBanner && (
+          <div className="mx-3 mt-1.5 flex items-center justify-between gap-2 rounded-xl border border-red-400/40 bg-red-500/15 px-3 py-1.5 text-[11px] font-medium text-red-200">
+            <span>{kokoroOfflineBanner}</span>
+            <button
+              type="button"
+              onClick={() => setKokoroOfflineBanner('')}
+              className="shrink-0 rounded-full border border-red-300/30 px-2 py-0.5 text-[10px] hover:bg-red-500/20"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         <div
           ref={viewportRef}
           className={`min-h-0 overflow-hidden p-0 flex items-center justify-center bg-transparent ${

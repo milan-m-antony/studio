@@ -30,3 +30,11 @@ export function validateAndPatchStoryboard(
   state: ProceduralSceneState;
   report: StoryboardLintReport;
 };
+
+export function validateScriptQualityGate(
+  scriptObj: Record<string, any>,
+  pitchText?: string
+): {
+  passed: boolean;
+  errors: string[];
+};

@@ -2677,12 +2677,15 @@ export function renderAt(
       earlyMountBlend = template === 'chase' ? (u < 8.4 ? 1 : 0) : u < 4.7 ? 1 : 1 - easeInOutCubic(smoothstep(4.7, 5.2, u));
     }
   }
+  const hasActiveSetSpec = Boolean(
+    activeShot?.setSpec || state.setSpec || activeShot?.setPreset || state.setPreset
+  );
   const useThreeWorld = Boolean(
     isEdutainmentCutout &&
       !isBlueprintCutawayShot &&
       !isCustomStyleStage &&
-      !usesCustomBgLayer &&
-      !customBackdropImg &&
+      (!usesCustomBgLayer || hasActiveSetSpec) &&
+      (!customBackdropImg || hasActiveSetSpec) &&
       state.use3DStage !== false &&
       typeof document !== 'undefined'
   );
@@ -2693,7 +2696,7 @@ export function renderAt(
       : customBackdropImg
       ? 'customBackdropImg'
       : usesCustomBgLayer
-      ? 'usesCustomBgLayer'
+      ? 'custom bg layer active'
       : isCustomStyleStage
       ? 'isCustomStyleStage'
       : isBlueprintCutawayShot
@@ -4400,6 +4403,7 @@ export function renderAt(
   const orbitDriftY = isTensionHoldShot ? 0 : Math.cos(t * 0.34) * 0.08;
 
   let rendered3dCanvas = false;
+  let renderedModelCount = 0;
   if (useThreeWorld) {
     let glCanvas = null;
     try {
@@ -4440,6 +4444,7 @@ export function renderAt(
     }
     if (glCanvas) {
       rendered3dCanvas = true;
+      renderedModelCount = Number(glCanvas.__modelCount || 0);
       ctx.drawImage(glCanvas, 0, 0, W, H);
     } else {
       ctx.save();
@@ -4475,9 +4480,14 @@ export function renderAt(
 
   if (state && typeof state === 'object') {
     const activePreset = activeShot?.setPreset || state.setPreset || '';
+    const threeReason = rendered3dCanvas
+      ? renderedModelCount === 0
+        ? (!activePreset && !activeShot?.setSpec && !state.setSpec ? 'preset missing' : 'kit not loaded')
+        : ''
+      : diagReason || '2D fallback';
     state.__renderDiag = rendered3dCanvas
-      ? { mode: '3D', reason: '', ...(activePreset ? { preset: activePreset } : {}) }
-      : { mode: '2D', reason: diagReason || '2D fallback', ...(activePreset ? { preset: activePreset } : {}) };
+      ? { mode: '3D', reason: threeReason, preset: activePreset, modelCount: renderedModelCount }
+      : { mode: '2D', reason: threeReason, preset: activePreset, modelCount: 0 };
   }
 
   // Pass 3 & 4 (Screen-Space Composite): Atmospheric Horizon Haze & Depth-of-Field Background Separation

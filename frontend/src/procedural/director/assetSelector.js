@@ -299,11 +299,14 @@ export async function selectAssetsForStory({
       if (pickedId && conf >= 0.6 && catalogById.has(pickedId)) {
         const candidateAsset = catalogById.get(pickedId);
         if (isRoleCompatible(req, candidateAsset)) {
-          chosenAsset = candidateAsset;
-          confidence = conf;
           const rankedHit = top40.find((c) => c.asset.id === pickedId);
-          score = rankedHit ? Math.max(3.0, rankedHit.score) : 3.5;
-          source = 'llm';
+          const candidateScore = rankedHit ? rankedHit.score : 3.5;
+          if (candidateScore >= 3.0) {
+            chosenAsset = candidateAsset;
+            confidence = conf;
+            score = candidateScore;
+            source = 'llm';
+          }
         }
       }
     }

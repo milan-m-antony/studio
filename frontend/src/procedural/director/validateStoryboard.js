@@ -402,3 +402,61 @@ export function validateAndPatchStoryboard(rawState, options = {}) {
     },
   };
 }
+
+/**
+ * Requirement 2: Strict Script Quality Gate.
+ * Checks narration >= 6 words, setPreset, cast[], role, non-placeholder scene titles,
+ * and content-word overlap (>=70% of scenes + title) with the user's pitch.
+ */
+export function validateScriptQualityGate(scriptObj, pitchText = '') {
+  const errors = [];
+  const scenes = Array.isArray(scriptObj?.scenes) ? scriptObj.scenes : [];
+  if (scenes.length === 0) {
+    return { passed: false, errors: ['Script contains zero scenes.'] };
+  }
+
+  const pitchWords = new Set(extractContentWords(pitchText));
+  const titleWords = extractContentWords(scriptObj?.title || '');
+  if (pitchWords.size > 0 && !titleWords.some((w) => pitchWords.has(w))) {
+    errors.push(`Title "${scriptObj?.title || ''}" shares no content words with the pitch.`);
+  }
+
+  let pitchOverlapCount = 0;
+  scenes.forEach((sc, idx) => {
+    const label = `Scene ${idx + 1}`;
+    const nar = String(sc?.narration || sc?.captionText || '').trim();
+    if (countWords(nar) < 6) {
+      errors.push(`${label} narration has fewer than 6 words.`);
+    }
+    if (!sc?.setPreset || typeof sc.setPreset !== 'string') {
+      errors.push(`${label} is missing required setPreset.`);
+    }
+    if (!Array.isArray(sc?.cast) || sc.cast.length === 0) {
+      errors.push(`${label} is missing non-empty cast[].`);
+    }
+    if (!sc?.role || typeof sc.role !== 'string') {
+      errors.push(`${label} is missing beat role.`);
+    }
+    const scTitle = String(sc?.title || sc?.action || '').trim();
+    if (/^scene\s+\d+$/i.test(scTitle) || /^idle$/i.test(scTitle)) {
+      errors.push(`${label} has placeholder title "${scTitle}".`);
+    }
+    if (pitchWords.size > 0) {
+      const scWords = extractContentWords(`${scTitle} ${nar} ${sc?.visualCue || ''}`);
+      if (scWords.some((w) => pitchWords.has(w))) {
+        pitchOverlapCount += 1;
+      }
+    } else {
+      pitchOverlapCount += 1;
+    }
+  });
+
+  if (pitchWords.size > 0 && pitchOverlapCount / scenes.length < 0.7) {
+    errors.push(`Only ${pitchOverlapCount}/${scenes.length} scenes share content words with the pitch (need >= 70%).`);
+  }
+
+  return {
+    passed: errors.length === 0,
+    errors,
+  };
+}

@@ -1051,5 +1051,13 @@ export function renderThreeStageFrame({
   } else {
     st.renderer.render(st.scene, st.camera);
   }
+  const modelCount = st.envGroup
+    ? st.envGroup.children.filter((c) => c && c.visible !== false && !c.userData?.isGround).length
+    : 0;
+  try {
+    st.glCanvas.__modelCount = modelCount;
+  } catch {
+    // ignore read-only canvas property
+  }
   return st.glCanvas;
 }

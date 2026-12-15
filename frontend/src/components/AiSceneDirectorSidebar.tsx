@@ -82,6 +82,8 @@ export interface DirectorChatEntry {
   text: string;
   source?: 'ollama' | 'fallback' | 'system' | 'gemini' | 'groq' | 'openrouter' | 'openai_compat' | 'cloud';
   model?: string;
+  retryPrompt?: string;
+  errorMessage?: string;
   thoughtSec?: number;
   thoughts?: ThoughtStep[];
   diff?: Partial<ProceduralSceneState>;
@@ -795,9 +797,9 @@ export function AiSceneDirectorSidebar({
                       durationSec={msg.thoughtSec ?? 0}
                       summary={
                         msg.source === 'gemini'
-                          ? `Gemini · ${msg.model || 'gemini-2.5-flash'}`
+                          ? `Gemini · ${msg.model || 'settings'}`
                           : msg.source === 'groq'
-                          ? `Groq · ${msg.model || 'llama-3.3-70b'}`
+                          ? `Groq · ${msg.model || 'settings'}`
                           : msg.source === 'openrouter' || msg.source === 'openai_compat'
                           ? `Cloud AI · ${msg.model || 'cloud'}`
                           : msg.source === 'ollama'
@@ -808,6 +810,11 @@ export function AiSceneDirectorSidebar({
                       }
                     />
                   )}
+                  {!isUser && (
+                    <div className="inline-flex items-center gap-1 rounded-full border border-zinc-200/80 dark:border-white/10 bg-zinc-100/70 dark:bg-white/[0.04] px-2 py-0.5 text-[9.5px] font-mono text-zinc-600 dark:text-zinc-300">
+                      Engine: {msg.source || 'studio'} {msg.model || (msg.source === 'system' ? '' : selectedModel || '')}
+                    </div>
+                  )}
 
                   <div
                     className={
@@ -817,6 +824,21 @@ export function AiSceneDirectorSidebar({
                     }
                   >
                     <div>{msg.text}</div>
+                    {(msg.errorMessage || msg.retryPrompt) && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-red-400/35 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-200">
+                        <span className="truncate">{msg.errorMessage || msg.text}</span>
+                        {msg.retryPrompt && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void onSendPrompt(msg.retryPrompt!, mode)}
+                            className="shrink-0 rounded-full border border-red-300/40 bg-red-500/20 px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-red-500/35 disabled:opacity-50"
+                          >
+                            Retry
+                          </button>
+                        )}
+                      </div>
+                    )}
 
                     {/* MODE 1A BRAINSTORM: CLICKABLE STORY IDEAS */}
                     {msg.storyIdeas && msg.storyIdeas.length > 0 && (

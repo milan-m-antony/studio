@@ -463,6 +463,9 @@ export function createInitialSceneState(
   overrides?: Partial<ProceduralSceneState> | null
 ): ProceduralSceneState;
 export function resetSceneState(): ProceduralSceneState;
+export function buildStoryResetPatch(
+  newPlanPatch?: Partial<ProceduralSceneState> & Record<string, any>
+): Record<string, any>;
 export function applyScenePatch(
   currentState: ProceduralSceneState,
   patch:

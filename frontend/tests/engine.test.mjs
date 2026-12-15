@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   createInitialSceneState,
   applyScenePatch,
+  buildStoryResetPatch,
   computeNarrationWeightedTimings,
   rebalanceShotsWithTtsDurations,
   parseSceneJson,
@@ -62,6 +63,7 @@ import {
   NARRATION_WPS,
   estimateMinVoiceDurationSec,
   validateAndPatchStoryboard,
+  validateScriptQualityGate,
 } from '../src/procedural/director/validateStoryboard.js';
 import { extractStoryboardSfxCues, normalizeSfxTag } from '../src/procedural/engine/sfxResolver.js';
 import {
@@ -324,27 +326,42 @@ assert.equal(hasMarkerInScene1, false, 'marker_test_prop should NOT render in Sc
 assert.equal(hasMarkerInScene2, true, 'marker_test_prop SHOULD render in Scene 2');
 assert.equal(hasHeroOverrideInScene2, true, 'heroOverrideAsset SHOULD render in Scene 2');
 
-// Regression: AI director catch fallbacks & multi-template custom opponent renderAt
+// Regression: No silent failover on cloud error (shows real error, generates nothing)
 {
   const origFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response('Mock Gemini/Ollama failure', { status: 500 });
+  globalThis.fetch = async () => new Response('Mock Gemini failure', { status: 500 });
   try {
-    const propFallback = await proposeStoryWithAI(
+    const propFail = await proposeStoryWithAI(
       'Dark shadowy figures grasp at solitary runner who breaks free into blinding forward beam.',
       { mood: 'horror', orientation: '9:16' },
-      { assetCatalog: catalog, timeoutMs: 2500, cloudAi: { provider: 'gemini', apiKey: 'test-key' } }
+      { assetCatalog: catalog, timeoutMs: 2500, cloudAi: { provider: 'gemini', apiKey: 'test-key-123', model: 'gemini-flash-latest' } }
     );
-    assert.ok(propFallback.title && propFallback.title.length > 0, 'proposeStoryWithAI fallback must return non-empty title');
-    assert.ok(propFallback.synopsis && propFallback.synopsis.length > 0, 'proposeStoryWithAI fallback must return non-empty synopsis');
+    assert.equal(propFail.failed, true, 'proposeStoryWithAI must fail loudly on cloud error');
+    assert.ok(propFail.error && propFail.error.includes('500'), 'proposeStoryWithAI must surface HTTP status');
 
-    const scriptFallback = await buildScriptWithAI(propFallback, {
-      timeoutMs: 2500,
-      cloudAi: { provider: 'gemini', apiKey: 'test-key' },
-    });
-    assert.ok(Array.isArray(scriptFallback.scenes) && scriptFallback.scenes.length >= 3, 'buildScriptWithAI fallback must return scenes');
+    const scriptFail = await buildScriptWithAI(
+      { title: 'Runner Escape', synopsis: 'Runner breaks free.', prompt: 'Runner breaks free', duration: 30 },
+      { timeoutMs: 2500, cloudAi: { provider: 'gemini', apiKey: 'test-key-123', model: 'gemini-flash-latest' } }
+    );
+    assert.equal(scriptFail.failed, true, 'buildScriptWithAI must fail loudly on cloud error');
+    assert.equal(scriptFail.scenes.length, 0, 'buildScriptWithAI must generate zero scenes on cloud error');
+    assert.ok(scriptFail.error && scriptFail.error.includes('500') && scriptFail.error.includes('gemini-flash-latest'));
   } finally {
     globalThis.fetch = origFetch;
   }
+
+  const badGate = validateScriptQualityGate(
+    {
+      title: 'Broughton Bridge Collapse',
+      scenes: [
+        { title: 'Scene 2', role: 'hook', setPreset: 'countryside_river_bridge', cast: ['soldier'], narration: 'Sixty soldiers marched onto the bridge.' },
+        { title: 'Idle', role: 'action', setPreset: 'countryside_river_bridge', cast: ['soldier'], narration: 'The bridge swayed under their steady cadence.' },
+      ],
+    },
+    '1831 Broughton Bridge collapse as soldiers marched'
+  );
+  assert.equal(badGate.passed, false, 'Quality gate must reject Scene 2 and Idle placeholder titles');
+  assert.ok(badGate.errors.some((e) => e.includes('Scene 2') || e.includes('Idle')));
 
   // Library Asset Brain: multi-word custom Library matching, 1-per-slot prop cap, action adaptation, and reference RAG
   const libDragon = {
@@ -2470,7 +2487,7 @@ ctx.restore();`,
   });
   diagStateB.use3DStage = false;
   renderAt(createMockCtx(), 540, 960, 1.0, diagStateB, false, null, []);
-  assert.deepEqual(diagStateB.__renderDiag, { mode: '2D', reason: 'use3DStage false' });
+  assert.deepEqual(diagStateB.__renderDiag, { mode: '2D', reason: 'use3DStage false', preset: '', modelCount: 0 });
 }
 
 // Phase 1 Closed-Vocabulary Asset Selection: 1831 Broughton Bridge collapse
@@ -2813,6 +2830,51 @@ ctx.restore();`,
   const invalidRes = validateStoryPackage(badStory);
   assert.equal(invalidRes.valid, false);
   assert.ok(invalidRes.errors.length >= 2, 'Schema validation must report shotType and end < start errors');
+}
+
+// Step B (Reqs 3, 4, 7): Per-story reset clears lantern/hero/bg IDs and UNRESOLVED at 0.0
+{
+  const firstStoryState = createInitialSceneState({
+    storyTitle: 'First Lantern Story',
+    hasLantern: true,
+    hasHorse: true,
+    hasDog: true,
+    hasBackpack: true,
+    hasDroppedGear: true,
+    heroOverrideAssetId: 'hero_story_1',
+    backdropImageUrl: 'https://example.com/bg1.png',
+    enabledAssetIds: ['lantern_1', 'bg_story_1'],
+    sceneAssetBindings: { 1: ['lantern_1', 'bg_story_1'] },
+  });
+  const secondStoryState = applyScenePatch(
+    firstStoryState,
+    buildStoryResetPatch({ storyTitle: 'Second Bridge Story', enabledAssetIds: ['char_soldier'] })
+  );
+  assert.equal(secondStoryState.hasLantern, false, 'Second story must clear hasLantern');
+  assert.equal(secondStoryState.hasHorse, false, 'Second story must clear hasHorse');
+  assert.equal(secondStoryState.hasDog, false, 'Second story must clear hasDog');
+  assert.ok(!secondStoryState.heroOverrideAssetId, 'Second story must clear heroOverrideAssetId');
+  assert.ok(!secondStoryState.backdropImageUrl, 'Second story must clear backdropImageUrl');
+  assert.deepEqual(secondStoryState.enabledAssetIds, ['char_soldier'], 'Second story must keep only new plan assets');
+
+  // Unmatched prop with 0 tag overlap must be UNRESOLVED (never KIT_FALLBACK at 0.0)
+  const zeroOverlapExec = await executeResourcePlan(
+    {
+      visualItems: [
+        {
+          canonicalKey: 'eq_quantum_flux_capacitor',
+          disposition: 'GENERATE',
+          assetName: 'Quantum Flux Capacitor',
+          assetRole: 'equipment',
+          requirement: { canonicalKey: 'eq_quantum_flux_capacitor', assetRole: 'equipment', label: 'Quantum Flux', promptHint: 'quantum flux capacitor' },
+        },
+      ],
+    },
+    {},
+    { catalog: [], starredSet: new Set(), visualMatches: {} },
+    { allowAiSynthesis: false, modelManifest: [{ id: 'nature_tree_oak', tags: ['nature', 'tree', 'oak'] }] }
+  );
+  assert.equal(zeroOverlapExec.resolvedByKey.eq_quantum_flux_capacitor.disposition, 'UNRESOLVED');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

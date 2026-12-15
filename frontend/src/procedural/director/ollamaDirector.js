@@ -29,6 +29,7 @@ import {
 } from '../state/sceneState.js';
 import { resolveMusicStyleForAnimation } from '../engine/audioMixer.js';
 import { getModelManifestSync, getSetPresetById, PRESET_IDS, selectPresetForStory } from '../engine/setBuilder.js';
+import { validateScriptQualityGate } from './validateStoryboard.js';
 import { NARRATION_WPS } from './validateStoryboard.js';
 import {
   buildEquipmentBlueprintLocally,
@@ -196,6 +197,9 @@ const SCRIPT_SCHEMA = {
             ],
           },
           action: { type: 'string' },
+          title: { type: 'string' },
+          role: { type: 'string' },
+          cast: { type: 'array', items: { type: 'string' } },
           setPreset: { type: 'string', enum: PRESET_IDS },
           props: { type: 'array', items: { type: 'string' } },
           bgTheme: { type: 'string', enum: ['forest', 'market', 'workshop', 'arena', 'cyber', 'cosmic', 'mountain'] },
@@ -581,7 +585,7 @@ async function callCloudStructured(cloudAi, messages, timeoutMs, temperature = 0
       }
       if (!res.ok) {
         const errTxt = await res.text().catch(() => '');
-        throw new Error(`Gemini HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 140)}` : ''}`);
+        throw new Error(`Gemini HTTP ${res.status} (${model})${errTxt ? `: ${errTxt.slice(0, 140)}` : ''}`);
       }
       const data = await res.json();
       const rawText = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
@@ -612,7 +616,7 @@ async function callCloudStructured(cloudAi, messages, timeoutMs, temperature = 0
     });
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
-      throw new Error(`Cloud AI HTTP ${res.status}${errTxt ? `: ${errTxt.slice(0, 140)}` : ''}`);
+      throw new Error(`${prov} HTTP ${res.status} (${model})${errTxt ? `: ${errTxt.slice(0, 140)}` : ''}`);
     }
     const data = await res.json();
     const rawText = data?.choices?.[0]?.message?.content || '';
@@ -858,7 +862,7 @@ async function callOllamaStructured(
       return res;
     } catch (err) {
       endAiRuntimeTrack(token, err);
-      if (llmOptions.allowFailover !== false && baseUrl) {
+      if (llmOptions.allowFailover === true && baseUrl) {
         try {
           const fallbackModel = await resolveActiveModel(baseUrl, model);
           if (fallbackModel) {
@@ -875,6 +879,10 @@ async function callOllamaStructured(
       }
       throw err;
     }
+  }
+
+  if (llmOptions.storyTask === true && /\b(1b|1\.5b|2b|3b|mini)\b/i.test(String(model || ''))) {
+    throw new Error(`Cloud AI is required for story/script generation (local 3B model "${model}" is disabled for stories).`);
   }
 
   const token = beginAiRuntimeTrack('ollama', model, llmOptions.taskLabel || 'Ollama Request');
@@ -1752,7 +1760,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
         'json',
         ideasTimeoutMs,
         0.7,
-        { numCtx: 2048, numPredict: 900, cloudAi: options.cloudAi, cloudMaxTokens: 2400 }
+        { numCtx: 2048, numPredict: 900, cloudAi: options.cloudAi, cloudMaxTokens: 2400, allowFailover: false, storyTask: true }
       );
 
       if (!Array.isArray(parsed?.ideas) || parsed.ideas.length === 0) {
@@ -1832,35 +1840,37 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
         thoughtSec: Number(((performance.now() - tStart) / 1000).toFixed(2)),
       };
     } catch (err) {
-      const providerLabel = useCloud ? String(options.cloudAi?.provider || 'Cloud AI') : 'Ollama';
+      const providerLabel = useCloud ? String(options.cloudAi?.provider || 'gemini') : 'ollama';
+      const activeModel = useCloud ? getCloudModelName(options.cloudAi) : model;
       const rawReason =
         err && err.name === 'AbortError'
-          ? `${providerLabel} timed out after ${Math.round(ideasTimeoutMs / 1000)}s`
+          ? `${providerLabel} (${activeModel}) timed out after ${Math.round(ideasTimeoutMs / 1000)}s`
           : err instanceof Error
           ? err.message
-          : `${providerLabel} connection failed`;
-      const reason = rawReason.replace(/\s+/g, ' ').slice(0, 140);
+          : `${providerLabel} (${activeModel}) connection failed`;
+      const reason = rawReason.replace(/\s+/g, ' ').slice(0, 220);
       thoughts.push({
-        title: `${providerLabel} brainstorm fallback`,
+        title: `${providerLabel} brainstorm failed`,
         detail: reason,
         ms: Number((performance.now() - tLlm0).toFixed(1)),
       });
-      const ideas = buildStoryIdeasLocally(prompt);
       return {
-        title: 'Story Ideas',
+        failed: true,
+        title: '',
         synopsis: '',
         prompt: String(prompt || '').trim(),
-        template: ideas[0]?.template || 'discovery',
+        template: 'discovery',
         mood: currentState?.mood || 'forest_calm',
-        sceneTheme: ideas[0]?.sceneTheme || 'forest',
-        fps: ideas[0]?.fps || 60,
+        sceneTheme: 'town_day',
+        fps: 30,
         orientation: currentState?.orientation || '9:16',
-        duration: ideas[0]?.duration || 45,
+        duration: 45,
         suggestedAssetIds: [],
-        storyIdeas: ideas,
-        source: 'fallback',
+        storyIdeas: [],
+        source: providerLabel,
+        model: activeModel,
         error: reason,
-        reply: `Here are ${ideas.length} story ideas ready to generate (${providerLabel} temporarily unavailable — using Studio fallback).`,
+        reply: `Brainstorm failed (${providerLabel} · ${activeModel}): ${reason}`,
         thoughts,
         thoughtSec: Number(((performance.now() - tStart) / 1000).toFixed(2)),
       };
@@ -1955,7 +1965,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       !/\b(rain|storm|downpour|monsoon|wet|ghost|zombie|halloween|haunted)\b/i.test(promptStr)
         ? 'sunset_isolation'
         : rawMood;
-    const fps = 60;
+    const fps = 30;
     const orientation = '9:16';
     const storyTextLower = `${aiTitle} ${aiSynopsis} ${prompt}`.toLowerCase();
     const resolvedProposalTheme =
@@ -2057,56 +2067,30 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
         : err instanceof Error
         ? err.message
         : 'Ollama connection failed';
+    const activeProv = hasValidCloudAi(options.cloudAi) ? String(options.cloudAi?.provider || 'gemini') : 'ollama';
+    const activeModel = hasValidCloudAi(options.cloudAi) ? getCloudModelName(options.cloudAi) : model;
     thoughts.push({
-      title: 'Fell back to Studio Local Director',
+      title: `Story proposal failed (${activeProv} · ${activeModel})`,
       detail: reason,
       ms: Number((performance.now() - tLlm0).toFixed(1)),
     });
 
-    // Try extracting structured story JSON directly if user pasted a script JSON
-    let jsonFallback = null;
-    try {
-      const trimmed = String(prompt || '').trim();
-      const firstBrace = trimmed.indexOf('{');
-      const lastBrace = trimmed.lastIndexOf('}');
-      if (firstBrace >= 0 && lastBrace > firstBrace) {
-        const rawObj = JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
-        if (rawObj && Array.isArray(rawObj.scenes) && rawObj.scenes.length > 0) {
-          jsonFallback = rawObj;
-        }
-      }
-    } catch {
-      // ignore non-JSON prompt
-    }
-
-    const localFallback = buildStoryProposalLocally(prompt, currentState, catalog);
-    const resolvedTitle =
-      (typeof jsonFallback?.title === 'string' && jsonFallback.title.trim()) ||
-      localFallback.title ||
-      'Animated Short';
-    const resolvedSynopsis =
-      (Array.isArray(jsonFallback?.scenes)
-        ? jsonFallback.scenes
-            .map((s) => s.voiceover || s.visual_direction || s.hook_line || '')
-            .filter(Boolean)
-            .slice(0, 2)
-            .join(' ')
-        : '') || localFallback.synopsis;
-    const resolvedDur = clampNumber(
-      jsonFallback?.total_duration_seconds ?? localFallback.duration,
-      12,
-      300,
-      30
-    );
-
     return {
-      ...localFallback,
-      title: resolvedTitle,
-      synopsis: resolvedSynopsis,
-      duration: resolvedDur,
-      fps: 60,
-      source: 'fallback',
-      reply: `Prepared "${resolvedTitle}" via Studio Local Director (${reason}).`,
+      failed: true,
+      title: '',
+      synopsis: '',
+      prompt: String(prompt || '').trim(),
+      template: 'discovery',
+      mood: currentState?.mood || 'forest_calm',
+      sceneTheme: 'town_day',
+      fps: 30,
+      orientation: currentState?.orientation || '9:16',
+      duration: 45,
+      suggestedAssetIds: [],
+      source: activeProv,
+      model: activeModel,
+      error: reason,
+      reply: `Story proposal failed (${activeProv} · ${activeModel}): ${reason}`,
       thoughts,
       thoughtSec: Number(((performance.now() - tStart) / 1000).toFixed(2)),
     };
@@ -2306,7 +2290,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
       SCRIPT_SCHEMA,
       timeoutMs,
       0.65,
-      { cloudAi: options.cloudAi, cloudMaxTokens: 3200, numCtx: 2560, numPredict: 1400 }
+      { cloudAi: options.cloudAi, cloudMaxTokens: 3200, numCtx: 2560, numPredict: 1400, allowFailover: false, storyTask: true }
     );
 
     const hasFactsAndAnalogy = (obj) =>
@@ -2330,7 +2314,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
         SCRIPT_SCHEMA,
         timeoutMs,
         0.55,
-        { cloudAi: options.cloudAi, cloudMaxTokens: 3200, numCtx: 2560, numPredict: 1400 }
+        { cloudAi: options.cloudAi, cloudMaxTokens: 3200, numCtx: 2560, numPredict: 1400, allowFailover: false, storyTask: true }
       );
     }
 
@@ -2345,62 +2329,95 @@ export async function buildScriptWithAI(proposal, options = {}) {
       throw new Error(`Model ${model} returned no script scenes`);
     }
 
-    const preparedScenes = rawScenes.map((s, idx) => {
-      const rawLine = String(s?.narration || s?.dialogue || s?.voiceover || s?.line || '').trim();
-      const dlg = normalizeSceneDialogue(s, rawLine);
-      const cleanLine = dlg.cleanedSpoken;
-      const text = cleanLine.length <= 240 ? cleanLine : cleanLine.slice(0, 240).replace(/\s+\S*$/, '').trim();
-      const rawAction = String(s?.action || `Scene ${idx + 1}`).trim();
-      const cleanAction = rawAction.length <= 40 ? rawAction : rawAction.slice(0, 40).replace(/\s+\S*$/, '').trim() || rawAction.slice(0, 40);
-      const cam = validCamSet.has(s?.camera)
-        ? s.camera
-        : idx === Math.floor(rawScenes.length * 0.65)
-        ? 'blueprint_xray'
-        : validCams[idx % (validCams.length - 1)];
-      const validPreset = PRESET_IDS.includes(s?.setPreset)
-        ? s.setPreset
-        : selectPresetForStory(`${s?.visualCue || ''} ${text} ${proposal?.title || ''}`);
-      const validProps = Array.isArray(s?.props) ? s.props.filter((p) => typeof p === 'string' && p.trim()) : [];
-      const sceneItem = {
-        scene: idx + 1,
-        camera: cam,
-        action: cleanAction,
-        setPreset: validPreset,
-        ...(validProps.length > 0 ? { props: validProps } : {}),
-        setSpec: getSetPresetById(validPreset, validProps),
-        visualCue: String(s?.visualCue || cleanAction || text).trim().slice(0, 140),
-        captionText: text,
-      };
-      if (cam === 'blueprint_xray') {
-        const bpText = `${proposal?.title || ''} ${text} ${sceneItem.visualCue}`.toLowerCase();
-        sceneItem.blueprintSpec = /\b(wheel|axle|potter|cart|wagon)\b/.test(bpText)
-          ? { kind: 'wheel_axle', title: 'X-RAY: ROTATING AXLE & TORQUE' }
-          : /\b(gear|lever|machine|engine|pulley|mechanics)\b/.test(bpText)
-          ? { kind: 'gears_lever', title: 'X-RAY: MECHANICAL GEARS & LEVERAGE' }
-          : /\b(balloon|pin|pressure)\b/.test(bpText)
-          ? { kind: 'pin_balloon', title: 'ANALOGY: CONCENTRATED PRESSURE' }
-          : { kind: 'revolver_five', loadedCount: 5, hammerDrops: true, title: 'X-RAY SCHEMATIC REVEAL' };
-      }
-      if (Number.isFinite(Number(s?.zoomStart))) sceneItem.zoomStart = Number(clampNumber(s.zoomStart, 0.85, 1.85, 1.0).toFixed(2));
-      if (Number.isFinite(Number(s?.zoomEnd))) sceneItem.zoomEnd = Number(clampNumber(s.zoomEnd, 0.85, 1.85, 1.0).toFixed(2));
-      if (s?.panTarget) sceneItem.panTarget = s.panTarget;
-      if (typeof s?.bgTheme === 'string' && s.bgTheme.trim()) sceneItem.bgTheme = s.bgTheme.trim().toLowerCase();
-      if (dlg.speaker) sceneItem.speaker = dlg.speaker;
-      if (dlg.speechBubble) sceneItem.speechBubble = dlg.speechBubble;
-      if (dlg.voice) sceneItem.voice = dlg.voice;
-      if (Number.isFinite(Number(s?.leftScore))) sceneItem.leftScore = Number(s.leftScore);
-      if (Number.isFinite(Number(s?.rightScore))) sceneItem.rightScore = Number(s.rightScore);
-      if (s?.emotion && typeof s.emotion === 'object') sceneItem.emotion = s.emotion;
-      const autoWardrobe = autoDressPuppetForSceneText(
-        `${proposal?.title || ''} ${text} ${sceneItem.visualCue}`,
-        catalogList
+    const buildPreparedScenes = (rawList) =>
+      rawList.map((s, idx) => {
+        const rawLine = String(s?.narration || s?.dialogue || s?.voiceover || s?.line || '').trim();
+        const dlg = normalizeSceneDialogue(s, rawLine);
+        const cleanLine = dlg.cleanedSpoken;
+        const text = cleanLine.length <= 240 ? cleanLine : cleanLine.slice(0, 240).replace(/\s+\S*$/, '').trim();
+        const rawAction = String(s?.action || s?.title || `Beat ${idx + 1}`).trim();
+        const cleanAction = rawAction.length <= 40 ? rawAction : rawAction.slice(0, 40).replace(/\s+\S*$/, '').trim() || rawAction.slice(0, 40);
+        const cam = validCamSet.has(s?.camera)
+          ? s.camera
+          : idx === Math.floor(rawList.length * 0.65)
+          ? 'blueprint_xray'
+          : validCams[idx % (validCams.length - 1)];
+        const validPreset = PRESET_IDS.includes(s?.setPreset)
+          ? s.setPreset
+          : selectPresetForStory(`${s?.visualCue || ''} ${text} ${proposal?.title || ''}`);
+        const validProps = Array.isArray(s?.props) ? s.props.filter((p) => typeof p === 'string' && p.trim()) : [];
+        const sceneItem = {
+          scene: idx + 1,
+          title: typeof s?.title === 'string' ? s.title.trim() : cleanAction,
+          role: typeof s?.role === 'string' && s.role.trim() ? s.role.trim() : (idx === 0 ? 'hook' : 'action'),
+          cast: Array.isArray(s?.cast) && s.cast.length > 0 ? s.cast.map(String) : ['hero'],
+          camera: cam,
+          action: cleanAction,
+          setPreset: validPreset,
+          ...(validProps.length > 0 ? { props: validProps } : {}),
+          setSpec: getSetPresetById(validPreset, validProps),
+          visualCue: String(s?.visualCue || cleanAction || text).trim().slice(0, 140),
+          captionText: text,
+        };
+        if (cam === 'blueprint_xray') {
+          const bpText = `${proposal?.title || ''} ${text} ${sceneItem.visualCue}`.toLowerCase();
+          sceneItem.blueprintSpec = /\b(wheel|axle|potter|cart|wagon)\b/.test(bpText)
+            ? { kind: 'wheel_axle', title: 'X-RAY: ROTATING AXLE & TORQUE' }
+            : /\b(gear|lever|machine|engine|pulley|mechanics)\b/.test(bpText)
+            ? { kind: 'gears_lever', title: 'X-RAY: MECHANICAL GEARS & LEVERAGE' }
+            : /\b(balloon|pin|pressure)\b/.test(bpText)
+            ? { kind: 'pin_balloon', title: 'ANALOGY: CONCENTRATED PRESSURE' }
+            : { kind: 'revolver_five', loadedCount: 5, hammerDrops: true, title: 'X-RAY SCHEMATIC REVEAL' };
+        }
+        if (Number.isFinite(Number(s?.zoomStart))) sceneItem.zoomStart = Number(clampNumber(s.zoomStart, 0.85, 1.85, 1.0).toFixed(2));
+        if (Number.isFinite(Number(s?.zoomEnd))) sceneItem.zoomEnd = Number(clampNumber(s.zoomEnd, 0.85, 1.85, 1.0).toFixed(2));
+        if (s?.panTarget) sceneItem.panTarget = s.panTarget;
+        if (typeof s?.bgTheme === 'string' && s.bgTheme.trim()) sceneItem.bgTheme = s.bgTheme.trim().toLowerCase();
+        if (dlg.speaker) sceneItem.speaker = dlg.speaker;
+        if (dlg.speechBubble) sceneItem.speechBubble = dlg.speechBubble;
+        if (dlg.voice) sceneItem.voice = dlg.voice;
+        if (Number.isFinite(Number(s?.leftScore))) sceneItem.leftScore = Number(s.leftScore);
+        if (Number.isFinite(Number(s?.rightScore))) sceneItem.rightScore = Number(s.rightScore);
+        if (s?.emotion && typeof s.emotion === 'object') sceneItem.emotion = s.emotion;
+        const autoWardrobe = autoDressPuppetForSceneText(
+          `${proposal?.title || ''} ${text} ${sceneItem.visualCue}`,
+          catalogList
+        );
+        sceneItem.puppetConfig =
+          s?.puppetConfig && typeof s.puppetConfig === 'object'
+            ? { ...autoWardrobe, ...s.puppetConfig }
+            : autoWardrobe;
+        return sceneItem;
+      });
+
+    let preparedScenes = buildPreparedScenes(rawScenes);
+    const pitchForGate = `${proposal?.title || ''} ${proposal?.synopsis || ''} ${proposal?.prompt || ''}`;
+    let gate = validateScriptQualityGate({ title: proposal?.title || '', scenes: preparedScenes }, pitchForGate);
+    if (!gate.passed) {
+      const retryParsed = await callOllamaStructured(
+        baseUrl,
+        model,
+        [
+          { role: 'system', content: scriptSysPrompt },
+          {
+            role: 'user',
+            content: `${scriptUserMsg}\n\nQUALITY GATE ERRORS TO FIX (do not use placeholder "Scene N" or "Idle" titles; ensure >=6 words per narration, setPreset, cast[], role, and >=70% pitch content overlap):\n- ${gate.errors.join('\n- ')}`,
+          },
+        ],
+        SCRIPT_SCHEMA,
+        timeoutMs,
+        0.5,
+        { cloudAi: options.cloudAi, cloudMaxTokens: 3200, numCtx: 2560, numPredict: 1400, allowFailover: false, storyTask: true }
       );
-      sceneItem.puppetConfig =
-        s?.puppetConfig && typeof s.puppetConfig === 'object'
-          ? { ...autoWardrobe, ...s.puppetConfig }
-          : autoWardrobe;
-      return sceneItem;
-    });
+      const retryRaw = Array.isArray(retryParsed?.scenes) && retryParsed.scenes.length > 0 ? retryParsed.scenes.slice(0, 14) : [];
+      if (retryRaw.length > 0) {
+        preparedScenes = buildPreparedScenes(retryRaw);
+        gate = validateScriptQualityGate({ title: proposal?.title || '', scenes: preparedScenes }, pitchForGate);
+      }
+      if (!gate.passed) {
+        throw new Error(`Script quality gate failed: ${gate.errors.join(' | ')}`);
+      }
+    }
     const neededAssets = Array.isArray(parsed?.neededAssets)
       ? parsed.neededAssets
           .filter((a) => a && typeof a.name === 'string' && a.name.trim())
@@ -2473,7 +2490,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
       template: proposal.template,
       mood: resolvedMood,
       sceneTheme: resolvedSceneTheme,
-      fps: proposal.fps === 24 || proposal.fps === 60 ? proposal.fps : 60,
+      fps: proposal.fps === 24 || proposal.fps === 60 ? proposal.fps : 30,
       orientation: proposal.orientation || '9:16',
       duration: dur,
       assetIds: proposal.suggestedAssetIds || [],
@@ -2491,28 +2508,41 @@ export async function buildScriptWithAI(proposal, options = {}) {
       musicStyle: resolvedMusicStyle,
       speechBubbles,
       timelapseCounter: proposal.timelapseCounter,
-      source: 'ollama',
-      model,
+      source: hasValidCloudAi(options.cloudAi) ? (options.cloudAi?.provider || 'gemini') : 'ollama',
+      model: hasValidCloudAi(options.cloudAi) ? getCloudModelName(options.cloudAi) : model,
       thoughts,
       thoughtSec: Number(((performance.now() - tStart) / 1000).toFixed(2)),
     };
   } catch (err) {
+    const activeProv = hasValidCloudAi(options.cloudAi) ? String(options.cloudAi?.provider || 'gemini') : 'ollama';
+    const activeModel = hasValidCloudAi(options.cloudAi) ? getCloudModelName(options.cloudAi) : model;
     const reason =
       err && err.name === 'AbortError'
-        ? `AI timed out after ${Math.round(timeoutMs / 1000)}s`
+        ? `${activeProv} (${activeModel}) timed out after ${Math.round(timeoutMs / 1000)}s`
         : err instanceof Error
         ? err.message
-        : 'AI connection failed';
+        : `${activeProv} (${activeModel}) connection failed`;
     thoughts.push({
-      title: 'Fell back to Studio Local Script Director',
+      title: `Script generation failed (${activeProv} · ${activeModel})`,
       detail: reason,
       ms: Number((performance.now() - tLlm0).toFixed(1)),
     });
-    const localScript = buildScriptFromProposalLocally(proposal);
     return {
-      ...localScript,
-      fps: proposal?.fps === 24 || proposal?.fps === 30 || proposal?.fps === 60 ? proposal.fps : 60,
-      source: 'fallback',
+      failed: true,
+      error: reason,
+      title: proposal?.title || '',
+      template: proposal?.template || 'discovery',
+      mood: proposal?.mood || 'forest_calm',
+      sceneTheme: proposal?.sceneTheme || 'town_day',
+      fps: 30,
+      orientation: proposal?.orientation || '9:16',
+      duration: proposal?.duration || 30,
+      scenes: [],
+      captions: [],
+      voiceCues: [],
+      source: activeProv,
+      model: activeModel,
+      reply: `Script generation failed (${activeProv} · ${activeModel}): ${reason}`,
       thoughts,
       thoughtSec: Number(((performance.now() - tStart) / 1000).toFixed(2)),
     };

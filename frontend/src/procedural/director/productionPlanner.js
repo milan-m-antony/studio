@@ -529,6 +529,19 @@ export function analyzeScript(scriptPlan, options = {}) {
     }
   }
 
+  // Requirement 4: Drop any requirement whose label words do not appear in the story text
+  const storyTextNorm = `${title} ${narrationScript} ${scenes.map((s) => `${s.visualCue} ${s.captionText}`).join(' ')}`.toLowerCase();
+  const genericReqs = new Set(['hero', 'character', 'background', 'location', 'environment', 'prop', 'companion']);
+  const groundedRequirements = Array.from(uniqueResources.values()).filter((req) => {
+    if (req.isHero || req.assetRole === 'character' || req.assetRole === 'opponent') return true;
+    const labelTokens = String(req.label || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3 && !genericReqs.has(w));
+    if (labelTokens.length === 0) return true;
+    return labelTokens.some((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(storyTextNorm));
+  });
+
   return {
     title,
     narrationScript,
@@ -536,11 +549,11 @@ export function analyzeScript(scriptPlan, options = {}) {
     mood: defaultMood,
     sceneTheme: defaultTheme,
     orientation: plan.orientation || '9:16',
-    fps: Number(plan.fps || 60),
+    fps: Number(plan.fps || 30),
     template: plan.template || 'epic',
     musicStyle: plan.musicStyle || 'auto',
     scenes,
-    uniqueRequirements: Array.from(uniqueResources.values()),
+    uniqueRequirements: groundedRequirements,
   };
 }
 
@@ -582,8 +595,8 @@ export async function inspectAvailableResources(analysis, options = {}) {
     });
 
     const closedHit = closedSelections[req.canonicalKey];
-    let bestCatalogMatch = closedHit?.asset || null;
-    let bestScore = closedHit?.asset ? Math.max(3.0, Number(closedHit.score || 3.5)) : 0;
+    let bestCatalogMatch = closedHit?.asset && Number(closedHit.score || 0) >= 3.0 ? closedHit.asset : null;
+    let bestScore = bestCatalogMatch ? Number(closedHit.score) : 0;
 
     if (!bestCatalogMatch) {
       // Fallback regex scoring with explicit Starred priority & -4 asset.genre penalty
@@ -1018,20 +1031,31 @@ export async function executeResourcePlan(resourcePlan, analysis, inspection, op
           disposition: 'GENERATE',
         };
       } else {
+        // Never KIT_FALLBACK at 0.0: ask director once for an alternate requirement, then pick preset prop by tag or mark UNRESOLVED
+        let resolvedQuery = `${item.assetName || ''} ${item.requirement?.promptHint || ''}`.trim();
+        if (typeof options.askDirectorFn === 'function') {
+          try {
+            const alt = await options.askDirectorFn(item);
+            if (typeof alt === 'string' && alt.trim()) resolvedQuery = alt.trim();
+          } catch {
+            // ignore askDirectorFn error
+          }
+        }
         const kitManifest = Array.isArray(options.modelManifest)
           ? options.modelManifest
           : getModelManifestSync();
-        const nearestKitId = findNearestKitId(
-          `${item.assetName || ''} ${item.requirement?.promptHint || ''}`,
-          kitManifest
+        const qTokens = new Set(resolvedQuery.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+        const hasTagHit = kitManifest.some((m) =>
+          (m.tags || []).some((tg) => qTokens.has(String(tg).toLowerCase()))
         );
+        const nearestKitId = hasTagHit ? findNearestKitId(resolvedQuery, kitManifest) : null;
         resolvedByKey[item.canonicalKey] = {
           canonicalKey: item.canonicalKey,
-          assetId: nearestKitId || (item.requirement.isHero ? '__hero__' : `kit_fallback_${item.canonicalKey}`),
+          assetId: nearestKitId || `unresolved_${item.canonicalKey}`,
           assetName: nearestKitId || item.assetName,
           assetRole: item.assetRole,
           kitId: nearestKitId || null,
-          disposition: nearestKitId ? 'KIT_FALLBACK' : 'FALLBACK',
+          disposition: nearestKitId ? 'KIT_FALLBACK' : 'UNRESOLVED',
         };
       }
     }
