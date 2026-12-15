@@ -93,6 +93,7 @@ export const VALID_PARTICLE_MODES = ['preset', 'none', 'dust', 'rain', 'embers']
 export const STORY_LAYOUTS = ['standard', 'split_lr', 'split_tb', 'incline_climb', 'cutaway_roots', 'interior_comic', 'diorama'];
 export const VISUAL_STYLES = [
   'auto',
+  'edutainment_cutout',
   'story_pack_25d',
   'a1_bw_white',
   'a1_bw_black',
@@ -102,8 +103,9 @@ export const VISUAL_STYLES = [
   'b9_whiteboard',
 ];
 export const VISUAL_STYLE_META = Object.freeze({
-  auto: { id: 'auto', label: 'Style: Auto', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: false },
-  story_pack_25d: { id: 'story_pack_25d', label: '2.5D Story Pack', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: false },
+  auto: { id: 'auto', label: 'Lit 3D + Bean Cutout (Auto)', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: false },
+  edutainment_cutout: { id: 'edutainment_cutout', label: 'Lit 3D + Bean Cutout', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: false },
+  story_pack_25d: { id: 'story_pack_25d', label: 'Cutout Vector Stage', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: false },
   a1_bw_white: { id: 'a1_bw_white', label: 'A1.1 Classic B&W', lightBg: true, accent: '#ef4444', ink: '#0f172a', useMetaphorInk: true },
   a1_bw_black: { id: 'a1_bw_black', label: 'A1.2 White on Black', lightBg: false, accent: '#f5ce4e', ink: '#ffffff', useMetaphorInk: true },
   a2_minimal_tech: { id: 'a2_minimal_tech', label: 'A2.1 Minimal Tech', lightBg: true, accent: '#06b6d4', ink: '#0f172a', useMetaphorInk: true },
@@ -152,14 +154,16 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   sceneShots: [],
   speedMultiplier: 1.0,
   cameraZoom: 1.0,
-  duration: 12.0,
+  duration: 45.0,
   fps: 60,
   activeBeat: 'Travel',
   captionEnabled: true,
-  captionStyle: 'bottom',
+  captionStyle: 'bold',
   titleOverlayEnabled: false,
   musicEnabled: true,
   captions: [],
+  voiceCues: [],
+  visualCuts: [],
   ttsText: '',
   ttsVoice: 'auto',
   letterboxEnabled: false,
@@ -186,7 +190,8 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   },
   customAssetActions: {},
   storyLayout: 'standard',
-  visualStyle: 'auto',
+  visualStyle: 'edutainment_cutout',
+  use3DStage: true,
   storyStageCode: '',
   endingQuote: '',
   chiaroscuroMode: false,
@@ -314,6 +319,8 @@ const VALID_SHOT_CAMERAS = [
   'action_tracking',
   'impact_closeup',
   'victory_wide',
+  'blueprint_xray',
+  'split_compare',
 ];
 
 export function getDefaultShotsForState(state) {
@@ -978,6 +985,11 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
     next.sceneShots = patch.sceneShots.slice(0, 48).map((s, idx) => {
       const shotObj = {
         scene: Number(s?.scene || idx + 1),
+        shotId:
+          typeof s?.shotId === 'string' && s.shotId.trim()
+            ? s.shotId.trim().slice(0, 64)
+            : `shot_${Number(s?.scene || idx + 1)}_${idx}`,
+        locked: Boolean(s?.locked),
         start: Number(clampNumber(s?.start, 0, MAX_SCENE_DURATION, idx * 2).toFixed(2)),
         end: Number(clampNumber(s?.end, 0.2, MAX_SCENE_DURATION, idx * 2 + 2).toFixed(2)),
         camera: VALID_SHOT_CAMERAS.includes(s?.camera) ? s.camera : 'wide_establishing',
@@ -1073,6 +1085,22 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
       if (s?.rightScore !== undefined) {
         shotObj.rightScore = Number(clampNumber(s.rightScore, 0, 9999, 0));
       }
+      if (s?.camTilt !== undefined) {
+        shotObj.camTilt = Number(clampNumber(s.camTilt, -0.35, 0.35, 0).toFixed(3));
+      }
+      if (s?.blueprintSpec && typeof s.blueprintSpec === 'object') {
+        shotObj.blueprintSpec = {
+          kind: String(s.blueprintSpec.kind || 'generic').slice(0, 36),
+          ...(s.blueprintSpec.loadedCount !== undefined ? { loadedCount: clampNumber(s.blueprintSpec.loadedCount, 0, 12, 5) } : {}),
+          ...(typeof s.blueprintSpec.hammerDrops === 'boolean' ? { hammerDrops: s.blueprintSpec.hammerDrops } : {}),
+          ...(typeof s.blueprintSpec.popped === 'boolean' ? { popped: s.blueprintSpec.popped } : {}),
+          ...(typeof s.blueprintSpec.title === 'string' ? { title: s.blueprintSpec.title.slice(0, 80) } : {}),
+        };
+      }
+      if (s?.puppetConfig && typeof s.puppetConfig === 'object') {
+        shotObj.puppetConfig = { ...s.puppetConfig };
+      }
+      shotObj.configHash = computeShotConfigHash(shotObj, next);
       return shotObj;
     });
   } else if (patch.sceneShotEdit && typeof patch.sceneShotEdit === 'object') {
@@ -1244,6 +1272,22 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
     next.customAssetActions = cleanedActions;
   }
 
+  if (Array.isArray(patch.voiceCues)) {
+    next.voiceCues = patch.voiceCues
+      .filter((vc) => vc && typeof vc.text === 'string' && vc.text.trim())
+      .slice(0, 48)
+      .map((vc) => ({
+        start: Number(clampNumber(vc.start, 0, MAX_SCENE_DURATION, 0).toFixed(2)),
+        end: Number(clampNumber(vc.end, 0.2, MAX_SCENE_DURATION, 2).toFixed(2)),
+        text: vc.text.trim().slice(0, 280),
+        ...(typeof vc.voice === 'string' && vc.voice.trim() ? { voice: vc.voice.trim().slice(0, 64) } : {}),
+        ...(typeof vc.speaker === 'string' ? { speaker: String(vc.speaker).slice(0, 24) } : {}),
+      }));
+  }
+  if (Array.isArray(patch.visualCuts)) {
+    next.visualCuts = patch.visualCuts.slice(0, 64);
+  }
+
   if (typeof patch.storyLayout === 'string' && STORY_LAYOUTS.includes(patch.storyLayout)) {
     next.storyLayout = patch.storyLayout;
   }
@@ -1367,6 +1411,9 @@ export function diffSceneState(prevState, nextState) {
   if (JSON.stringify(prevState.sceneShots || []) !== JSON.stringify(nextState.sceneShots || [])) {
     diff.sceneShots = nextState.sceneShots;
   }
+  if (JSON.stringify(prevState.voiceCues || []) !== JSON.stringify(nextState.voiceCues || [])) {
+    diff.voiceCues = nextState.voiceCues;
+  }
   return diff;
 }
 
@@ -1401,4 +1448,59 @@ export function parseSceneJson(rawText) {
   const candidate =
     parsed.sceneState && typeof parsed.sceneState === 'object' ? parsed.sceneState : parsed;
   return applyScenePatch(DEFAULT_SCENE_STATE, candidate);
+}
+
+export function computeShotConfigHash(shot, state = null) {
+  const s = shot || {};
+  const sigObj = {
+    scene: Number(s.scene || 1),
+    start: Number(s.start || 0),
+    end: Number(s.end || 0),
+    camera: s.camera || '',
+    action: s.action || '',
+    bgTheme: s.bgTheme || state?.sceneTheme || '',
+    bgAssetId: s.bgAssetId || '',
+    visualCue: s.visualCue || '',
+    captionText: s.captionText || '',
+    activeAssetIds: Array.isArray(s.activeAssetIds) ? [...s.activeAssetIds].sort() : [],
+    actors: Array.isArray(s.actors) ? s.actors : [],
+    blueprintSpec: s.blueprintSpec || null,
+    puppetConfig: s.puppetConfig || null,
+    environmentState: s.environmentState || null,
+    zoomStart: s.zoomStart ?? null,
+    zoomEnd: s.zoomEnd ?? null,
+    panTarget: s.panTarget || '',
+    panX: s.panX ?? null,
+    panY: s.panY ?? null,
+    camTilt: s.camTilt ?? null,
+    visualStyle: state?.visualStyle || 'edutainment_cutout',
+    mood: state?.mood || '',
+    orientation: state?.orientation || '9:16',
+    captionStyle: state?.captionStyle || 'bold',
+    use3DStage: state?.use3DStage !== false,
+  };
+  const str = JSON.stringify(sigObj);
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+export function syncShotLocksAndHashes(shots, state = null) {
+  if (!Array.isArray(shots)) return [];
+  return shots.map((s, idx) => {
+    const shotId =
+      typeof s?.shotId === 'string' && s.shotId.trim()
+        ? s.shotId.trim()
+        : `shot_${Number(s?.scene || idx + 1)}_${idx}`;
+    const nextHash = computeShotConfigHash(s, state);
+    return {
+      ...s,
+      shotId,
+      locked: Boolean(s?.locked && (!s?.configHash || s.configHash === nextHash)),
+      configHash: nextHash,
+    };
+  });
 }

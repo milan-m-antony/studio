@@ -5,7 +5,7 @@ import {
 } from '../assets/assetRegistry.js';
 
 /**
- * Inspects an asset's drawCode & metadata to summarize its 2.5D techniques,
+ * Inspects an asset's drawCode & metadata to summarize its vector cutout & Lit 3D techniques,
  * formatting style, depth cues, and supported actions.
  */
 export function analyzeAssetCodeFeatures(asset) {
@@ -25,11 +25,17 @@ export function analyzeAssetCodeFeatures(asset) {
   const usesMotionHelpers = /\b(spring|tween|noise1D|actionProgress)\b/.test(code);
   const usesParallax = /\bcamX\b/.test(code);
   const usesClipOrShadow = /\b(clip|shadowBlur|ellipse)\b/.test(code);
+  const usesCutoutInk = /#1c1917|#0f172a/.test(code) && /roundRect|lineWidth/.test(code);
+  const usesFacialActing = /\b(eyeStyle|blink|brow|mouth|smirk|laugh|tear|sweat)\b/i.test(code);
+  const usesFlipMirror = /\bflipX\b|scale\(-1,\s*1\)/.test(code);
 
   const techniques = [];
+  if (usesCutoutInk) techniques.push('bold #1c1917 cartoon ink outlines & clean rounded vector capsules');
+  if (usesFacialActing) techniques.push('live facial acting (blinking, brow/mouth expression states)');
+  if (usesFlipMirror) techniques.push('flipX horizontal mirroring (orientation-safe directional props)');
   if (usesGradients) techniques.push('layered linear/radial gradients');
   if (usesCurves) techniques.push('bezier/quadratic sculpted contours');
-  if (usesYaw25d) techniques.push('2.5D turntable yaw projection (yawDeg/cosYaw/sinYaw)');
+  if (usesYaw25d) techniques.push('directional facing projection (yawDeg/cosYaw/sinYaw)');
   if (usesGlow) techniques.push('emissive bloom & rim-lighting via glowCtx/drawRimLight');
   if (usesMotionHelpers) techniques.push('motion easing / actionProgress phasing');
   if (usesParallax) techniques.push('camera parallax depth (camX)');
@@ -43,7 +49,7 @@ export function analyzeAssetCodeFeatures(asset) {
     gripType: asset?.gripType || '',
     category: asset?.category || '',
     subCategory: asset?.subCategory || '',
-    format: isModuleFormat ? 'module_export' : 'layered_25d_body',
+    format: isModuleFormat ? 'module_export' : 'cutout_vector',
     actions: Array.from(new Set(supported.map((a) => String(a).trim()).filter(Boolean))),
     lineCount: lines,
     techniques,
@@ -118,7 +124,7 @@ function formatReferenceSection(refSummary, role) {
   if (!refSummary.references || refSummary.references.length === 0) {
     return [
       'REFERENCE STYLE GUIDE:',
-      `- No custom code examples available yet for "${role}". Use sculpted 2.5D Canvas paths, multi-stop gradients, dark #0f172a ink outlines (1.4*scale), rim lighting, and clean procedural motion.`,
+      `- No custom code examples available yet for "${role}". Use crisp Cutout Vector Canvas paths with bold #1c1917 outlines (3.5*scale), cel shading, and spring/overshoot motion for Three.js CanvasTexture mounting.`,
     ].join('\n');
   }
 
@@ -129,10 +135,10 @@ function formatReferenceSection(refSummary, role) {
   const summaries = refSummary.references.map((r, i) => {
     const tag = r.isStarred ? 'STARRED' : 'LIBRARY';
     const actText = r.actions.length > 0 ? r.actions.join(', ') : 'Idle';
-    const techText = r.techniques.length > 0 ? r.techniques.join(', ') : 'Canvas 2D primitives';
+    const techText = r.techniques.length > 0 ? r.techniques.join(', ') : 'Canvas 2D vector primitives';
     return `${i + 1}. [${tag}] "${r.name}" (${r.role} | anchor: ${r.anchor} | ${r.lineCount} lines)
    - Actions implemented: ${actText}
-   - 2.5D Techniques detected: ${techText}`;
+   - Vector & Rigging Techniques: ${techText}`;
   });
 
   const codeBlocks = refSummary.references.map(
@@ -151,81 +157,46 @@ function formatReferenceSection(refSummary, role) {
 
 const ROLE_PLACEHOLDERS = {
   character:
-    '[DESCRIBE THE CHARACTER YOU WANT — e.g. "Superman superhero side-profile with muscular navy suit, flowing crimson cape, red boots, S-shield emblem & heat-vision eye beam"]',
+    '[DESCRIBE THE CHARACTER PUPPET — e.g. "OverSimplified-style Roman Engineer Pill-Body Bean Puppet with brass compass, bronze apron, wide eyes, squinting glare, and spring-bouncing helmet"]',
   equipment:
-    '[DESCRIBE THE EQUIPMENT / WEAPON / PROP — e.g. "Kryptonian energy plasma rifle with glowing cobalt barrel" or "Sci-fi alien energy harvester monolith prop"]',
+    '[DESCRIBE THE EQUIPMENT / WEAPON / PROP — e.g. "Revolver six-shooter with bold #1c1917 ink outlines, brass cylinder, flipX-safe barrel & muzzle recoil spark" or "Ancient wooden potter wheel"]',
   background:
-    '[DESCRIBE THE BACKGROUND SCENE YOU NEED — e.g. "Metropolis bright morning skyline with glass skyscrapers, suspension bridge, parallax clouds and paved street"]',
+    '[DESCRIBE THE BACKGROUND OR BLUEPRINT CUTAWAY — e.g. "#1d4ed8 Blue Blueprint X-Ray cutaway with 60px white grid and rotating wheel-axle cross-section" or "Lit sunlit Roman workshop courtyard"]',
   overlay:
-    '[DESCRIBE THE OVERLAY / WEATHER / FX YOU NEED — e.g. "Flying solar embers and golden atmospheric glow sparks" or "Heavy rain storm with occasional sky lightning"]',
+    '[DESCRIBE THE OVERLAY / FX — e.g. "Cartoon BANG! starburst + 1-frame amber impact flash" or "Drifting sunlit dust motes and speed lines leaving bottom caption safe-zone y < 1440 clear"]',
 };
 
 const ROLE_ARCHITECTURE_GUIDE = {
-  character: (opts) => `HOW STUDIO EXECUTES CHARACTER ASSETS (2.5D STAGE ENGINE):
-- Execution: Studio calls \`renderCustomSceneLayer(ctx, asset, env)\` inside \`timeline.js\`.
-- Coordinate System: Origin \`(0, 0)\` is GROUND FEET at center. Draw UPWARD into negative Y (~ \`-72 * scale\` to \`-98 * scale\` tall) so characters fit properly inside frame alongside ground/camera shots.
-- Orientation: MUST face **RIGHT (+X)** in 2.5D side-profile (NEVER draw a flat straight-on front stick/T-pose unless reacting to \`yawDeg\`).
-- Runtime Scope Injected Automatically:
-  \`ctx, scale, t (seconds), action (lowercase string), state, anchors, glowCtx, spring, tween, noise1D, drawRimLight, helpers\`
-  - Use \`const act = String(action || state?.action || 'idle').toLowerCase();\`
-  - \`state.actionProgress\` / \`helpers.actionProgress\` gives \`0..1\` phase inside sequential choreography steps (great for anticipation -> impact -> recovery in Punch, Kick, Heat_Vision, Fly!).
-  - \`helpers.progress\` gives a continuous \`0..1\` loop cycle.
-- 2.5D Turntable Awareness:
-  - Do NOT reference \`yawDeg/cosYaw/sinYaw\` unless you explicitly project left/front/back shifts from them; when omitted, Studio automatically handles horizontal facing flip & foreshortening cleanly.
-- Layered 2.5D Render Order (70-150 lines recommended):
-  1. Soft ground contact shadow \`ellipse(0, 1.5*scale, ...)\`
-  2. Far-side leg & arm (darker shading for depth separation)
-  3. Flowing cape / scarf / tail behind torso using \`bezierCurveTo\` / \`quadraticCurveTo\` + wind wave from \`t\`
-  4. Sculpted muscular/armored torso, emblem, belt & multi-layer side-profile head (ear, hair, brow, sclera/iris/pupil eye) with linear/radial gradients and \`#0f172a\` ink outlines (\`1.4 * scale\`)
-  5. Near-side arm, knee/boot & shoulder pauldron highlights
-  6. Optional \`glowCtx\` emissive layer (eye beams on \`heat_vision\`, aura on \`fly\`, weapon spark on \`punch\`/\`kick\`)
-- Tailored Actions: Match what this character actually does cleanly via \`// @actions: ...\`:
-  - Superhero (e.g. Superman): \`Idle, Walk, Run, Jump, Fly, Punch, Kick, Heat_Vision, Celebrate\`
-  - Warrior/Explorer: \`Idle, Walk, Run, Jump, Attack, Guard, Hurt, Celebrate\`
-  - Quadruped/Creature: \`Idle, Walk, Run, Jump, Attack\`
-  Make EVERY listed action visibly distinct (e.g. horizontal soaring + billowing cape in \`fly\`, fist lunge in \`punch\`, high leg arc in \`kick\`, twin crimson laser beams from eye coordinates in \`heat_vision\`).${opts.anchor ? `\n- Anchor Hint: ${opts.anchor}` : ''}`,
+  character: (opts) => `HOW STUDIO EXECUTES CHARACTER ASSETS (LIT 3D STAGE + CANVASTEXTURE BEAN PUPPET):
+- Execution: Studio executes \`renderCustomSceneLayer(ctx, asset, env)\` onto a transparent offscreen 2D \`<canvas>\` mounted as a \`THREE.CanvasTexture\` billboard inside our lit Three.js 3D world (\`alphaTest: 0.4\`, \`castShadow: true\` under \`DirectionalLight\` \`PCFSoftShadowMap\`).
+- Coordinate System: Origin \`(0, 0)\` is GROUND FEET at center. Draw UPWARD into negative Y (boots at \`0\`, pill capsule torso around \`-35..-110 * scale\`, oversized round/oval head centered around \`-125 * scale\`). Keep background 100% transparent so \`alphaTest: 0.4\` casts crisp 3D shadows!
+- Aesthetic: **"Pill-Body / Bean-Character 2D Rigged Puppet"** (OverSimplified / Cyanide & Happiness / Edutainment Shorts style):
+  * Bold ink outlines (\`strokeStyle = '#1c1917'\`, \`lineWidth = 4 * scale\`, \`lineCap = 'round'\`, \`lineJoin = 'round'\`), clean opaque cel fills (NO soft translucent fringes near edges due to \`alphaTest: 0.4\`).
+  * 2-joint articulated stick arms (\`shoulder -> elbow -> wrist\`) & legs (\`hip -> knee -> ankle\`).
+  * Live Facial Acting changing every <= 3s via \`t\` and \`action\`: automatic blink (~3s), animated pupils/eyebrows (\`smug\`, \`raised\`, \`furrowed\`, \`laugh\`), jaw/mouth states (\`talk\`, \`laugh\`, \`scream\`, \`open_o\`, \`smirk\`), plus spring overshoot entrances/hat-pops (\`actionProgress\`).
+- Orientation Safety: Face RIGHT (\`+X\`) by default; Studio mirrors cleanly via \`flipX\` (\`scale(-1, 1)\`), never upside down!
+- Tailored Actions (\`// @actions: ...\`): Declare ONLY actions this puppet genuinely animates cleanly (e.g., \`// @actions: Idle, Walk, Laugh, Shock, Aim, Shoot, Hop\`).${opts.anchor ? `\n- Anchor Hint: ${opts.anchor}` : ''}`,
 
-  equipment: (opts) => `HOW STUDIO EXECUTES EQUIPMENT / WEAPON / PROP ASSETS:
+  equipment: (opts) => `HOW STUDIO EXECUTES EQUIPMENT / WEAPON / PROP ASSETS (CUTOUT VECTOR + 3D STAGE):
 - Execution: Studio calls \`renderCustomAssetAtAnchor(ctx, asset, anchors, env)\` in \`assets.js\`.
 - Origin & Orientation:
   - \`(0, 0)\` is the selected anchor (\`${opts.anchor || 'primaryGrip'}\`):
-    * \`primaryGrip\` / \`supportGrip\`: character's hand grip. Grip handle near \`(0, 0)\`, barrel/blade pointing RIGHT (\`+X\`). Stay inside clip box \`x: -160..160, y: -180..80\` (before \`scale\`).
-    * \`headWorld\` / \`torsoWorld\`: worn helmet/hat/cape/armor offset cleanly around the joint center.
-    * \`groundWorld\`: standing world prop/machine/structure sitting on ground \`(0, 0)\` extending UP into negative \`Y\`.
-- Runtime Scope Injected Automatically:
-  \`ctx, scale, t (seconds), action (lowercase string), recoilPulse (0..1), state, anchors, glowCtx, spring, tween, noise1D, drawRimLight, helpers\`
-  - Multiply coordinates, radii, and lineWidths by \`scale\`.
-  - Use \`const act = String(action || state?.action || 'idle').toLowerCase();\`.
-  - Studio already adds recoil kickback for firearms and slash swing rotation for melee names — add bespoke glowing cores, muzzle flares, blade trails, or rotating parts inside your drawCode for \`act === 'fire'\`, \`'slash'\`, \`'glow'\`, or \`recoilPulse > 0.05\`.
-  - If a world prop has no motion states, declare \`// @actions: none\`.
-- Visual Craft (45-100 lines): Multi-stop metallic/wood/crystal gradients, \`#0f172a\` ink outlines (\`1.5 * scale\`), rivets/bevels, specular highlights, and \`glowCtx\` emissive pass.${opts.gripType ? `\n- Grip Type: ${opts.gripType}` : ''}`,
+    * \`primaryGrip\` / \`supportGrip\`: wrist/hand center. Draw grip at \`(0, 0)\`, barrel/blade pointing RIGHT (\`+X\`). Studio mirrors left via \`flipX\` — NEVER rotate directional weapons 180° upside down!
+    * \`headWorld\` / \`torsoWorld\`: outlined Cutout hat/helmet/badge/cape around joint center with optional spring bounce.
+    * \`groundWorld\`: ground prop (wooden cart, bottle, anvil, wheel-on-axle, barrel, coffin, chalkboard) resting at \`(0, 0)\` extending UP into negative \`Y\`.
+- Visual Craft: Bold \`#1c1917\` ink outlines (\`3.5 * scale\` to \`5 * scale\`), sharp opaque cel fills, clean recoil/muzzle flash or anticipation/overshoot snap driven by \`act\` and \`recoilPulse\`.
+- If a static prop has no motion states, declare \`// @actions: none\`.${opts.gripType ? `\n- Grip Type: ${opts.gripType}` : ''}`,
 
-  background: () => `HOW STUDIO EXECUTES FULL-STAGE 2.5D BACKGROUND ASSETS:
-- Execution: Studio calls \`renderCustomSceneLayer(ctx, asset, env)\` BEFORE characters render, filling the entire stage canvas (works in both 9:16 portrait and 16:9 landscape).
-- Stage Geometry & Runtime Scope:
-  \`ctx, width, height, groundY, camX, t (seconds), scale, action (lowercase string), state, glowCtx, noise1D, helpers\`
-  - Sky & far vistas occupy \`y = 0 .. groundY\` (use \`-width * 0.35\` to \`width * 1.35\` horizontal overshoot so camera shakes & zoom pans never expose empty canvas edges).
-  - Ground / street / terrain occupies \`y = groundY .. height * 1.25\`.
-- Multi-Depth Parallax & Action Support:
-  - Derive camera shift cleanly:
-    \`const act = String(action || state?.action || 'pan').toLowerCase();\`
-    \`const px = act === 'pan' ? (camX || 0) + t * 24 * scale : (camX || 0);\`
-  - Build at least 4 separated depth planes:
-    1. Atmospheric sky gradient + celestial glow (sun/moon/nebula using \`radialGradient\` + optional \`glowCtx\`)
-    2. Far horizon silhouettes/mountains scrolling slowly (\`px * 0.14\`)
-    3. Midground landmarks/buildings/trees/lights (\`px * 0.42\`) with atmospheric perspective haze and lit windows/rim accents
-    4. Foreground ground surface below \`groundY\` with depth stripes/pavement reflections/foliage tufts (\`px * 0.85\`)
-- Metadata Actions: Declare \`// @actions: Static, Pan\`.`,
+  background: () => `HOW STUDIO EXECUTES CUSTOM BACKGROUNDS & #1d4ed8 BLUEPRINT X-RAY CUTAWAYS:
+- Note: Standard Western, Castle, Workshop, City, and Forest sets already render natively as lit Three.js 3D worlds! Use custom background code primarily for bespoke historical locations OR interactive **#1d4ed8 Blue Blueprint X-Ray** cutaways (\`60 * scale\` white schematic grid lines).
+- Hyperscale Overshoot Bounds: Draw from \`-width * 0.45\` to \`width * 1.45\` and \`-height * 0.35\` to \`height * 1.35\` so dolly zooms, exponential shake decay, and whip-pan cuts never expose borders!
+- Schematic / Perspective Layers: Gradient backdrop, crisp vanishing-point perspective OR \`#1d4ed8\` Blueprint technical diagram + highlight arrows/callouts kept safely above \`y = 1440\` (\`0..1360\` on \`1080×1920\`).
+- Declare \`// @actions: Static, Pan\`.`,
 
-  overlay: () => `HOW STUDIO EXECUTES FULL-STAGE OVERLAY / WEATHER / FX ASSETS:
-- Execution: Studio calls \`renderCustomSceneLayer(ctx, asset, env)\` AFTER backdrop, props, and characters render, layered transparently over \`(0..width, 0..height)\`.
-- Runtime Scope:
-  \`ctx, width, height, groundY, camX, t (seconds), scale, action (lowercase string), state, glowCtx, noise1D, helpers\`
-- Strict Transparency Rule:
-  - NEVER fill an opaque background rectangle over the canvas! Everything behind the overlay must stay clearly visible.
-  - Use semi-transparent \`rgba(...)\` gradients, alpha particles, weather streaks, lens flares, shockwave rings, or additive \`glowCtx\` glows.
-  - Make animations seamless and deterministic as a function of \`t\` (modulo wrap \`((seed + t * speed) % width + width) % width\`).
-  - Support distinct intensity/mood actions via \`// @actions: Light, Heavy, Storm, Pulse\` checking \`const act = String(action || 'light').toLowerCase();\`.`,
+  overlay: () => `HOW STUDIO EXECUTES TRANSPARENT CUTOUT / IMPACT FX OVERLAYS:
+- Execution: Studio composites overlays cleanly in screen-space AFTER the Lit 3D WebGL stage renders (\`0..width\`, \`0..height\`).
+- Strict Transparency & Safe-Zone Rule: NEVER fill an opaque background rectangle! Draw sharp transparent vector effects (1-frame white/amber impact flash radial bursts, comic \`BANG!\` / \`POW!\` starbursts, shatter shards, sweat/tear droplets, weather streaks, or blueprint schematic arrows) keeping the bottom YouTube Shorts caption zone (\`y >= 1440\` on \`1080×1920\`) uncluttered!
+- Declare \`// @actions: Light, Burst, Storm, Pulse\`.`,
 };
 
 /**
@@ -283,7 +254,7 @@ export function buildAssetChatPrompt({
 
   const targetDesc =
     String(description || '').trim() ||
-    (String(assetName || '').trim() ? `Create "${String(assetName).trim()}" in rich 2.5D Studio style.` : ROLE_PLACEHOLDERS[normalizedRole]);
+    (String(assetName || '').trim() ? `Create "${String(assetName).trim()}" in bold Cutout Vector + Lit 3D Studio style.` : ROLE_PLACEHOLDERS[normalizedRole]);
 
   const roleGuide = ROLE_ARCHITECTURE_GUIDE[normalizedRole]({ anchor, gripType });
   const referenceBlock = formatReferenceSection(refSummary, normalizedRole);
@@ -303,7 +274,7 @@ export function buildAssetChatPrompt({
   const metadataBlock = [
     '/**',
     ` * @name ${assetName.trim() || (normalizedRole === 'character' ? 'Hero Character' : normalizedRole === 'background' ? 'Cinematic Backdrop' : normalizedRole === 'overlay' ? 'Atmospheric FX' : 'Custom Gear')}`,
-    ` * @description Concise 1-sentence 2.5D visual & motion summary of this ${normalizedRole} asset.`,
+    ` * @description Concise 1-sentence Cutout Vector & Lit 3D motion summary of this ${normalizedRole} asset.`,
     ` * @role ${normalizedRole}`,
     ` * @category ${suggestedCategory}`,
     subCategory ? ` * @subCategory ${subCategory}` : '',
@@ -312,13 +283,13 @@ export function buildAssetChatPrompt({
     normalizedRole === 'background'
       ? ' * @actions Static, Pan'
       : normalizedRole === 'overlay'
-      ? ' * @actions Light, Storm, Pulse'
+      ? ' * @actions Light, Burst, Storm, Pulse'
       : normalizedRole === 'character'
       ? ' * @actions Idle, Walk, Run, Fly, Punch, Kick, Heat_Vision'
       : ' * @actions Idle, Use',
-    ` * @tags 2.5d, ${normalizedRole}, detailed`,
+    ` * @tags cutout, vector, ${normalizedRole}, detailed`,
     ' */',
-    '// @format: layered_25d',
+    '// @format: cutout_vector',
   ]
     .filter(Boolean)
     .join('\n');
@@ -327,14 +298,14 @@ export function buildAssetChatPrompt({
     normalizedRole === 'character'
       ? 'Character'
       : normalizedRole === 'background'
-      ? 'Background'
+      ? 'Background / Blueprint'
       : normalizedRole === 'overlay'
       ? 'Overlay / FX'
       : 'Equipment / Prop';
 
   return [
-    `Act as an expert HTML5 Canvas 2.5D Vector Artist for Studio.`,
-    `Generate production-ready JavaScript Canvas drawing code for a **${roleTitle}** asset.`,
+    `Act as an expert HTML5 Canvas Cutout Vector & Motion Graphics Artist for Studio ("2D Cartoon in a Lit 3D World" / OverSimplified / Animated Edutainment Shorts style).`,
+    `Generate production-ready JavaScript Canvas drawing code for a **${roleTitle}** asset with crisp #1c1917 ink outlines, cel shading, and spring/anticipation motion.`,
     '',
     '1. WHAT TO CREATE:',
     targetDesc,

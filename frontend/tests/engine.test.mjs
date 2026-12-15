@@ -4,7 +4,12 @@ import {
   applyScenePatch,
   computeNarrationWeightedTimings,
   rebalanceShotsWithTtsDurations,
+  parseSceneJson,
+  computeShotConfigHash,
+  syncShotLocksAndHashes,
+  VISUAL_STYLES,
 } from '../src/procedural/state/sceneState.js';
+import { buildCowboyFiveBulletsPreset } from '../src/procedural/director/edutainmentPresets.js';
 import {
   buildStoryProposalLocally,
   buildScriptFromProposalLocally,
@@ -28,8 +33,22 @@ import {
   getCatalogForPack,
   saveStoryPack,
   getStoryPacks,
+  pruneUnstarredAssets,
+  upgradeStarredAssetsToCutoutStyle,
+  compileCustomDrawCode,
 } from '../src/procedural/assets/assetRegistry.js';
-import { renderAt } from '../src/procedural/engine/timeline.js';
+import { computeShotCamera, getStageMetrics, renderAt } from '../src/procedural/engine/timeline.js';
+import { renderThreeStageFrame } from '../src/procedural/engine/threeStageRenderer.js';
+import { validateAndPatchStoryboard } from '../src/procedural/director/validateStoryboard.js';
+import { extractStoryboardSfxCues, normalizeSfxTag } from '../src/procedural/engine/sfxResolver.js';
+import {
+  anticipationCurve,
+  easeOutBack,
+  expShakeDecay,
+  findActiveWhisperWord,
+  hatSpringOffset,
+  impactFlashIntensity,
+} from '../src/procedural/engine/motionHelpers.js';
 import {
   ZZFX_VIRAL_PRESETS,
   synthesizeZzfxSamples,
@@ -1538,6 +1557,328 @@ VOICE: NONE`;
   assert.ok(splitParsed.scenes[0].visualCue.includes('Moonlit Woodland Clearing Background'), 'VISUAL must retain full visual props');
   assert.equal(splitParsed.scenes[0].captionText, 'Even steel remembers the warmth of a single ember.');
   assert.equal(splitParsed.scenes[1].captionText, '', 'VOICE: NONE must produce empty spoken line');
+
+  // 23. Auto-Selecting Production Controls (Voice, Music, Captions, Title, Bubbles, AI Diorama, Visual-Only)
+  assert.ok(extPrompt.includes('VOICEOVER:') && extPrompt.includes('AI_DIORAMA:') && extPrompt.includes('VISUAL_ONLY:'));
+  assert.equal(bramParsed.autoSettings?.enableSpeechBubbles, true, 'Quoted dialogue must auto-enable Bubbles');
+  const autoFlagsPrompt = `TITLE: Silent Hustle
+DURATION: AUTO
+ORIENTATION: 9:16
+FPS: 60
+STYLE: a1_bw_black
+VOICEOVER: OFF
+MUSIC: ON
+CAPTIONS: ON
+CAPTION_STYLE: bold
+TITLE_CARD: ON
+BUBBLES: ON
+AI_DIORAMA: ON
+VISUAL_ONLY: ON
+SCENE 1 — THE GRIND
+VISUAL: Runner pushing forward under black void spotlight [SFX: viral_whoosh]
+VOICE: Nobody claps until you finish. "Keep going!"
+SCENE 2 — THE WIN
+VISUAL: Golden spotlight breaks open above the summit [SFX: viral_ding]
+VOICE: Silence wins louder than noise.`;
+  const autoFlagsParsed = parseDirectStoryJsonPrompt(autoFlagsPrompt, createInitialSceneState());
+  assert.equal(autoFlagsParsed?.autoSettings?.enableVoiceover, false);
+  assert.equal(autoFlagsParsed?.autoSettings?.enableMusic, true);
+  assert.equal(autoFlagsParsed?.autoSettings?.enableCaptions, true);
+  assert.equal(autoFlagsParsed?.autoSettings?.captionStyle, 'bold');
+  assert.equal(autoFlagsParsed?.autoSettings?.enableTitleOverlay, true);
+  assert.equal(autoFlagsParsed?.autoSettings?.enableSpeechBubbles, true);
+  assert.equal(autoFlagsParsed?.autoSettings?.enableAiStage, true);
+  assert.equal(autoFlagsParsed?.autoSettings?.visualOnly, true);
+  assert.ok(!/VOICEOVER:|AI_DIORAMA:|CAPTION_STYLE:/i.test(autoFlagsParsed?.narrationScript || ''), 'Control flags must never leak into narration');
+
+  // 24. Single-line collapsed VISUAL:/VOICE: parsing & strict asset anti-leakage (Frog Dark Forest story)
+  const frogSingleLine = [
+    'TITLE: The Tiny Frog That Outsmarted Every Predator in the Dark Forest',
+    'DURATION: 45 SECONDS',
+    'ORIENTATION: 9:16',
+    'FPS: 60',
+    'VOICEOVER: ON',
+    'BUBBLES: OFF',
+    'SCENE 1 — THE MIDNIGHT TRAP (0–7s) VISUAL: Moonlit Woodland Clearing Background [background] drenched in Cinematic Rain [overlay]. green spotted frog [character] trembles on a wet stone beside Campfire [equipment] [SFX: viral_bass_drop]. VOICE: Everyone laughed at the smallest frog in the forest.',
+    'SCENE 2 — THE FALSE CONFIDENCE (7–15s) VISUAL: Peacock [character] fans feathers wide while Wild Horse [character] stomps through muddy puddles [SFX: hoofbeats]. VOICE: The loud creatures rushed forward blindly.',
+  ].join(' ');
+  const frogParsed = parseDirectStoryJsonPrompt(frogSingleLine, createInitialSceneState());
+  assert.ok(frogParsed && frogParsed.scenes.length === 2);
+  assert.equal(frogParsed.scenes[0].captionText, 'Everyone laughed at the smallest frog in the forest.');
+  assert.ok(!/VISUAL:|Moonlit Woodland|\[background\]/i.test(frogParsed.narrationScript), 'VISUAL direction must NEVER leak into voiceover even on single-line paste');
+
+  const frogCatalog = [
+    ...getAssetCatalog(),
+    { id: 'c_boat', isCustom: true, name: 'Wooden Boat', assetRole: 'equipment', tags: ['wooden', 'water', 'boat'], drawCode: 'ctx.fillStyle="#78350f";ctx.fillRect(-10,-10,20,20);'.repeat(8) },
+    { id: 'c_sword', isCustom: true, name: 'Glowing Runic Sword', assetRole: 'equipment', tags: ['glowing', 'runic', 'sword'], drawCode: 'ctx.fillStyle="#38bdf8";ctx.fillRect(-2,-20,4,20);'.repeat(8) },
+    { id: 'c_stone', isCustom: true, name: 'Colossal Geometric Starlight Stone', assetRole: 'equipment', tags: ['stone', 'glowing'], drawCode: 'ctx.fillStyle="#94a3b8";ctx.fillRect(-10,-10,20,20);'.repeat(8) },
+    { id: 'c_west_horse', isCustom: true, name: 'Western Riding Horse', assetRole: 'equipment', gripType: 'mount', category: 'Mounts', tags: ['western', 'riding', 'horse'], drawCode: 'ctx.fillStyle="#1e293b";ctx.fillRect(-10,-10,20,20);'.repeat(8) },
+  ];
+  const frogSynth = await synthesizeStoryAssets(frogParsed, { assetCatalog: frogCatalog, persistToLibrary: false });
+  assert.ok(!frogSynth.matchedAssetIds.includes('c_boat'), 'Wooden Boat must NOT leak into forest frog story');
+  assert.ok(!frogSynth.matchedAssetIds.includes('c_sword'), 'Glowing Runic Sword must NOT leak into forest frog story');
+  assert.ok(!frogSynth.matchedAssetIds.includes('c_stone'), 'Starlight Stone must NOT leak into wet stone mention');
+  assert.ok(!frogSynth.matchedAssetIds.includes('c_west_horse'), 'Western Riding Horse must NOT leak into non-western Wild Horse story');
+
+  // 25. Dragon-Only Campfire Story: exact opp_dragon identity & zero stray Forest Ranger hero
+  const dragonScript = `TITLE: Why a Dragon's Fire Only Ignites When Everything Else Goes Cold
+DURATION: 30 SECONDS
+ORIENTATION: 9:16
+FPS: 60
+AI_DIORAMA: ON
+SCENE 1 — THE RAIN IN THE CLEARING (0–8s)
+VISUAL: Against a Moonlit Woodland Clearing Background with Cinematic Rain, a Lantern sways beside a dying Campfire as a dark dragon silhouette steps forward. [SFX: viral_riser, water_splash]
+VOICE: Everyone fears a dragon's fire until they see what guards the last spark.
+SCENE 2 — CLOSE-RANGE FIRE BURST (8–30s)
+VISUAL: The dragon unleashes a bright blast of crimson flame over the Campfire and Lantern. [SFX: explosion, viral_ding]
+VOICE: Control the fire inside you before it runs wild.`;
+  const dragonParsed = parseDirectStoryJsonPrompt(dragonScript, createInitialSceneState());
+  const dragonManifest = await planProductionFromScript(dragonParsed, {
+    duration: 30,
+    assetCatalog: getAssetCatalog(),
+    executeGeneration: true,
+    allowAiSynthesis: false,
+  });
+  const dragonPatch = manifestToScenePatch(dragonManifest);
+  assert.equal(dragonPatch.heroVisible, false, 'Dragon-only story must NOT spawn stray Forest Ranger hero');
+  assert.ok(
+    dragonManifest.requirementManifest.some((r) => r.continuityRef === 'opp_dragon' && /dragon/i.test(r.description)),
+    'Dragon-only story must resolve opp_dragon with Dragon identity, not generic Adversary knight'
+  );
+  const dRenderCtx = createMockCtx();
+  renderAt(dRenderCtx, 540, 960, 12.0, { ...createInitialSceneState(), ...dragonPatch }, false, null, getAssetCatalog());
+  assert.equal(dRenderCtx.getSaveDepth(), 0, 'Dragon-only renderAt must balance saveDepth === 0');
+}
+
+{
+  // 26. 2.5D Edutainment Cutout Style, 1080x1920 metrics, Blueprint X-Ray & 5-Bullets preset
+  assert.ok(VISUAL_STYLES.includes('edutainment_cutout'), 'VISUAL_STYLES must include edutainment_cutout');
+  const portraitMetrics = getStageMetrics('9:16');
+  assert.equal(portraitMetrics.width, 1080, '9:16 portrait stage must default to 1080 width');
+  assert.equal(portraitMetrics.height, 1920, '9:16 portrait stage must default to 1920 height');
+
+  const presetPatch = buildCowboyFiveBulletsPreset(getAssetCatalog());
+  const edState = applyScenePatch(createInitialSceneState(), presetPatch);
+  assert.equal(edState.visualStyle, 'edutainment_cutout');
+  assert.equal(edState.voiceCues.length, 15, 'Preset must include 15 decoupled complete-sentence voiceCues');
+  assert.equal(edState.sceneShots.length, 18, 'Preset must include 18 rapid visual cuts');
+  assert.ok(
+    edState.sceneShots.some((s) => s.camera === 'blueprint_xray' && s.blueprintSpec?.kind === 'pin_balloon'),
+    'Preset must include pin-on-balloon blueprint X-ray beat'
+  );
+  for (const sampleT of [1.0, 3.5, 6.2, 19.0, 43.0, 69.5, 75.0]) {
+    const eCtx = createMockCtx();
+    renderAt(eCtx, 1080, 1920, sampleT, edState, false, null, getAssetCatalog());
+    assert.equal(eCtx.getSaveDepth(), 0, `Edutainment renderAt(${sampleT}) must balance saveDepth === 0`);
+  }
+}
+
+{
+  // 27. Cutout Edit Router tools, Cutout Asset Prompt Builder, and Unstarred Cleanup
+  const cat = getAssetCatalog();
+  const baseState = applyScenePatch(createInitialSceneState(), buildCowboyFiveBulletsPreset(cat));
+  const bpEdit = resolveStructuredEditIntent('make scene 2 a blueprint xray pin on a balloon cutaway', baseState, cat);
+  assert.ok(bpEdit && bpEdit.tool === 'blueprint_cutaway', 'Edit router must recognize blueprint cutaway command');
+  assert.equal(bpEdit.patch.sceneShots[1].camera, 'blueprint_xray');
+  assert.equal(bpEdit.patch.sceneShots[1].blueprintSpec?.kind, 'pin_balloon');
+
+  const styleEdit = resolveStructuredEditIntent('switch style to edutainment cutout', baseState, cat);
+  assert.ok(styleEdit && styleEdit.tool === 'switch_style' && styleEdit.patch.visualStyle === 'edutainment_cutout');
+
+  const exprEdit = resolveStructuredEditIntent('set sheriff expression to half_lid smug', baseState, cat);
+  assert.ok(exprEdit && exprEdit.tool === 'puppet_expression');
+
+  const charPrompt = buildAssetChatPrompt({ role: 'character', assetName: 'Western Sheriff Bean Puppet' });
+  assert.ok(/Bean-Character|Cutout|#1c1917/i.test(charPrompt), 'Character copy prompt must target Lit 3D Cutout Bean-Character puppet');
+  assert.ok(!/2\.5D/i.test(charPrompt), 'Character copy prompt must not mention deprecated 2.5D labels');
+  const eqPrompt = buildAssetChatPrompt({ role: 'equipment', assetName: 'Six-Shooter Revolver' });
+  assert.ok(!/2\.5D/i.test(eqPrompt) && /flipX/i.test(eqPrompt), 'Equipment prompt must enforce flipX without 2.5D labels');
+  const bgPrompt = buildAssetChatPrompt({ role: 'background', assetName: 'Blueprint Wheel Cutaway' });
+  assert.ok(!/2\.5D/i.test(bgPrompt) && /#1d4ed8/i.test(bgPrompt), 'Background prompt must reference Blueprint cutaway cleanly');
+  const ovPrompt = buildAssetChatPrompt({ role: 'overlay', assetName: 'Comic Impact Flash' });
+  assert.ok(!/2\.5D/i.test(ovPrompt) && /1440/.test(ovPrompt), 'Overlay prompt must enforce Shorts safe zone without 2.5D labels');
+  assert.ok(/flipX|mirror|right/i.test(eqPrompt), 'Equipment copy prompt must enforce flipX orientation safety');
+
+  // Ensure pruneUnstarredAssets works safely in Node mode without throwing
+  const pruneResult = pruneUnstarredAssets({ removeAllIfNoneStarred: false });
+  assert.ok(Array.isArray(pruneResult), 'pruneUnstarredAssets must return updated asset catalog array');
+}
+
+{
+  // 28. Starred Asset Auto-Restyle -> Cutout Style + Biome Cutout Perspective + Wheel/Gears Blueprint X-Ray + Non-Western Story Role
+  const legacyArtisan = {
+    id: 'test_legacy_artisan',
+    name: 'Gronk the Prehistoric Artisan',
+    assetRole: 'character',
+    category: 'Characters',
+    subCategory: 'Historical',
+    anchor: 'groundWorld',
+    supportedActions: ['Idle', 'Walk', 'Craft', 'Laugh'],
+    drawCode: `// @actions: Idle, Walk, Craft, Laugh\nctx.fillStyle = '#c26d38'; ctx.fillRect(-10, -40, 20, 40);`,
+  };
+  const legacyWorkshopBg = {
+    id: 'test_legacy_workshop_bg',
+    name: 'Workshop Environment Background',
+    assetRole: 'background',
+    category: 'Backgrounds',
+    subCategory: 'Workshops',
+    anchor: 'groundWorld',
+    supportedActions: ['Static', 'Pan'],
+    drawCode: `const g = ctx.createLinearGradient(0, 0, 0, height); g.addColorStop(0, '#78350f'); ctx.fillStyle = g; ctx.fillRect(0, 0, width, height);`,
+  };
+  const restyled = upgradeStarredAssetsToCutoutStyle({
+    catalog: [legacyArtisan, legacyWorkshopBg],
+    assetIds: [legacyArtisan.id, legacyWorkshopBg.id],
+  });
+  assert.equal(restyled.upgradedCount, 2, 'Both starred legacy assets must upgrade to Cutout 2.5D format');
+  for (const upgradedAsset of restyled.catalog) {
+    assert.ok(/@format:\s*cutout_25d/i.test(upgradedAsset.drawCode), 'Upgraded asset must declare cutout_25d format');
+    assert.ok(upgradedAsset.legacyDrawCode, 'Original drawCode must be preserved under legacyDrawCode');
+    const compiled = compileCustomDrawCode(upgradedAsset.drawCode);
+    assert.equal(typeof compiled.fn, 'function', `Restyled asset "${upgradedAsset.name}" must compile cleanly`);
+  }
+
+  // Verify non-Western story renders cleanly in Cutout mode across Workshop/Market/Blueprint shots
+  const wheelState = applyScenePatch(createInitialSceneState(), {
+    storyTitle: "The First Wheel Wasn't for Wagons?",
+    sceneTheme: 'workshop',
+    visualStyle: 'edutainment_cutout',
+    duration: 24,
+    fps: 60,
+    captionStyle: 'bold',
+    captions: [{ start: 0, end: 12, text: 'Five thousand years ago Gronk spun clay on the very first potter wheel.' }],
+    sceneShots: [
+      { scene: 1, start: 0, end: 8, camera: 'wide_establishing', bgTheme: 'workshop', action: 'walk', captionText: 'Five thousand years ago Gronk spun clay on a wheel.' },
+      { scene: 2, start: 8, end: 16, camera: 'blueprint_xray', bgTheme: 'workshop', blueprintSpec: { kind: 'wheel_axle', title: 'X-RAY: ROTATING AXLE & TORQUE' }, captionText: 'An axle reduces sliding friction into smooth rotation!' },
+      { scene: 3, start: 16, end: 24, camera: 'victory_wide', bgTheme: 'market', action: 'celebrate', captionText: 'That pottery wheel changed civilization forever.' },
+    ],
+  });
+  for (const sampleT of [2.0, 11.5, 20.0]) {
+    const wCtx = createMockCtx();
+    renderAt(wCtx, 1080, 1920, sampleT, wheelState, false, null, getAssetCatalog());
+    assert.equal(wCtx.getSaveDepth(), 0, `Wheel Cutout renderAt(${sampleT}) must balance saveDepth === 0`);
+  }
+
+  // Verify Cutout defaults across initial state, external prompt builder, and screenplay parser
+  const initSt = createInitialSceneState();
+  assert.equal(initSt.duration, 45.0, 'Default Studio duration must be 45s Shorts pacing');
+  assert.equal(initSt.fps, 60, 'Default Studio FPS must be 60');
+  assert.equal(initSt.visualStyle, 'edutainment_cutout');
+  assert.equal(initSt.captionStyle, 'bold');
+
+  const extPrompt = buildExternalStoryScriptPrompt({});
+  assert.ok(extPrompt.includes('STYLE: edutainment_cutout') && extPrompt.includes('blueprint_xray') && extPrompt.includes('FPS: 60'));
+
+  const parsedCutout = parseDirectStoryJsonPrompt([
+    'TITLE: The Wheel Twist',
+    'SCENE 1 — HOOK (0-5s)',
+    'VISUAL: Artisan potter spins clay.',
+    'VOICE: Everyone thinks the wheel started on a cart.',
+    'SCENE 2 — REVEAL (5-12s) [CAMERA: blueprint_xray]',
+    'VISUAL: Rotating wheel_axle diagram on blueprint grid.',
+    'VOICE: The axle converts heavy friction into smooth rotation.',
+  ].join('\n'));
+  assert.equal(parsedCutout?.visualStyle, 'edutainment_cutout');
+  assert.equal(parsedCutout?.fps, 60);
+  assert.equal(parsedCutout?.scenes[1]?.camera, 'blueprint_xray');
+  assert.equal(parsedCutout?.scenes[1]?.blueprintSpec?.kind, 'wheel_axle');
+}
+
+{
+  // 29. Lit 3D World Pipeline: computeShotCamera, Node-safe ThreeStageRenderer, & Per-Shot Locking / Config Hash
+  const camHero = computeShotCamera({
+    shotObj: { camera: 'hero_closeup', panTarget: 'hero' },
+    prog: 0.5,
+    W: 1080,
+    H: 1920,
+    groundY: 1280,
+    scale: 2.0,
+    helperScreenX: 380,
+    focalTargetX: 720,
+  });
+  assert.ok(camHero.z >= 1.62 && camHero.px <= 450, 'computeShotCamera hero_closeup must zoom in and focus hero');
+
+  const camWide = computeShotCamera({
+    shotObj: { camera: 'wide_establishing' },
+    prog: 0.5,
+    W: 1080,
+    H: 1920,
+    groundY: 1280,
+    scale: 2.0,
+  });
+  assert.ok(camWide.z < camHero.z, 'wide_establishing must be wider than hero_closeup');
+
+  // Ensure renderThreeStageFrame safely returns null in Node.js without throwing
+  const glRes = renderThreeStageFrame({ width: 1080, height: 1920, t: 1.0, sceneTheme: 'western', mood: 'sunset_isolation' });
+  assert.equal(glRes, null, 'renderThreeStageFrame must return null safely in headless Node mode');
+
+  // Verify Per-Shot Locking & Incremental Config Hashing
+  const sampleShots = [
+    { scene: 1, shotId: 'shot_1_a', locked: true, start: 0, end: 8, camera: 'wide_establishing', action: 'Walk', visualCue: 'Western street', captionText: 'Line 1' },
+    { scene: 2, shotId: 'shot_2_a', locked: true, start: 8, end: 16, camera: 'hero_closeup', action: 'Aim', visualCue: 'Close up', captionText: 'Line 2' },
+  ];
+  const initialSynced = syncShotLocksAndHashes(sampleShots, { visualStyle: 'edutainment_cutout', sceneTheme: 'western', mood: 'sunset_isolation' });
+  assert.equal(initialSynced[0].locked, true);
+  assert.equal(initialSynced[1].locked, true);
+  assert.ok(initialSynced[0].configHash && initialSynced[0].configHash.length === 8);
+
+  // Editing only Scene 2 must preserve Scene 1's lock/hash and invalidate ONLY Scene 2
+  const editedShots = [
+    initialSynced[0],
+    { ...initialSynced[1], camera: 'blueprint_xray' },
+  ];
+  const reSynced = syncShotLocksAndHashes(editedShots, { visualStyle: 'edutainment_cutout', sceneTheme: 'western', mood: 'sunset_isolation' });
+  assert.equal(reSynced[0].locked, true, 'Unchanged locked Scene 1 must stay locked');
+  assert.equal(reSynced[0].configHash, initialSynced[0].configHash, 'Unchanged locked Scene 1 hash must stay identical');
+  assert.equal(reSynced[1].locked, false, 'Edited Scene 2 lock must invalidate when camera changes');
+  assert.notEqual(reSynced[1].configHash, initialSynced[1].configHash, 'Edited Scene 2 hash must update cleanly');
+}
+
+{
+  // 30. Storyboard Linter, Commercial-Safe CC0 SFX Cue Extraction & Spring/Whisper Motion Curves
+  const lintInput = {
+    orientation: '9:16',
+    duration: 12,
+    captionY: 1620, // invalid (> 1440 Shorts safe-zone bound)
+    voiceCues: [
+      { start: 0.1, end: 0.9, text: 'The sheriff took a loaded six-shooter to the biggest duel in Texas.' },
+      { start: 1.0, end: 2.0, text: 'And he loaded five.' },
+    ],
+    sceneShots: [
+      {
+        scene: 1,
+        start: 0,
+        end: 7.5,
+        camera: 'hero_closeup',
+        action: 'Aim',
+        visualCue: 'Sheriff draws revolver and shoots five bottles on fence',
+        captionText: 'Sheriff draws revolver',
+        actors: [{ instanceId: 'a1', assetId: '__hero__', role: 'hero', rotationDeg: 180 }],
+      },
+    ],
+  };
+  const { state: linted, report } = validateAndPatchStoryboard(lintInput);
+  assert.ok(report.patchedCount >= 3, 'Linter must auto-patch short voiceCues, >3s face cadence, flipX, and captionY');
+  assert.ok(linted.captionY < 1440, `captionY must stay inside 1080x1920 safe zone (<1440), got ${linted.captionY}`);
+  assert.ok(linted.voiceCues[0].end - linted.voiceCues[0].start >= 3.5, 'Word-count linter must prevent clipped speech cues');
+  assert.equal(linted.sceneShots[0].actors[0].flipX, true, '180-deg prop rotation must be converted to flipX');
+  assert.equal(linted.sceneShots[0].actors[0].rotationDeg, 0, 'Upside-down 180-deg rotation must be cleared');
+  assert.ok(Array.isArray(linted.sceneShots[0].facialKeyframes) && linted.sceneShots[0].facialKeyframes.length >= 2, 'Long shot must inject <=3s facial expression keyframes');
+
+  assert.equal(normalizeSfxTag('revolver_shot'), 'gunshot');
+  assert.equal(normalizeSfxTag('viral_pop'), 'pop');
+  const sfxCues = extractStoryboardSfxCues(linted);
+  assert.ok(sfxCues.some((c) => c.tag === 'gunshot'), 'SFX extractor must detect gunshot from shot visualCue');
+  assert.ok(sfxCues.some((c) => c.tag === 'glass_shatter'), 'SFX extractor must detect glass_shatter from bottles');
+
+  assert.ok(easeOutBack(0.7) > 1.0, 'easeOutBack must overshoot smoothly > 1.0 before settling');
+  assert.ok(anticipationCurve(0.08) < 0, 'anticipationCurve must wind back cleanly during anticipation phase');
+  assert.ok(hatSpringOffset(0.08).dy > 0 && Math.abs(hatSpringOffset(0.08).tiltRad) > 0, 'hatSpringOffset must animate hat bounce');
+  assert.ok(expShakeDecay(0.01) > expShakeDecay(0.5), 'camera shake must decay exponentially');
+  assert.ok(impactFlashIntensity(0.01) > 0.5 && impactFlashIntensity(0.2) === 0, '1-frame impact flash must trigger cleanly at 0..45ms');
+  const wHit = findActiveWhisperWord([{ word: 'five', start: 1.2, end: 1.6 }], 1.4);
+  assert.equal(wHit?.word, 'five');
+  assert.ok((wHit?.jawOpen ?? 0) > 0.8);
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

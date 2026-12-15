@@ -4,12 +4,15 @@ frontend/node_modules/
 frontend/dist/
 *.tsbuildinfo
 
-# Python backend
+# Python backend & downloaded local weights/audio caches
 .venv/
 venv/
 __pycache__/
 *.py[cod]
 backend/__pycache__/
+backend/models/
+assets/sfx/_kenney_packs/
+assets/sfx/*.wav
 
 # Logs & OS files
 *.log

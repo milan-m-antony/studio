@@ -126,6 +126,12 @@ export function getAssetCatalog(): StudioAsset[];
 export function saveCustomAsset(assetInput: Partial<StudioAsset> & { name: string; drawCode: string }): StudioAsset;
 export function deleteCustomAsset(assetId: string): StudioAsset[];
 export function clearCustomAssets(): StudioAsset[];
+export function pruneUnstarredAssets(options?: { removeAllIfNoneStarred?: boolean }): StudioAsset[];
+export function upgradeStarredAssetsToCutoutStyle(options?: {
+  catalog?: StudioAsset[] | null;
+  assetIds?: string[] | null;
+  forceAllCustom?: boolean;
+}): { upgradedCount: number; skippedCount: number; catalog: StudioAsset[] };
 export function exportCustomAssetsJson(): string;
 export function importCustomAssetsJson(rawText: string): StudioAsset[];
 export function getRagReferenceAssetIds(): string[];

@@ -64,6 +64,17 @@ export interface StoryProposal {
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
   endingQuote?: string;
+  autoSettings?: {
+    enableVoiceover?: boolean;
+    enableMusic?: boolean;
+    enableCaptions?: boolean;
+    captionStyle?: CaptionStyleId;
+    enableTitleOverlay?: boolean;
+    enableSpeechBubbles?: boolean;
+    enableAiStage?: boolean;
+    visualOnly?: boolean;
+    autoExportMp4?: boolean;
+  };
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;
@@ -84,6 +95,7 @@ export interface StoryScriptPlan {
   neededAssets?: Array<{ name: string; assetRole: ForgeAssetRole; visualPrompt: string }>;
   narrationScript: string;
   captions: TimedCaptionCue[];
+  voiceCues?: Array<{ start: number; end: number; text: string; speaker?: string }>;
   scenes: SceneShot[];
   beats: ActionBeat[];
   source: 'ollama' | 'fallback';
@@ -92,6 +104,17 @@ export interface StoryScriptPlan {
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
   endingQuote?: string;
+  autoSettings?: {
+    enableVoiceover?: boolean;
+    enableMusic?: boolean;
+    enableCaptions?: boolean;
+    captionStyle?: CaptionStyleId;
+    enableTitleOverlay?: boolean;
+    enableSpeechBubbles?: boolean;
+    enableAiStage?: boolean;
+    visualOnly?: boolean;
+    autoExportMp4?: boolean;
+  };
   chiaroscuroMode?: boolean;
   leftLabel?: string;
   rightLabel?: string;

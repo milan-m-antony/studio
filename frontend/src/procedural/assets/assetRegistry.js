@@ -342,1038 +342,6 @@ export const BUILTIN_ASSETS = [
     isCustom: false,
     builtInKind: 'fx_rain',
   },
-  {
-    id: 'prop_wooden_ladder',
-    name: 'Wooden Ladder',
-    assetRole: 'equipment',
-    category: 'Packs & Gear',
-    subCategory: 'Ground Props',
-    tags: ['ladder', 'climb', 'wood', 'rescue', 'escape', 'steps'],
-    gripType: 'ground_prop',
-    anchor: 'groundWorld',
-    supportedActions: [],
-    moods: ['forest_calm', 'horror', 'fantasy'],
-    description: 'Detailed oak climbing ladder with grain shading and metal brackets.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Wooden Ladder (origin 0,0 = ground base)
-// @actions: none
-ctx.save();
-ctx.rotate(-0.14);
-const h = 68 * scale;
-const w = 18 * scale;
-ctx.lineCap = 'round';
-ctx.lineJoin = 'round';
-// Rungs with shadow + highlight
-for (let i = 1; i <= 5; i++) {
-  const ry = -i * (h / 6);
-  ctx.fillStyle = '#78350f';
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.4 * scale;
-  ctx.beginPath();
-  ctx.roundRect(-w * 0.5, ry - 2.2 * scale, w, 4.4 * scale, 1.5 * scale);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#b45309';
-  ctx.fillRect(-w * 0.44, ry - 1.4 * scale, w * 0.88, 1.4 * scale);
-}
-// Left & Right side rails
-for (const sx of [-w * 0.52, w * 0.52 - 3.6 * scale]) {
-  const railGrad = ctx.createLinearGradient(sx, -h, sx + 3.6 * scale, 0);
-  railGrad.addColorStop(0, '#b45309');
-  railGrad.addColorStop(0.5, '#92400e');
-  railGrad.addColorStop(1, '#451a03');
-  ctx.fillStyle = railGrad;
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.5 * scale;
-  ctx.beginPath();
-  ctx.roundRect(sx, -h, 3.6 * scale, h, 1.6 * scale);
-  ctx.fill();
-  ctx.stroke();
-  // Iron bracket
-  ctx.fillStyle = '#64748b';
-  ctx.fillRect(sx - 0.3 * scale, -h * 0.82, 4.2 * scale, 3 * scale);
-}
-ctx.restore();`,
-  },
-  {
-    id: 'prop_campfire',
-    name: 'Campfire',
-    assetRole: 'equipment',
-    category: 'Lighting & Props',
-    subCategory: 'Fires',
-    tags: ['campfire', 'fire', 'flame', 'camp', 'warm', 'embers', 'bonfire'],
-    gripType: 'ground_prop',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Blaze'],
-    moods: ['forest_calm', 'horror', 'fantasy'],
-    description: 'Layered campfire with stone ring, charred logs, flickering flames, and rising embers.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Campfire (origin 0,0 = ground center)
-// @actions: Idle, Blaze
-const boost = action === 'blaze' ? 1.35 : 1.0;
-const flick = Math.sin(t * 9.5) * 2.4 * scale;
-ctx.save();
-// Warm ground glow
-const glow = ctx.createRadialGradient(0, -14 * scale, 2 * scale, 0, -14 * scale, 42 * scale * boost);
-glow.addColorStop(0, 'rgba(251, 146, 60, 0.55)');
-glow.addColorStop(0.5, 'rgba(245, 158, 11, 0.2)');
-glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
-ctx.fillStyle = glow;
-ctx.beginPath();
-ctx.arc(0, -14 * scale, 42 * scale * boost, 0, Math.PI * 2);
-ctx.fill();
-// Stone ring
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.3 * scale;
-for (let i = 0; i < 6; i++) {
-  const sx = (-15 + i * 6) * scale;
-  ctx.fillStyle = i % 2 === 0 ? '#475569' : '#334155';
-  ctx.beginPath();
-  ctx.ellipse(sx, -1.5 * scale, 4.2 * scale, 2.6 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-}
-// Crossed logs
-for (const ang of [-0.28, 0.28]) {
-  ctx.save();
-  ctx.translate(0, -5 * scale);
-  ctx.rotate(ang);
-  ctx.fillStyle = '#451a03';
-  ctx.beginPath();
-  ctx.roundRect(-14 * scale, -2.6 * scale, 28 * scale, 5.2 * scale, 2 * scale);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-}
-// Outer orange flame
-ctx.fillStyle = '#f97316';
-ctx.beginPath();
-ctx.moveTo(-10 * scale, -6 * scale);
-ctx.quadraticCurveTo(-12 * scale, -22 * scale, flick * 0.6, -34 * scale * boost);
-ctx.quadraticCurveTo(12 * scale, -22 * scale, 10 * scale, -6 * scale);
-ctx.closePath();
-ctx.fill();
-// Inner bright yellow core
-ctx.fillStyle = '#fde047';
-ctx.beginPath();
-ctx.moveTo(-5.5 * scale, -6 * scale);
-ctx.quadraticCurveTo(-6 * scale, -16 * scale, -flick * 0.4, -24 * scale * boost);
-ctx.quadraticCurveTo(6 * scale, -16 * scale, 5.5 * scale, -6 * scale);
-ctx.closePath();
-ctx.fill();
-// Rising embers
-for (let i = 0; i < 5; i++) {
-  const ey = -18 * scale - ((t * 24 + i * 11) % 28) * scale;
-  const ex = Math.sin(t * 4 + i * 1.7) * 7 * scale;
-  ctx.fillStyle = 'rgba(253, 224, 71, 0.85)';
-  ctx.beginPath();
-  ctx.arc(ex, ey, 1.3 * scale, 0, Math.PI * 2);
-  ctx.fill();
-}
-ctx.restore();`,
-  },
-  {
-    id: 'prop_treasure_chest',
-    name: 'Treasure Chest',
-    assetRole: 'equipment',
-    category: 'Packs & Gear',
-    subCategory: 'Containers',
-    tags: ['chest', 'treasure', 'gold', 'crate', 'loot', 'relic', 'box'],
-    gripType: 'ground_prop',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Open'],
-    moods: ['fantasy', 'forest_calm', 'horror'],
-    description: 'Iron-banded oak treasure chest with golden clasp and animated opening glow.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Treasure Chest (origin 0,0 = ground base)
-// @actions: Idle, Open
-const openT = action === 'open' ? 0.5 + 0.5 * Math.sin(t * 3.2) : 0;
-ctx.save();
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.5 * scale;
-// Treasure glow when open
-if (openT > 0.1) {
-  const g = ctx.createRadialGradient(0, -16 * scale, 2 * scale, 0, -20 * scale, 26 * scale);
-  g.addColorStop(0, 'rgba(253, 224, 71, 0.75)');
-  g.addColorStop(1, 'rgba(253, 224, 71, 0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(0, -18 * scale, 26 * scale, 0, Math.PI * 2);
-  ctx.fill();
-}
-// Chest base
-const bodyGrad = ctx.createLinearGradient(0, -16 * scale, 0, 0);
-bodyGrad.addColorStop(0, '#92400e');
-bodyGrad.addColorStop(1, '#451a03');
-ctx.fillStyle = bodyGrad;
-ctx.beginPath();
-ctx.roundRect(-16 * scale, -16 * scale, 32 * scale, 16 * scale, 2 * scale);
-ctx.fill();
-ctx.stroke();
-// Iron straps on base
-ctx.fillStyle = '#475569';
-ctx.fillRect(-11 * scale, -16 * scale, 3.5 * scale, 16 * scale);
-ctx.fillRect(7.5 * scale, -16 * scale, 3.5 * scale, 16 * scale);
-// Hinged Lid
-ctx.save();
-ctx.translate(0, -16 * scale);
-ctx.rotate(-openT * 0.45);
-ctx.fillStyle = '#b45309';
-ctx.beginPath();
-ctx.moveTo(-16.5 * scale, 0);
-ctx.quadraticCurveTo(-16 * scale, -11 * scale, 0, -11 * scale);
-ctx.quadraticCurveTo(16 * scale, -11 * scale, 16.5 * scale, 0);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Gold clasp
-ctx.fillStyle = '#f5ce4e';
-ctx.beginPath();
-ctx.roundRect(-3 * scale, -3 * scale, 6 * scale, 6.5 * scale, 1.5 * scale);
-ctx.fill();
-ctx.stroke();
-ctx.restore();
-ctx.restore();`,
-  },
-  {
-    id: 'prop_wooden_boat',
-    name: 'Wooden Boat',
-    assetRole: 'equipment',
-    category: 'Companions & Mounts',
-    subCategory: 'Vehicles',
-    tags: ['boat', 'raft', 'ship', 'river', 'lake', 'oar', 'water'],
-    gripType: 'ground_prop',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Row'],
-    moods: ['forest_calm', 'fantasy', 'horror'],
-    description: 'Curved timber rowboat with plank ribs, animated oar, and water bob.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Wooden Boat (origin 0,0 = waterline/ground)
-// @actions: Idle, Row
-const bob = Math.sin(t * 2.6) * 2.2 * scale;
-const tilt = Math.cos(t * 2.2) * 0.035;
-ctx.save();
-ctx.translate(0, bob);
-ctx.rotate(tilt);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.6 * scale;
-// Hull gradient
-const hullGrad = ctx.createLinearGradient(0, -16 * scale, 0, 0);
-hullGrad.addColorStop(0, '#b45309');
-hullGrad.addColorStop(1, '#451a03');
-ctx.fillStyle = hullGrad;
-ctx.beginPath();
-ctx.moveTo(-34 * scale, -14 * scale);
-ctx.lineTo(34 * scale, -14 * scale);
-ctx.quadraticCurveTo(28 * scale, 0, 18 * scale, 0);
-ctx.lineTo(-18 * scale, 0);
-ctx.quadraticCurveTo(-28 * scale, 0, -34 * scale, -14 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Gunwale trim + seat
-ctx.fillStyle = '#d97706';
-ctx.beginPath();
-ctx.roundRect(-35 * scale, -16 * scale, 70 * scale, 3.5 * scale, 1.5 * scale);
-ctx.fill();
-ctx.stroke();
-// Animated Oar
-const rowAng = action === 'row' ? Math.sin(t * 4.5) * 0.45 : Math.sin(t * 1.5) * 0.1;
-ctx.save();
-ctx.translate(2 * scale, -13 * scale);
-ctx.rotate(0.45 + rowAng);
-ctx.fillStyle = '#92400e';
-ctx.beginPath();
-ctx.roundRect(-1.5 * scale, -2 * scale, 3 * scale, 22 * scale, 1 * scale);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '#d97706';
-ctx.beginPath();
-ctx.ellipse(0, 21 * scale, 3.8 * scale, 7 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.restore();
-ctx.restore();`,
-  },
-  {
-    id: 'char_forest_wolf',
-    name: 'Forest Wolf',
-    assetRole: 'character',
-    category: 'Characters & NPCs',
-    subCategory: 'Creatures',
-    tags: ['wolf', 'direwolf', 'hound', 'forest', 'predator', 'pack', 'howl'],
-    gripType: 'companion',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Walk', 'Run', 'Attack'],
-    moods: ['forest_calm', 'horror', 'fantasy'],
-    description: 'Articulated grey timber wolf with bushy tail, glowing amber eyes, and stride animation.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Forest Wolf (origin 0,0 = ground feet)
-// @actions: Idle, Walk, Run, Attack
-const isMove = action === 'walk' || action === 'run';
-const speed = action === 'run' ? 11 : 6.5;
-const stride = isMove ? Math.sin(t * speed) * 8 * scale : 0;
-const lunge = action === 'attack' ? Math.max(0, Math.sin(t * 7)) * 8 * scale : 0;
-const bob = isMove ? Math.abs(Math.sin(t * speed)) * 2.5 * scale : Math.sin(t * 2.4) * 1 * scale;
-ctx.save();
-ctx.translate(lunge, 0);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.5 * scale;
-// Bushy tail
-ctx.save();
-ctx.translate(-16 * scale, -20 * scale - bob);
-ctx.rotate(-0.35 + Math.sin(t * 4) * 0.14);
-ctx.fillStyle = '#475569';
-ctx.beginPath();
-ctx.moveTo(0, 0);
-ctx.quadraticCurveTo(-12 * scale, -4 * scale, -18 * scale, 4 * scale);
-ctx.quadraticCurveTo(-9 * scale, 8 * scale, 0, 3 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-ctx.restore();
-// Articulated Legs
-ctx.lineCap = 'round';
-for (const [lx, ph] of [[-12, 1], [-8, -1], [8, -1], [12, 1]]) {
-  ctx.strokeStyle = ph > 0 ? '#64748b' : '#334155';
-  ctx.lineWidth = 3.4 * scale;
-  ctx.beginPath();
-  ctx.moveTo(lx * scale, -17 * scale - bob);
-  ctx.lineTo(lx * scale + stride * ph * 0.5, -8 * scale);
-  ctx.lineTo(lx * scale + stride * ph, 0);
-  ctx.stroke();
-}
-// Torso + chest ruff
-const bodyGrad = ctx.createLinearGradient(0, -28 * scale, 0, -14 * scale);
-bodyGrad.addColorStop(0, '#64748b');
-bodyGrad.addColorStop(1, '#334155');
-ctx.fillStyle = bodyGrad;
-ctx.beginPath();
-ctx.ellipse(0, -20 * scale - bob, 17 * scale, 7.5 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-// Head, snout & ears
-ctx.save();
-ctx.translate(15 * scale, -27 * scale - bob);
-ctx.fillStyle = '#475569';
-ctx.beginPath();
-ctx.moveTo(-6 * scale, 4 * scale);
-ctx.lineTo(-4 * scale, -9 * scale);
-ctx.lineTo(-1 * scale, -4 * scale);
-ctx.lineTo(3 * scale, -10 * scale);
-ctx.lineTo(6 * scale, -3 * scale);
-ctx.lineTo(13 * scale, 0);
-ctx.lineTo(12 * scale, 4 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Amber eye
-ctx.fillStyle = '#f5ce4e';
-ctx.beginPath();
-ctx.arc(4 * scale, -2 * scale, 1.5 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.restore();
-ctx.restore();`,
-  },
-  {
-    id: 'prop_ancient_door',
-    name: 'Ancient Doorway',
-    assetRole: 'equipment',
-    category: 'Backgrounds & Worlds',
-    subCategory: 'Structures',
-    tags: ['door', 'gate', 'portal', 'cabin', 'shelter', 'ruin', 'entrance'],
-    gripType: 'ground_prop',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Open'],
-    moods: ['forest_calm', 'horror', 'fantasy'],
-    description: 'Arched timber and stone doorway with iron hinges and glowing threshold.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Ancient Doorway (origin 0,0 = ground threshold)
-// @actions: Idle, Open
-const openT = action === 'open' ? 0.85 : 0.08 + 0.05 * Math.sin(t * 2);
-ctx.save();
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.6 * scale;
-// Stone arch frame
-ctx.fillStyle = '#334155';
-ctx.beginPath();
-ctx.moveTo(-22 * scale, 0);
-ctx.lineTo(-22 * scale, -44 * scale);
-ctx.arc(0, -44 * scale, 22 * scale, Math.PI, 0);
-ctx.lineTo(22 * scale, 0);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Inner glowing portal/threshold
-const innerGrad = ctx.createRadialGradient(0, -30 * scale, 2 * scale, 0, -30 * scale, 24 * scale);
-innerGrad.addColorStop(0, openT > 0.3 ? 'rgba(56, 189, 248, 0.9)' : 'rgba(245, 206, 78, 0.35)');
-innerGrad.addColorStop(1, '#0b0f17');
-ctx.fillStyle = innerGrad;
-ctx.beginPath();
-ctx.moveTo(-15 * scale, 0);
-ctx.lineTo(-15 * scale, -42 * scale);
-ctx.arc(0, -42 * scale, 15 * scale, Math.PI, 0);
-ctx.lineTo(15 * scale, 0);
-ctx.closePath();
-ctx.fill();
-// Wooden door leaf (swings narrower as openT increases)
-const leafW = Math.max(3, 30 * (1 - openT * 0.78)) * scale;
-ctx.fillStyle = '#78350f';
-ctx.beginPath();
-ctx.roundRect(-15 * scale, -54 * scale, leafW, 54 * scale, 2 * scale);
-ctx.fill();
-ctx.stroke();
-// Iron hinges + ring handle
-ctx.fillStyle = '#94a3b8';
-ctx.fillRect(-15 * scale, -44 * scale, leafW * 0.45, 2.5 * scale);
-ctx.fillRect(-15 * scale, -14 * scale, leafW * 0.45, 2.5 * scale);
-ctx.fillStyle = '#f5ce4e';
-ctx.beginPath();
-ctx.arc(-15 * scale + leafW * 0.78, -26 * scale, 2.2 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.restore();`,
-  },
-  {
-    id: 'char_clockwork_owl',
-    name: 'Clockwork Owl',
-    assetRole: 'character',
-    category: 'Characters & NPCs',
-    subCategory: 'Creatures',
-    tags: ['owl', 'clockwork', 'bird', 'mech', 'brass', 'fly'],
-    gripType: 'companion',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Flap', 'Hunt'],
-    moods: ['forest_calm', 'fantasy', 'horror'],
-    description: 'Mechanical brass-and-slate owl with articulated flapping wings, gear chest, and glowing cyan optics.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Clockwork Owl (origin 0,0 = ground/perch)
-// @actions: Idle, Flap, Hunt
-const isFlap = action === 'flap' || action === 'hunt' || action === 'walk';
-const hoverY = isFlap ? (-22 + Math.sin(t * 7) * 5) * scale : Math.sin(t * 2.2) * 1.5 * scale;
-const wingAng = isFlap ? Math.sin(t * 14) * 0.65 : 0.12;
-ctx.save();
-ctx.translate(0, hoverY);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
-// Articulated Brass Wings
-for (const side of [-1, 1]) {
-  ctx.save();
-  ctx.translate(side * 8 * scale, -18 * scale);
-  ctx.rotate(side * wingAng);
-  const wg = ctx.createLinearGradient(0, 0, side * 16 * scale, 10 * scale);
-  wg.addColorStop(0, '#b45309');
-  wg.addColorStop(1, '#475569');
-  ctx.fillStyle = wg;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.quadraticCurveTo(side * 16 * scale, -6 * scale, side * 18 * scale, 8 * scale);
-  ctx.lineTo(side * 4 * scale, 10 * scale);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-}
-// Armored Body
-const bodyG = ctx.createLinearGradient(0, -30 * scale, 0, -4 * scale);
-bodyG.addColorStop(0, '#94a3b8');
-bodyG.addColorStop(0.6, '#475569');
-bodyG.addColorStop(1, '#1e293b');
-ctx.fillStyle = bodyG;
-ctx.beginPath();
-ctx.ellipse(0, -16 * scale, 10 * scale, 13 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-// Rotating Brass Chest Gear
-ctx.save();
-ctx.translate(0, -14 * scale);
-ctx.rotate(t * 2.2);
-ctx.fillStyle = '#f5ce4e';
-for (let i = 0; i < 6; i++) {
-  ctx.rotate(Math.PI / 3);
-  ctx.fillRect(-1.2 * scale, -5.5 * scale, 2.4 * scale, 11 * scale);
-}
-ctx.beginPath();
-ctx.arc(0, 0, 3.6 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.restore();
-// Head & Ear Tufts
-ctx.fillStyle = '#64748b';
-ctx.beginPath();
-ctx.arc(0, -29 * scale, 8.5 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-// Glowing Cyan Lens Eyes
-for (const ex of [-3.5, 3.5]) {
-  ctx.fillStyle = '#0f172a';
-  ctx.beginPath();
-  ctx.arc(ex * scale, -29.5 * scale, 3 * scale, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#22d3ee';
-  ctx.beginPath();
-  ctx.arc(ex * scale, -29.5 * scale, 1.7 * scale, 0, Math.PI * 2);
-  ctx.fill();
-}
-// Brass Beak
-ctx.fillStyle = '#f5ce4e';
-ctx.beginPath();
-ctx.moveTo(-2 * scale, -27 * scale);
-ctx.lineTo(2 * scale, -27 * scale);
-ctx.lineTo(0, -23.5 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-ctx.restore();`,
-  },
-  {
-    id: 'char_armored_knight',
-    name: 'Armored Knight',
-    assetRole: 'character',
-    category: 'Characters & NPCs',
-    subCategory: 'Heroes',
-    tags: ['knight', 'armor', 'paladin', 'warrior', 'guardian', 'shield'],
-    gripType: 'companion',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Walk', 'Guard', 'Attack'],
-    moods: ['fantasy', 'forest_calm', 'horror'],
-    description: 'Steel-plated knight with crimson cape, plumed helm, kite shield, and sword strike.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Armored Knight (origin 0,0 = feet)
-// @actions: Idle, Walk, Guard, Attack
-const isWalk = action === 'walk' || action === 'run';
-const isAttack = action === 'attack' || action === 'slash';
-const stride = isWalk ? Math.sin(t * 6.5) * 9 * scale : 0;
-const bob = isWalk ? Math.abs(Math.sin(t * 6.5)) * 2.5 * scale : Math.sin(t * 2.2) * 1.2 * scale;
-const slash = isAttack ? Math.sin(t * 10) * 0.85 : 0;
-ctx.save();
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.5 * scale;
-// Flowing Crimson Cape
-ctx.fillStyle = '#be123c';
-ctx.beginPath();
-ctx.moveTo(-5 * scale, -36 * scale - bob);
-ctx.quadraticCurveTo(-18 * scale, -18 * scale + Math.sin(t * 4) * 3 * scale, -14 * scale, -4 * scale);
-ctx.lineTo(-2 * scale, -6 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Greaves / Legs
-ctx.lineCap = 'round';
-for (const [lx, ph] of [[-4, 1], [4, -1]]) {
-  ctx.strokeStyle = '#475569';
-  ctx.lineWidth = 4.2 * scale;
-  ctx.beginPath();
-  ctx.moveTo(lx * scale, -18 * scale - bob);
-  ctx.lineTo(lx * scale + stride * ph, 0);
-  ctx.stroke();
-}
-// Steel Cuirass
-const armorG = ctx.createLinearGradient(-8 * scale, -38 * scale, 8 * scale, -18 * scale);
-armorG.addColorStop(0, '#e2e8f0');
-armorG.addColorStop(0.5, '#64748b');
-armorG.addColorStop(1, '#334155');
-ctx.fillStyle = armorG;
-ctx.beginPath();
-ctx.roundRect(-8 * scale, -38 * scale - bob, 16 * scale, 21 * scale, 3 * scale);
-ctx.fill();
-ctx.stroke();
-// Gold Chest Trim
-ctx.fillStyle = '#f5ce4e';
-ctx.fillRect(-5 * scale, -32 * scale - bob, 10 * scale, 2.4 * scale);
-// Plumed Knight Helm
-ctx.fillStyle = '#dc2626';
-ctx.beginPath();
-ctx.quadraticCurveTo(-8 * scale, -56 * scale - bob, 2 * scale, -53 * scale - bob);
-ctx.lineTo(-2 * scale, -47 * scale - bob);
-ctx.closePath();
-ctx.fill();
-ctx.fillStyle = '#94a3b8';
-ctx.beginPath();
-ctx.roundRect(-6.5 * scale, -50 * scale - bob, 13 * scale, 13 * scale, 4 * scale);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '#0f172a';
-ctx.fillRect(-1 * scale, -45 * scale - bob, 7 * scale, 2.5 * scale);
-// Sword Arm
-ctx.save();
-ctx.translate(6 * scale, -33 * scale - bob);
-ctx.rotate(-0.4 + slash);
-ctx.fillStyle = '#e2e8f0';
-ctx.fillRect(0, -1.5 * scale, 22 * scale, 3 * scale);
-ctx.strokeRect(0, -1.5 * scale, 22 * scale, 3 * scale);
-ctx.fillStyle = '#f5ce4e';
-ctx.fillRect(2 * scale, -4.5 * scale, 2.5 * scale, 9 * scale);
-ctx.restore();
-ctx.restore();`,
-  },
-  {
-    id: 'char_crystal_golem',
-    name: 'Crystal Golem',
-    assetRole: 'character',
-    category: 'Characters & NPCs',
-    subCategory: 'Creatures',
-    tags: ['golem', 'crystal', 'guardian', 'giant', 'magic', 'stone'],
-    gripType: 'companion',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Float', 'Slam'],
-    moods: ['fantasy', 'horror', 'forest_calm'],
-    description: 'Floating basalt guardian with glowing violet-cyan crystal core and orbiting shards.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Crystal Golem (origin 0,0 = ground)
-// @actions: Idle, Float, Slam
-const isSlam = action === 'slam' || action === 'attack';
-const hover = isSlam ? Math.abs(Math.sin(t * 7)) * 12 * scale : Math.sin(t * 2.5) * 4 * scale;
-ctx.save();
-// Ground shadow
-ctx.fillStyle = 'rgba(0,0,0,0.32)';
-ctx.beginPath();
-ctx.ellipse(0, 0, 18 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.translate(0, -28 * scale - hover);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.6 * scale;
-// Floating Stone Torso
-const rockG = ctx.createLinearGradient(0, -22 * scale, 0, 14 * scale);
-rockG.addColorStop(0, '#475569');
-rockG.addColorStop(1, '#1e293b');
-ctx.fillStyle = rockG;
-ctx.beginPath();
-ctx.moveTo(-15 * scale, -14 * scale);
-ctx.lineTo(0, -22 * scale);
-ctx.lineTo(15 * scale, -14 * scale);
-ctx.lineTo(10 * scale, 12 * scale);
-ctx.lineTo(-10 * scale, 12 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Glowing Arcane Core
-const coreG = ctx.createRadialGradient(0, -4 * scale, 1 * scale, 0, -4 * scale, 12 * scale);
-coreG.addColorStop(0, '#ffffff');
-coreG.addColorStop(0.4, '#38bdf8');
-coreG.addColorStop(1, 'rgba(168, 85, 247, 0)');
-ctx.fillStyle = coreG;
-ctx.beginPath();
-ctx.arc(0, -4 * scale, 12 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.fillStyle = '#22d3ee';
-ctx.beginPath();
-ctx.moveTo(0, -11 * scale);
-ctx.lineTo(5 * scale, -4 * scale);
-ctx.lineTo(0, 3 * scale);
-ctx.lineTo(-5 * scale, -4 * scale);
-ctx.closePath();
-ctx.fill();
-// Orbiting Floating Fists & Shards
-for (const side of [-1, 1]) {
-  const fy = Math.sin(t * 3 + side) * 4 * scale + (isSlam ? 10 * scale : 0);
-  ctx.fillStyle = '#334155';
-  ctx.beginPath();
-  ctx.roundRect(side * 19 * scale - 5 * scale, -6 * scale + fy, 10 * scale, 13 * scale, 3 * scale);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#a855f7';
-  ctx.fillRect(side * 19 * scale - 2 * scale, -2 * scale + fy, 4 * scale, 5 * scale);
-}
-ctx.restore();`,
-  },
-  {
-    id: 'weapon_crystal_staff',
-    name: 'Arcane Crystal Staff',
-    assetRole: 'equipment',
-    category: 'Weapons & Tools',
-    subCategory: 'Staves',
-    tags: ['staff', 'wand', 'magic', 'crystal', 'arcane', 'wizard'],
-    gripType: 'single_hand',
-    anchor: 'primaryGrip',
-    supportedActions: ['Idle', 'Cast'],
-    moods: ['fantasy', 'forest_calm', 'horror'],
-    description: 'Gnarled oak wizard staff crowned with a rotating cyan crystal and orbiting spark motes.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Arcane Crystal Staff (origin 0,0 = primaryGrip)
-// @actions: Idle, Cast
-const isCast = action === 'cast' || action === 'slash' || action === 'aim';
-const pulse = isCast ? 0.9 + 0.1 * Math.sin(t * 10) : 0.55 + 0.25 * Math.sin(t * 3);
-ctx.save();
-ctx.rotate(-0.22);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
-// Oak Shaft
-const woodG = ctx.createLinearGradient(0, -34 * scale, 0, 18 * scale);
-woodG.addColorStop(0, '#92400e');
-woodG.addColorStop(1, '#451a03');
-ctx.fillStyle = woodG;
-ctx.beginPath();
-ctx.roundRect(-2 * scale, -32 * scale, 4 * scale, 50 * scale, 2 * scale);
-ctx.fill();
-ctx.stroke();
-// Gold Filigree Collar
-ctx.fillStyle = '#f5ce4e';
-ctx.beginPath();
-ctx.roundRect(-4 * scale, -33 * scale, 8 * scale, 4.5 * scale, 1.5 * scale);
-ctx.fill();
-ctx.stroke();
-// Crystal Glow Aura
-const aura = ctx.createRadialGradient(0, -42 * scale, 1 * scale, 0, -42 * scale, (isCast ? 24 : 15) * scale);
-aura.addColorStop(0, \`rgba(34, 211, 238, \${pulse})\`);
-aura.addColorStop(1, 'rgba(34, 211, 238, 0)');
-ctx.fillStyle = aura;
-ctx.beginPath();
-ctx.arc(0, -42 * scale, 24 * scale, 0, Math.PI * 2);
-ctx.fill();
-// Faceted Cyan Crystal
-ctx.fillStyle = '#22d3ee';
-ctx.beginPath();
-ctx.moveTo(0, -52 * scale);
-ctx.lineTo(6 * scale, -42 * scale);
-ctx.lineTo(0, -33 * scale);
-ctx.lineTo(-6 * scale, -42 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Orbiting Motes
-for (let i = 0; i < 3; i++) {
-  const a = t * (isCast ? 6 : 2.5) + i * 2.09;
-  ctx.fillStyle = '#fef08a';
-  ctx.beginPath();
-  ctx.arc(Math.cos(a) * 10 * scale, -42 * scale + Math.sin(a) * 5 * scale, 1.4 * scale, 0, Math.PI * 2);
-  ctx.fill();
-}
-ctx.restore();`,
-  },
-  {
-    id: 'weapon_runic_sword',
-    name: 'Runic Broadsword',
-    assetRole: 'equipment',
-    category: 'Weapons & Tools',
-    subCategory: 'Melee Blades',
-    tags: ['sword', 'blade', 'runic', 'steel', 'melee', 'knight'],
-    gripType: 'single_hand',
-    anchor: 'primaryGrip',
-    supportedActions: ['Idle', 'Slash'],
-    moods: ['fantasy', 'forest_calm', 'horror'],
-    description: 'Beveled steel broadsword with glowing cyan edge runes and winged gold crossguard.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Runic Broadsword (origin 0,0 = primaryGrip)
-// @actions: Idle, Slash
-ctx.save();
-ctx.rotate(-0.2);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
-// Pommel & Leather Grip
-ctx.fillStyle = '#78350f';
-ctx.beginPath();
-ctx.roundRect(-7 * scale, -2.4 * scale, 11 * scale, 4.8 * scale, 1.5 * scale);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '#f5ce4e';
-ctx.beginPath();
-ctx.arc(-8 * scale, 0, 3 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-// Winged Gold Crossguard
-ctx.beginPath();
-ctx.moveTo(3 * scale, -9 * scale);
-ctx.lineTo(7 * scale, -3 * scale);
-ctx.lineTo(7 * scale, 3 * scale);
-ctx.lineTo(3 * scale, 9 * scale);
-ctx.lineTo(2 * scale, 0);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Beveled Steel Blade
-const bladeG = ctx.createLinearGradient(6 * scale, -4 * scale, 44 * scale, 4 * scale);
-bladeG.addColorStop(0, '#f8fafc');
-bladeG.addColorStop(0.5, '#cbd5e1');
-bladeG.addColorStop(1, '#64748b');
-ctx.fillStyle = bladeG;
-ctx.beginPath();
-ctx.moveTo(6 * scale, -4 * scale);
-ctx.lineTo(38 * scale, -2.5 * scale);
-ctx.lineTo(46 * scale, 0);
-ctx.lineTo(38 * scale, 2.5 * scale);
-ctx.lineTo(6 * scale, 4 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-// Glowing Cyan Runes along fuller
-const glowA = 0.55 + 0.4 * Math.sin(t * 4);
-ctx.strokeStyle = \`rgba(34, 211, 238, \${glowA.toFixed(2)})\`;
-ctx.lineWidth = 1.4 * scale;
-ctx.beginPath();
-ctx.moveTo(10 * scale, 0);
-ctx.lineTo(34 * scale, 0);
-ctx.stroke();
-ctx.restore();`,
-  },
-  {
-    id: 'weapon_battle_axe',
-    name: 'Viking Battle Axe',
-    assetRole: 'equipment',
-    category: 'Weapons & Tools',
-    subCategory: 'Melee Blades',
-    tags: ['axe', 'viking', 'battleaxe', 'melee', 'steel', 'warrior'],
-    gripType: 'single_hand',
-    anchor: 'primaryGrip',
-    supportedActions: ['Idle', 'Slash'],
-    moods: ['horror', 'forest_calm', 'fantasy'],
-    description: 'Crescent-bladed battle axe with ash-wood shaft, steel collar, and brass pommel.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Viking Battle Axe (origin 0,0 = primaryGrip)
-// @actions: Idle, Slash
-ctx.save();
-ctx.rotate(-0.18);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.5 * scale;
-// Ash-wood Shaft
-ctx.fillStyle = '#78350f';
-ctx.beginPath();
-ctx.roundRect(-8 * scale, -2.3 * scale, 38 * scale, 4.6 * scale, 1.5 * scale);
-ctx.fill();
-ctx.stroke();
-// Brass Pommel
-ctx.fillStyle = '#f5ce4e';
-ctx.beginPath();
-ctx.arc(-8 * scale, 0, 2.8 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-// Double Crescent Steel Head
-const axeG = ctx.createLinearGradient(18 * scale, -14 * scale, 32 * scale, 14 * scale);
-axeG.addColorStop(0, '#e2e8f0');
-axeG.addColorStop(1, '#475569');
-ctx.fillStyle = axeG;
-ctx.beginPath();
-ctx.moveTo(20 * scale, -4 * scale);
-ctx.quadraticCurveTo(26 * scale, -14 * scale, 33 * scale, -15 * scale);
-ctx.quadraticCurveTo(29 * scale, 0, 33 * scale, 15 * scale);
-ctx.quadraticCurveTo(26 * scale, 14 * scale, 20 * scale, 4 * scale);
-ctx.closePath();
-ctx.fill();
-ctx.stroke();
-ctx.restore();`,
-  },
-  {
-    id: 'gear_steampunk_jetpack',
-    name: 'Steampunk Jetpack',
-    assetRole: 'equipment',
-    category: 'Packs & Gear',
-    subCategory: 'Backpacks',
-    tags: ['jetpack', 'steampunk', 'fly', 'thruster', 'brass', 'pack'],
-    gripType: 'back_pack',
-    anchor: 'torsoWorld',
-    supportedActions: ['Idle', 'Thrust'],
-    moods: ['fantasy', 'forest_calm', 'horror'],
-    description: 'Twin brass thruster tanks with pressure gauge and flickering exhaust plumes.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Steampunk Jetpack (origin 0,0 = torsoWorld)
-// @actions: Idle, Thrust
-const isThrust = action === 'thrust' || action === 'run' || action === 'walk';
-const flick = Math.sin(t * 22) * 3 * scale;
-ctx.save();
-ctx.translate(-9 * scale, -2 * scale);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.4 * scale;
-// Twin Brass Tanks
-for (const tx of [-4.5 * scale, 2.5 * scale]) {
-  const tg = ctx.createLinearGradient(tx, -12 * scale, tx + 6 * scale, 8 * scale);
-  tg.addColorStop(0, '#f59e0b');
-  tg.addColorStop(0.5, '#b45309');
-  tg.addColorStop(1, '#78350f');
-  ctx.fillStyle = tg;
-  ctx.beginPath();
-  ctx.roundRect(tx, -11 * scale, 6.2 * scale, 20 * scale, 3 * scale);
-  ctx.fill();
-  ctx.stroke();
-  // Thruster Nozzle
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(tx + 1 * scale, 9 * scale, 4.2 * scale, 3.5 * scale);
-  // Exhaust Flame
-  if (isThrust) {
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.moveTo(tx + 1 * scale, 12.5 * scale);
-    ctx.lineTo(tx + 3.1 * scale, 26 * scale + flick);
-    ctx.lineTo(tx + 5.2 * scale, 12.5 * scale);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-// Central Pressure Gauge
-ctx.fillStyle = '#e2e8f0';
-ctx.beginPath();
-ctx.arc(2 * scale, -2 * scale, 3.2 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.restore();`,
-  },
-  {
-    id: 'prop_stone_pillar',
-    name: 'Ancient Rune Pillar',
-    assetRole: 'equipment',
-    category: 'Packs & Gear',
-    subCategory: 'Ground Props',
-    tags: ['pillar', 'ruin', 'stone', 'rune', 'monolith', 'temple'],
-    gripType: 'ground_prop',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Glow'],
-    moods: ['forest_calm', 'fantasy', 'horror'],
-    description: 'Weathered mossy temple pillar etched with pulsing cyan arcane runes.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Ancient Rune Pillar (origin 0,0 = ground base)
-// @actions: Idle, Glow
-const boost = action === 'glow' ? 1.0 : 0.55 + 0.3 * Math.sin(t * 2.5);
-ctx.save();
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.5 * scale;
-// Base plinth
-ctx.fillStyle = '#334155';
-ctx.beginPath();
-ctx.roundRect(-14 * scale, -7 * scale, 28 * scale, 7 * scale, 1.5 * scale);
-ctx.fill();
-ctx.stroke();
-// Column shaft
-const colG = ctx.createLinearGradient(-10 * scale, -64 * scale, 10 * scale, -7 * scale);
-colG.addColorStop(0, '#64748b');
-colG.addColorStop(1, '#334155');
-ctx.fillStyle = colG;
-ctx.beginPath();
-ctx.roundRect(-10 * scale, -62 * scale, 20 * scale, 55 * scale, 2 * scale);
-ctx.fill();
-ctx.stroke();
-// Capital top
-ctx.fillStyle = '#475569';
-ctx.beginPath();
-ctx.roundRect(-13 * scale, -68 * scale, 26 * scale, 6.5 * scale, 1.5 * scale);
-ctx.fill();
-ctx.stroke();
-// Glowing Cyan Runes
-ctx.strokeStyle = \`rgba(34, 211, 238, \${boost.toFixed(2)})\`;
-ctx.lineWidth = 1.8 * scale;
-for (const ry of [-48, -34, -20]) {
-  ctx.beginPath();
-  ctx.moveTo(-4 * scale, ry * scale);
-  ctx.lineTo(0, (ry - 5) * scale);
-  ctx.lineTo(4 * scale, ry * scale);
-  ctx.lineTo(0, (ry + 5) * scale);
-  ctx.closePath();
-  ctx.stroke();
-}
-ctx.restore();`,
-  },
-  {
-    id: 'char_hover_drone',
-    name: 'Hover Scout Drone',
-    assetRole: 'character',
-    category: 'Companions & Mounts',
-    subCategory: 'Companions',
-    tags: ['drone', 'robot', 'bot', 'sci-fi', 'cyber', 'scout'],
-    gripType: 'companion',
-    anchor: 'groundWorld',
-    supportedActions: ['Idle', 'Scan', 'Boost'],
-    moods: ['fantasy', 'horror', 'forest_calm'],
-    description: 'Sleek reconnaissance drone with sweeping cyan laser scanner and pulsing hover thruster.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Hover Scout Drone (origin 0,0 = ground)
-// @actions: Idle, Scan, Boost
-const isScan = action === 'scan';
-const isBoost = action === 'boost' || action === 'walk' || action === 'run';
-const bob = Math.sin(t * (isBoost ? 7 : 3.2)) * 4.5 * scale;
-ctx.save();
-ctx.fillStyle = 'rgba(0,0,0,0.28)';
-ctx.beginPath();
-ctx.ellipse(0, 0, 14 * scale, 3.5 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.translate(0, -34 * scale + bob);
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 1.5 * scale;
-// Scanner Beam
-if (isScan) {
-  const beamG = ctx.createLinearGradient(6 * scale, 0, 38 * scale, 26 * scale);
-  beamG.addColorStop(0, 'rgba(34, 211, 238, 0.55)');
-  beamG.addColorStop(1, 'rgba(34, 211, 238, 0)');
-  ctx.fillStyle = beamG;
-  ctx.beginPath();
-  ctx.moveTo(6 * scale, 0);
-  ctx.lineTo(42 * scale, 12 * scale + Math.sin(t * 4) * 6 * scale);
-  ctx.lineTo(36 * scale, 30 * scale + Math.sin(t * 4) * 6 * scale);
-  ctx.closePath();
-  ctx.fill();
-}
-// Thruster Ring
-ctx.fillStyle = '#38bdf8';
-ctx.beginPath();
-ctx.ellipse(0, 12 * scale, 7 * scale, 2.5 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-// Chassis Shell
-const shellG = ctx.createLinearGradient(0, -12 * scale, 0, 12 * scale);
-shellG.addColorStop(0, '#f8fafc');
-shellG.addColorStop(1, '#475569');
-ctx.fillStyle = shellG;
-ctx.beginPath();
-ctx.ellipse(0, 0, 14 * scale, 10 * scale, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-// Optic Visor
-ctx.fillStyle = '#0f172a';
-ctx.beginPath();
-ctx.roundRect(2 * scale, -4 * scale, 10 * scale, 6 * scale, 2 * scale);
-ctx.fill();
-ctx.fillStyle = '#22d3ee';
-ctx.beginPath();
-ctx.arc(8 * scale, -1 * scale, 2.2 * scale, 0, Math.PI * 2);
-ctx.fill();
-ctx.restore();`,
-  },
-  {
-    id: 'fx_mystic_snow',
-    name: 'Mystic Snowfall',
-    assetRole: 'overlay',
-    category: 'Effects & Overlays',
-    subCategory: 'Weather',
-    tags: ['snow', 'winter', 'blizzard', 'frost', 'ice', 'overlay'],
-    gripType: 'ground_prop',
-    anchor: 'groundWorld',
-    supportedActions: ['Static', 'Drift'],
-    moods: ['forest_calm', 'fantasy', 'horror'],
-    description: 'Multi-depth parallax snowflakes with soft radial bokeh halos.',
-    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-    isCustom: false,
-    drawCode: `// Detailed Mystic Snowfall Overlay
-// @actions: Static, Drift
-const W = width || 540;
-const H = height || 960;
-const wind = action === 'drift' ? 45 : 18;
-ctx.save();
-for (let i = 0; i < 36; i++) {
-  const depth = 0.6 + (i % 3) * 0.45;
-  const sx = (((i * 73 + t * wind * depth + Math.sin(t * 1.4 + i) * 24) % W) + W) % W;
-  const sy = ((i * 53 + t * (44 + (i % 4) * 16) * depth) % H);
-  const r = (1.6 + (i % 3) * 1.1) * scale * depth;
-  const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 2.2);
-  grad.addColorStop(0, 'rgba(248, 250, 252, 0.92)');
-  grad.addColorStop(0.5, 'rgba(186, 230, 253, 0.4)');
-  grad.addColorStop(1, 'rgba(186, 230, 253, 0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(sx, sy, r * 2.2, 0, Math.PI * 2);
-  ctx.fill();
-}
-ctx.restore();`,
-  },
 ];
 
 export const CHARACTER_SKINS = [
@@ -2556,7 +1524,339 @@ function normalizeAssetPlacement(asset) {
   };
 }
 
+const CUTOUT_STARRED_PRUNE_FLAG = 'studio_cutout_starred_pruned_v1';
+const CUTOUT_STARRED_STYLE_UPGRADE_FLAG = 'studio_cutout_starred_styled_v1';
+
+const NEUTRAL_INK_HEXES = new Set(['#000000', '#111111', '#090d16', '#0f172a', '#1c1917', '#18181b', '#020617', '#ffffff', '#f8fafc']);
+
+function extractPaletteHexesFromCode(drawCode) {
+  const matches = String(drawCode || '').match(/#[0-9a-fA-F]{6}\b/g) || [];
+  const unique = [];
+  for (const raw of matches) {
+    const hex = raw.toLowerCase();
+    if (NEUTRAL_INK_HEXES.has(hex) || unique.includes(hex)) continue;
+    unique.push(hex);
+    if (unique.length >= 6) break;
+  }
+  return unique;
+}
+
+function buildCutoutUpgradedDrawCode(asset) {
+  const existingCode = String(asset?.drawCode || '').trim();
+  if (!existingCode || /@format\s*:\s*cutout_25d/i.test(existingCode) || /drawBeanPuppet\s*\(/i.test(existingCode)) {
+    return existingCode;
+  }
+  const role = normalizeAssetRoleValue(asset?.assetRole, asset?.category);
+  const name = String(asset?.name || 'Custom Asset').replace(/[^\w\s-]/g, '').trim() || 'Custom Asset';
+  const slug = name.toLowerCase();
+  const actions = Array.isArray(asset?.supportedActions) && asset.supportedActions.length > 0
+    ? asset.supportedActions
+    : extractActionsFromDrawCode(existingCode);
+  const actHeader = actions.length > 0 ? actions.join(', ') : role === 'background' ? 'Static, Pan' : role === 'overlay' ? 'Light, Pulse' : 'Idle, Walk, React';
+  const hexes = extractPaletteHexesFromCode(existingCode);
+  const c1 = hexes[0] || '#78350f';
+  const c2 = hexes[1] || '#d97706';
+  const c3 = hexes[2] || '#38bdf8';
+
+  if (role === 'background') {
+    const isNight = /\b(night|moon|midnight|dark|space|cosmic|horror|shadow)\b/.test(slug);
+    const isWorkshop = /\b(workshop|lab|foundry|forge|kitchen|library|study|indoor|room|garage)\b/.test(slug);
+    const isForest = /\b(forest|wood|clearing|glade|jungle|swamp|tree|pine)\b/.test(slug);
+    const skyTop = isNight ? '#0f172a' : isForest ? '#38bdf8' : isWorkshop ? '#7c2d12' : '#4fa3d1';
+    const skyBot = isNight ? '#1e293b' : isForest ? '#fef3c7' : isWorkshop ? '#f59e0b' : '#fde68a';
+    const wallLeft = isWorkshop ? '#78350f' : isNight ? '#1e293b' : c1;
+    const wallRight = isWorkshop ? '#92400e' : isNight ? '#334155' : c2;
+    return [
+      `// @name: ${name}`,
+      `// @role: background`,
+      `// @format: cutout_25d`,
+      `// @actions: ${actHeader}`,
+      `// @anchor: groundWorld`,
+      `const w = width || 1080; const h = height || 1920; const gy = groundY || h * 0.68; const tm = t || 0;`,
+      `const act = String(action || state?.action || 'pan').toLowerCase();`,
+      `const camShift = ((camX || 0) + (act.includes('pan') ? Math.sin(tm * 0.5) * 40 : 0)) * 0.35;`,
+      `ctx.save();`,
+      `const sky = ctx.createLinearGradient(0, -h * 0.35, 0, gy + 40);`,
+      `sky.addColorStop(0, '${skyTop}'); sky.addColorStop(0.75, '${skyBot}'); sky.addColorStop(1, '#fde68a');`,
+      `ctx.fillStyle = sky; ctx.fillRect(-w * 0.45, -h * 0.35, w * 1.9, gy + h * 0.45);`,
+      // Sculpted multi-puff clouds
+      `const cloudCol = '${isNight ? 'rgba(148,163,184,0.34)' : 'rgba(254,243,199,0.88)'}';`,
+      `[0.2, 0.72].forEach((cxPct, ci) => {`,
+      `  const cx = ((cxPct * w - tm * (10 + ci * 5) - camShift * 0.25) % (w * 1.5)) - w * 0.15;`,
+      `  const cy = h * (0.14 + ci * 0.08);`,
+      `  ctx.fillStyle = cloudCol; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 3.5;`,
+      `  ctx.beginPath(); ctx.arc(cx, cy, 52, Math.PI, 0); ctx.arc(cx + 58, cy - 10, 62, Math.PI, 0); ctx.arc(cx + 116, cy + 4, 46, Math.PI, 0);`,
+      `  ctx.lineTo(cx + 162, cy + 16); ctx.lineTo(cx - 52, cy + 16); ctx.closePath(); ctx.fill(); ctx.stroke();`,
+      `});`,
+      // Far horizon hills
+      `ctx.fillStyle = '${isNight ? '#0f172a' : isForest ? '#365314' : '#b45309'}'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 4;`,
+      `ctx.beginPath(); ctx.moveTo(-w * 0.45, gy); ctx.lineTo(-w * 0.1, gy - h * 0.16); ctx.lineTo(w * 0.28, gy - h * 0.09); ctx.lineTo(w * 0.62, gy - h * 0.18); ctx.lineTo(w * 1.45, gy); ctx.closePath(); ctx.fill(); ctx.stroke();`,
+      // 1-point perspective side structures converging to center vanishing point
+      `[[true, '${wallLeft}'], [false, '${wallRight}']].forEach(([isL, col]) => {`,
+      `  const xo = isL ? -w * 0.12 - camShift * 0.4 : w * 1.12 - camShift * 0.4;`,
+      `  const xi = isL ? w * 0.30 - camShift * 0.4 : w * 0.70 - camShift * 0.4;`,
+      `  ctx.fillStyle = col; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 5;`,
+      `  ctx.beginPath(); ctx.moveTo(xo, h * 0.32); ctx.lineTo(xi, h * 0.48); ctx.lineTo(xi, gy); ctx.lineTo(xo, gy + h * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();`,
+      `  const wx = isL ? w * 0.10 - camShift * 0.4 : w * 0.80 - camShift * 0.4;`,
+      `  ctx.fillStyle = 'rgba(253,224,71,0.5)'; ctx.fillRect(wx, h * 0.47, w * 0.09, h * 0.07); ctx.strokeRect(wx, h * 0.47, w * 0.09, h * 0.07);`,
+      `});`,
+      // Perspective ground track
+      `const gGrad = ctx.createLinearGradient(0, gy, 0, h * 1.35);`,
+      `gGrad.addColorStop(0, '${isNight ? '#1e293b' : isForest ? '#65a30d' : '#d6b374'}'); gGrad.addColorStop(1, '${isNight ? '#090d16' : isForest ? '#365314' : '#9c6b3e'}');`,
+      `ctx.fillStyle = gGrad; ctx.fillRect(-w * 0.45, gy, w * 1.9, h * 0.68);`,
+      `ctx.strokeStyle = 'rgba(28,25,23,0.35)'; ctx.lineWidth = 4;`,
+      `ctx.beginPath(); ctx.moveTo(w * 0.46 - camShift * 0.25, gy); ctx.lineTo(w * 0.14 - camShift * 0.5, h * 1.3); ctx.moveTo(w * 0.54 - camShift * 0.25, gy); ctx.lineTo(w * 0.86 - camShift * 0.5, h * 1.3); ctx.stroke();`,
+      `ctx.restore();`,
+    ].join('\n');
+  }
+
+  if (role === 'character') {
+    const isQuadruped = /\b(horse|mustang|steed|pony|dog|wolf|puppy|dragon|wyvern|frog|panda|bear|lion|tiger|deer|cat|bird|peacock|eagle|animal|beast|creature)\b/.test(slug);
+    if (isQuadruped) {
+      const isDragon = /\b(dragon|wyvern|drake)\b/.test(slug);
+      const isBird = /\b(bird|peacock|eagle|owl|hawk|crow)\b/.test(slug);
+      const coatMain = isDragon ? '#dc2626' : isBird ? '#0284c7' : c1;
+      const coatHi = isDragon ? '#f97316' : c2;
+      return [
+        `// @name: ${name}`,
+        `// @role: character`,
+        `// @format: cutout_25d`,
+        `// @actions: ${actHeader}`,
+        `// @anchor: groundWorld`,
+        `const s = (typeof scale === 'number' && scale > 0) ? scale : 1;`,
+        `const tm = (typeof t === 'number' && Number.isFinite(t)) ? t : 0;`,
+        `const act = String(action || state?.action || 'idle').toLowerCase();`,
+        `const isMove = /walk|run|gallop|trot|hop/.test(act);`,
+        `const isShock = /shock|stumble|scare|hurt/.test(act);`,
+        `const isAct = /attack|roar|fire|rear|buck|fly/.test(act);`,
+        `const bob = isMove ? Math.abs(Math.sin(tm * 9)) * 7 * s : Math.sin(tm * 2.6) * 2 * s;`,
+        `const blink = (tm % 3.2) > 3.04;`,
+        `ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';`,
+        `ctx.fillStyle = 'rgba(0,0,0,0.24)'; ctx.beginPath(); ctx.ellipse(0, 0, 34 * s, 7 * s, 0, 0, Math.PI * 2); ctx.fill();`,
+        // 2-joint cutout legs
+        `[-18, -8, 12, 22].forEach((lx, i) => {`,
+        `  const sw = isMove ? Math.sin(tm * 10 + i * 1.55) * 10 * s : 0;`,
+        `  ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 4.6 * s;`,
+        `  ctx.beginPath(); ctx.moveTo(lx * s, -28 * s - bob); ctx.lineTo((lx + sw * 0.5) * s, -14 * s - bob * 0.5); ctx.lineTo((lx + sw) * s, -2 * s); ctx.stroke();`,
+        `});`,
+        // Cel capsule torso + wing/mane accent + bold #1c1917 ink contour
+        `ctx.fillStyle = '${coatMain}'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 4 * s;`,
+        `ctx.beginPath(); ctx.roundRect(-28 * s, -54 * s - bob, 56 * s, 30 * s, 14 * s); ctx.fill(); ctx.stroke();`,
+        ...(isDragon || isBird ? [
+          `const fl = isAct ? Math.sin(tm * 12) * 16 * s : Math.sin(tm * 3) * 4 * s;`,
+          `ctx.fillStyle = '${coatHi}'; ctx.beginPath(); ctx.moveTo(-6 * s, -48 * s - bob); ctx.lineTo(-26 * s, -74 * s - bob + fl); ctx.lineTo(10 * s, -56 * s - bob); ctx.closePath(); ctx.fill(); ctx.stroke();`,
+        ] : []),
+        // Expressive cutout head + live blink
+        `const hy = -66 * s - bob - (isAct ? 6 * s : 0); const hx = 24 * s;`,
+        `ctx.fillStyle = '${coatMain}'; ctx.beginPath(); ctx.ellipse(hx, hy, 19 * s, 16 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();`,
+        `ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(hx + 7 * s, hy - 3 * s, blink ? 1 * s : 5.5 * s, 0, Math.PI * 2); ctx.fill(); if (!blink) ctx.stroke();`,
+        `if (!blink) { ctx.fillStyle = '#1c1917'; ctx.beginPath(); ctx.arc(hx + (isShock ? 7 : 9) * s, hy - 3 * s, 2.3 * s, 0, Math.PI * 2); ctx.fill(); }`,
+        `ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 2.6 * s; ctx.beginPath(); ctx.moveTo(hx + 4 * s, hy + 6 * s); ctx.lineTo(hx + 16 * s, hy + (isAct ? 10 : 6) * s); ctx.stroke();`,
+        `ctx.restore();`,
+      ].join('\n');
+    }
+
+    // Humanoid Bean-Character 2D Rigged Puppet keeping asset's color palette & declared actions
+    const hasHat = /\b(cowboy|sheriff|ranger|outlaw|wizard|mage|hat|cap|helmet|undertaker|chef)\b/.test(slug);
+    const hatCol = /\b(outlaw|jack|undertaker|dark|ninja|shadow)\b/.test(slug) ? '#18181b' : '#78350f';
+    return [
+      `// @name: ${name}`,
+      `// @role: character`,
+      `// @format: cutout_25d`,
+      `// @actions: ${actHeader}`,
+      `// @anchor: groundWorld`,
+      `const s = (typeof scale === 'number' && scale > 0) ? scale : 1;`,
+      `const tm = (typeof t === 'number' && Number.isFinite(t)) ? t : 0;`,
+      `const act = String(action || state?.action || 'idle').toLowerCase();`,
+      `const isWalk = /walk|run|patrol|charge|flee/.test(act);`,
+      `const isLaugh = /laugh|happy|cheer|smile|celebrate/.test(act);`,
+      `const isShock = /shock|scare|hurt|cry|panic/.test(act);`,
+      `const isAim = /aim|shoot|attack|punch|kick|draw|cast|heat/.test(act);`,
+      `const blink = !isShock && (tm % 3.1) > 2.94;`,
+      `const hopY = isLaugh ? Math.abs(Math.sin(tm * 9)) * -6 * s : 0;`,
+      `ctx.save(); ctx.translate(0, -140 * s * 0.56 + hopY); ctx.scale(s * 0.56, s * 0.56);`,
+      `ctx.lineCap = 'round'; ctx.lineJoin = 'round';`,
+      `ctx.fillStyle = 'rgba(0,0,0,0.24)'; ctx.beginPath(); ctx.ellipse(0, 142, 42, 9, 0, 0, Math.PI * 2); ctx.fill();`,
+      // 2-joint stick legs
+      `[-20, 20].forEach((hx, li) => {`,
+      `  const sw = isWalk ? Math.sin(tm * 9 + li * Math.PI) * 0.42 : 0;`,
+      `  const kx = hx + Math.cos(Math.PI / 2 + sw) * 36; const ky = 65 + Math.sin(Math.PI / 2 + sw) * 36;`,
+      `  const ax = kx + Math.cos(Math.PI / 2 + sw * 0.8 + 0.1) * 35; const ay = ky + Math.sin(Math.PI / 2 + sw * 0.8 + 0.1) * 35;`,
+      `  ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 8.5; ctx.beginPath(); ctx.moveTo(hx, 65); ctx.lineTo(kx, ky); ctx.lineTo(ax, ay); ctx.stroke();`,
+      `  ctx.fillStyle = '#451a03'; ctx.lineWidth = 4; ctx.beginPath(); ctx.roundRect(ax - 12, ay - 7, 30, 16, 6); ctx.fill(); ctx.stroke();`,
+      `});`,
+      // Pill/Capsule torso with asset palette
+      `ctx.fillStyle = '${c1}'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 5;`,
+      `ctx.beginPath(); ctx.roundRect(-46, -34, 92, 106, 40); ctx.fill(); ctx.stroke();`,
+      `ctx.fillStyle = '${c2}'; ctx.beginPath(); ctx.moveTo(-20, -34); ctx.lineTo(20, -34); ctx.lineTo(0, 14); ctx.closePath(); ctx.fill(); ctx.stroke();`,
+      // 2-joint stick arms
+      `[-44, 44].forEach((sx, ai) => {`,
+      `  const ang = ai === 1 ? (isAim ? -0.15 : isLaugh ? -1.1 + Math.sin(tm * 12) * 0.25 : 1.7) : (isWalk ? 1.57 + Math.sin(tm * 9) * 0.35 : 1.65);`,
+      `  const ex = sx + Math.cos(ang) * 25; const ey = -12 + Math.sin(ang) * 25;`,
+      `  const wx = ex + Math.cos(ang - 0.35) * 24; const wy = ey + Math.sin(ang - 0.35) * 24;`,
+      `  ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 7.5; ctx.beginPath(); ctx.moveTo(sx, -12); ctx.lineTo(ex, ey); ctx.lineTo(wx, wy); ctx.stroke();`,
+      `  ctx.fillStyle = '#f5f5f4'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(wx, wy, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();`,
+      `});`,
+      // Oversized Bean head + blinking eyes + expressive mouth
+      `ctx.translate(0, -82);`,
+      `ctx.fillStyle = '#fafaf9'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 5;`,
+      `ctx.beginPath(); ctx.arc(0, 0, 56, 0, Math.PI * 2); ctx.fill(); ctx.stroke();`,
+      `[-18, 18].forEach((ex) => {`,
+      `  if (blink) { ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ex - 9, -8); ctx.lineTo(ex + 9, -8); ctx.stroke(); }`,
+      `  else { ctx.fillStyle = '#fff'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(ex, -8, isShock ? 13 : 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.fillStyle = '#1c1917'; ctx.beginPath(); ctx.arc(ex + 2, -8, 3.8, 0, Math.PI * 2); ctx.fill(); }`,
+      `  ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(ex - 12, -23); ctx.lineTo(ex + 12, isAim ? -18 : -24); ctx.stroke();`,
+      `});`,
+      `ctx.lineWidth = 4; if (isLaugh) { ctx.fillStyle = '#7f1d1d'; ctx.beginPath(); ctx.arc(0, 14, 18, 0, Math.PI); ctx.closePath(); ctx.fill(); ctx.stroke(); } else if (isShock) { ctx.fillStyle = '#1c1917'; ctx.beginPath(); ctx.ellipse(0, 20, 11, 14, 0, 0, Math.PI * 2); ctx.fill(); } else { ctx.beginPath(); ctx.arc(0, 15, 13, 0.2, Math.PI - 0.2); ctx.stroke(); }`,
+      ...(hasHat ? [
+        `ctx.fillStyle = '${hatCol}'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 4.5;`,
+        `ctx.beginPath(); ctx.moveTo(-40, -34); ctx.lineTo(-32, -80); ctx.lineTo(32, -80); ctx.lineTo(40, -34); ctx.closePath(); ctx.fill(); ctx.stroke();`,
+        `ctx.beginPath(); ctx.ellipse(0, -34, 74, 11, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();`,
+      ] : []),
+      `ctx.restore();`,
+    ].join('\n');
+  }
+
+  // Equipment / Prop / Overlay Cutout wrapper preserving existing procedural geometry with #1c1917 bold Cutout outline polish
+  const sanitizedInner = existingCode.replace(/^\s*\/\/\s*@(?:name|role|category|anchor|gripType|actions?|format|tags|description)[^\n]*\n?/gim, '').trim();
+  return [
+    `// @name: ${name}`,
+    `// @role: ${role}`,
+    `// @format: cutout_25d`,
+    `// @actions: ${actHeader}`,
+    `// @anchor: ${asset?.anchor || (role === 'overlay' ? 'groundWorld' : 'primaryGrip')}`,
+    `ctx.save();`,
+    `ctx.lineCap = 'round'; ctx.lineJoin = 'round';`,
+    sanitizedInner,
+    `ctx.restore();`,
+  ].join('\n');
+}
+
+/**
+ * Restyles ALL ★ Starred custom & built-in assets into Studio's 2.5D Cutout / Bean-Character
+ * Edutainment Shorts aesthetic (`// @format: cutout_25d`, `#1c1917` bold ink outlines,
+ * 1-point perspective backgrounds, live facial acting), preserving IDs, roles, actions, & legacy backup.
+ */
+export function upgradeStarredAssetsToCutoutStyle({ catalog = null, assetIds = null, forceAllCustom = false } = {}) {
+  const starredSet = new Set(Array.isArray(assetIds) && assetIds.length > 0 ? assetIds : getRagReferenceAssetIds());
+  if (starredSet.size === 0 && !forceAllCustom) {
+    return { upgradedCount: 0, skippedCount: 0, catalog: Array.isArray(catalog) ? catalog : [] };
+  }
+
+  const existingCustom = readStoredCustomAssets();
+  const customById = new Map(existingCustom.map((item) => [item.id, item]));
+  const targets = new Map();
+  if (Array.isArray(catalog)) {
+    for (const item of catalog) {
+      if (item && (forceAllCustom || starredSet.has(item.id))) targets.set(item.id, item);
+    }
+  }
+  for (const item of existingCustom) {
+    if (item && (forceAllCustom || starredSet.has(item.id)) && !targets.has(item.id)) targets.set(item.id, item);
+  }
+  for (const b of BUILTIN_ASSETS) {
+    if ((forceAllCustom || starredSet.has(b.id)) && !targets.has(b.id)) {
+      targets.set(b.id, b);
+    }
+  }
+
+  let upgradedCount = 0;
+  let skippedCount = 0;
+  for (const [id, srcAsset] of targets.entries()) {
+    const rawCode = String(srcAsset.drawCode || '').trim();
+    if (/@format\s*:\s*cutout_25d/i.test(rawCode) || /drawBeanPuppet\s*\(/i.test(rawCode)) {
+      skippedCount += 1;
+      continue;
+    }
+    const nextCode = buildCutoutUpgradedDrawCode(srcAsset);
+    if (!nextCode) {
+      skippedCount += 1;
+      continue;
+    }
+    const updated = normalizeAssetPlacement({
+      ...srcAsset,
+      id,
+      isCustom: true,
+      legacyDrawCode: srcAsset.legacyDrawCode || rawCode,
+      drawCode: nextCode,
+      supportedActions:
+        Array.isArray(srcAsset.supportedActions) && srcAsset.supportedActions.length > 0
+          ? srcAsset.supportedActions
+          : extractActionsFromDrawCode(nextCode),
+    });
+    customById.set(id, updated);
+    upgradedCount += 1;
+  }
+
+  if (upgradedCount > 0) {
+    writeStoredCustomAssets(Array.from(customById.values()));
+    compiledCodeCache.clear();
+  }
+  return {
+    upgradedCount,
+    skippedCount,
+    catalog: Array.from(customById.values()),
+  };
+}
+
+/**
+ * Removes ALL unstarred built-in and custom assets from persistent browser storage,
+ * keeping strictly assets marked as ★ Starred (`getRagReferenceAssetIds()`).
+ */
+export function pruneUnstarredAssets({ removeAllIfNoneStarred = true } = {}) {
+  const starredSet = new Set(getRagReferenceAssetIds());
+  if (starredSet.size === 0 && !removeAllIfNoneStarred) {
+    return getAssetCatalog();
+  }
+  const existingCustom = readStoredCustomAssets();
+  const keptCustom = existingCustom.filter((item) => item && starredSet.has(item.id));
+  writeStoredCustomAssets(keptCustom);
+
+  const deletedBuiltins = readDeletedBuiltinIds();
+  for (const b of BUILTIN_ASSETS) {
+    if (!starredSet.has(b.id)) {
+      deletedBuiltins.add(b.id);
+    }
+  }
+  writeDeletedBuiltinIds(deletedBuiltins);
+  return getAssetCatalog();
+}
+
+function runOnceCutoutStarredCleanup() {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!window.localStorage.getItem(CUTOUT_STARRED_PRUNE_FLAG)) {
+      window.localStorage.setItem(CUTOUT_STARRED_PRUNE_FLAG, '1');
+      const starredIds = getRagReferenceAssetIds();
+      const starredSet = new Set(starredIds);
+      // Prune all unstarred custom assets + unstarred built-in assets when browser storage has Starred refs
+      if (starredIds.length > 0) {
+        const existingCustom = readStoredCustomAssets();
+        writeStoredCustomAssets(existingCustom.filter((item) => item && starredSet.has(item.id)));
+        const deletedBuiltins = readDeletedBuiltinIds();
+        for (const b of BUILTIN_ASSETS) {
+          if (!starredSet.has(b.id)) deletedBuiltins.add(b.id);
+        }
+        writeDeletedBuiltinIds(deletedBuiltins);
+      } else {
+        // Even with zero starred refs, remove legacy unstarred built-ins so new Cutout library starts clean
+        const deletedBuiltins = readDeletedBuiltinIds();
+        for (const b of BUILTIN_ASSETS) {
+          deletedBuiltins.add(b.id);
+        }
+        writeDeletedBuiltinIds(deletedBuiltins);
+      }
+    }
+    if (!window.localStorage.getItem(CUTOUT_STARRED_STYLE_UPGRADE_FLAG)) {
+      window.localStorage.setItem(CUTOUT_STARRED_STYLE_UPGRADE_FLAG, '1');
+      upgradeStarredAssetsToCutoutStyle();
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function getAssetCatalog() {
+  runOnceCutoutStarredCleanup();
   const custom = readStoredCustomAssets();
   const deletedBuiltins = readDeletedBuiltinIds();
   const byId = new Map();

@@ -219,3 +219,94 @@ export function drawKineticSpeedLines(ctx, W, H, t, intensity = 0.5, color = '#f
   }
   ctx.restore();
 }
+
+/**
+ * Crisp overshoot landing curve ("no robotic motion") for normalized u in [0, 1].
+ */
+export function easeOutBack(p, overshoot = 1.70158) {
+  const x = Math.max(0, Math.min(1, Number(p) || 0));
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const c1 = Number(overshoot) || 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+/**
+ * Two-phase anticipation + easeOutBack snap curve:
+ * - [0, windupPct]: pulls back slightly (-windupAmp) to telegraph motion
+ * - [windupPct, 1]: accelerates into easeOutBack overshoot landing at 1.0
+ */
+export function anticipationCurve(p, windupPct = 0.16, windupAmp = 0.12) {
+  const x = Math.max(0, Math.min(1, Number(p) || 0));
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const wp = Math.max(0.05, Math.min(0.4, Number(windupPct) || 0.16));
+  const wa = Math.max(0, Math.min(0.35, Number(windupAmp) || 0.12));
+  if (x < wp) {
+    return -wa * Math.sin((x / wp) * Math.PI);
+  }
+  return easeOutBack((x - wp) / (1 - wp), 1.70158);
+}
+
+/**
+ * Damped spring pop offset for puppet hats / headgear on surprise, recoil, or impact.
+ */
+export function hatSpringOffset(dtSinceTrigger, scale = 1.0) {
+  const dt = Number(dtSinceTrigger);
+  if (!Number.isFinite(dt) || dt < 0 || dt > 1.2) {
+    return { dy: 0, tiltRad: 0 };
+  }
+  const env = Math.exp(-7.5 * dt);
+  const dy = Math.abs(Math.sin(dt * 15.0)) * 22 * env * scale;
+  const tiltRad = Math.sin(dt * 18.0) * 0.24 * env;
+  return { dy, tiltRad };
+}
+
+/**
+ * Exponential camera-shake decay envelope starting cleanly at impact triggers.
+ */
+export function expShakeDecay(dtSinceImpact, amp = 1.0, decayRate = 8.2) {
+  const dt = Number(dtSinceImpact);
+  if (!Number.isFinite(dt) || dt < 0 || dt > 1.8) return 0;
+  return Math.max(0, (Number(amp) || 1.0) * Math.exp(-(Number(decayRate) || 8.2) * dt));
+}
+
+/**
+ * 1-frame white/amber additive flash pulse [0..1] on shots/punches/explosions.
+ */
+export function impactFlashIntensity(dtSinceImpact, flashWindowSec = 0.045) {
+  const dt = Number(dtSinceImpact);
+  if (!Number.isFinite(dt) || dt < 0 || dt > flashWindowSec) return 0;
+  return Math.max(0, Math.min(1, 1 - dt / Math.max(0.016, flashWindowSec)));
+}
+
+/**
+ * Finds exact Faster-Whisper spoken word & mouth openness [0..1] at timestamp `t`.
+ */
+export function findActiveWhisperWord(wordTimings, t) {
+  if (!Array.isArray(wordTimings) || wordTimings.length === 0) return null;
+  for (let i = 0; i < wordTimings.length; i++) {
+    const w = wordTimings[i];
+    if (!w) continue;
+    const st = Number(w.start || 0);
+    const en = Number(w.end || 0);
+    if (t >= st && t <= en) {
+      const span = Math.max(0.06, en - st);
+      const u = (t - st) / span;
+      return {
+        index: i,
+        word: String(w.word || ''),
+        jawOpen: Math.sin(Math.min(1, Math.max(0, u)) * Math.PI),
+      };
+    }
+  }
+  return null;
+}
+
+export function isWordSpeakingAtTime(wordTimings, t, fallbackSpeech = false) {
+  if (Array.isArray(wordTimings) && wordTimings.length > 0) {
+    return Boolean(findActiveWhisperWord(wordTimings, t));
+  }
+  return Boolean(fallbackSpeech);
+}

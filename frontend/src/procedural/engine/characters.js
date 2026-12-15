@@ -1531,3 +1531,955 @@ function hHipYFallback(v) {
 function clampSafe(v, min, max) {
   return Math.max(min, Math.min(max, Number.isFinite(v) ? v : min));
 }
+
+/**
+ * Showpiece 2.5D Cutout Colt Single-Action Revolver / Pistol prop.
+ * Always mirrors via `flipX` when facing left so directional hardware never flips upside down.
+ */
+export function drawDetailedRevolver(
+  ctx,
+  x,
+  y,
+  scale = 1,
+  rot = 0,
+  {
+    steel = '#64748b',
+    flipX = false,
+    showBullets = false,
+    emptyIdx = -1,
+    hammerCock = 0,
+    muzzleFlash = 0,
+  } = {}
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (flipX) ctx.scale(-1, 1);
+  ctx.rotate(rot);
+  ctx.scale(scale, scale);
+  const INK = '#1c1917';
+
+  // Rosewood Grip + Brass Backstrap + Screw Medallion
+  const gGrad = ctx.createLinearGradient(-15, 0, 5, 44);
+  gGrad.addColorStop(0, '#9a3412');
+  gGrad.addColorStop(0.6, '#7c2d12');
+  gGrad.addColorStop(1, '#451a03');
+  ctx.fillStyle = gGrad;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-11, -2);
+  ctx.lineTo(7, -2);
+  ctx.quadraticCurveTo(4, 24, -6, 46);
+  ctx.lineTo(-28, 39);
+  ctx.quadraticCurveTo(-16, 18, -11, -2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.arc(-10, 22, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-11, 2);
+  ctx.quadraticCurveTo(-16, 20, -26, 38);
+  ctx.stroke();
+
+  // Brass Trigger Guard + Curved Trigger
+  ctx.strokeStyle = '#ca8a04';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.ellipse(16, 10, 13, 10.5, 0, 0, Math.PI);
+  ctx.stroke();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(15, 2);
+  ctx.quadraticCurveTo(12, 9, 14, 14);
+  ctx.stroke();
+
+  // Hammer Spur
+  ctx.save();
+  ctx.translate(-2, -16);
+  ctx.rotate(-hammerCock * 0.58);
+  ctx.fillStyle = steel;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(-4, 2);
+  ctx.lineTo(-18, -13);
+  ctx.lineTo(-9, -17);
+  ctx.lineTo(6, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  // Steel Frame + Fluted 6-Shot Cylinder
+  const stGrad = ctx.createLinearGradient(0, -20, 0, 8);
+  stGrad.addColorStop(0, '#cbd5e1');
+  stGrad.addColorStop(0.35, steel);
+  stGrad.addColorStop(1, '#1e293b');
+  ctx.fillStyle = stGrad;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.roundRect(0, -20, 40, 26, 4);
+  ctx.fill();
+  ctx.stroke();
+
+  if (showBullets) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(6, -18, 28, 22);
+    for (let i = 0; i < 3; i++) {
+      if (i === emptyIdx) {
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 2]);
+        ctx.strokeRect(8, -16 + i * 6.8, 24, 5);
+        ctx.setLineDash([]);
+        continue;
+      }
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(8, -16 + i * 6.8, 17, 5.2);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(25, -16 + i * 6.8, 6, 5.2);
+    }
+  } else {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+    ctx.beginPath();
+    ctx.roundRect(7, -16, 22, 5, 2);
+    ctx.roundRect(7, -6, 22, 5, 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillRect(7, -18, 22, 1.8);
+  }
+
+  // Barrel + Ejector Rod + Front Sight
+  ctx.fillStyle = stGrad;
+  ctx.fillRect(40, -20, 62, 11.5);
+  ctx.strokeRect(40, -20, 62, 11.5);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(41, -18.5, 60, 2.5);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(40, -8.5, 45, 6);
+  ctx.strokeRect(40, -8.5, 45, 6);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(84, -7.5, 5, 4);
+
+  ctx.fillStyle = steel;
+  ctx.beginPath();
+  ctx.moveTo(90, -20);
+  ctx.quadraticCurveTo(96, -30, 99, -20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (muzzleFlash > 0.05) {
+    const g = ctx.createRadialGradient(108, -14, 2, 116, -14, 42);
+    g.addColorStop(0, `rgba(255,255,235,${muzzleFlash})`);
+    g.addColorStop(0.5, `rgba(251,191,36,${muzzleFlash * 0.85})`);
+    g.addColorStop(1, 'rgba(251,191,36,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(114, -14, 42, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Pill-Body / Bean-Character 2D Rigged Puppet (Animated Edutainment Shorts style).
+ * Features bold #1c1917 outlines, oversized head, capsule torso, 2-joint stick limbs,
+ * automatic blinking, pupil tracking, animated brows/mouths, sweat/tears, and modular costumes.
+ */
+export function drawBeanPuppet(ctx, cfg = {}) {
+  const {
+    x = 0,
+    y = 0,
+    groundY = null,
+    anchorGround = true,
+    s = 1,
+    role = 'sheriff',
+    t = 0,
+    facing = 1,
+    eyeStyle = 'normal',
+    browStyle = 'neutral',
+    mouthStyle = 'flat',
+    lookX = 0,
+    lookY = 0,
+    headTilt = 0,
+    rUpperAng = 1.25,
+    rForeAng = 0.25,
+    lUpperAng = 1.85,
+    lForeAng = -0.25,
+    gun = false,
+    gunAngle = 0,
+    gunFlipX = false,
+    gunCock = 0,
+    muzzleFlash = 0,
+    gunRecoil = 0,
+    gunSpin = 0,
+    hatLift = 0,
+    tears = false,
+    sweat = false,
+    hopY = 0,
+    bandagedFoot = false,
+    walkT = -1,
+    goldSparkle = false,
+    seated = false,
+    rHandProp = null,
+    lHandProp = null,
+    customBodyColor = null,
+    isTalking = false,
+    squashX = 1,
+    squashY = 1,
+    hatTilt = 0,
+    jawOpen = null,
+  } = cfg;
+
+  const scaleVal = Math.max(0.15, Number(s) || 1);
+  // Boots end around local y = +140 in puppet space; align feet directly onto groundY when anchored
+  const baseY = anchorGround ? (Number.isFinite(groundY) ? groundY : y) - 140 * scaleVal : y;
+  const effMouth = isTalking && mouthStyle === 'flat' ? 'talk' : mouthStyle;
+  const dirSign = facing < 0 ? -1 : 1;
+
+  ctx.save();
+  ctx.translate(x, baseY + hopY * scaleVal);
+  ctx.scale(scaleVal, scaleVal);
+  const sx = Math.max(0.75, Math.min(1.28, Number(squashX) || 1));
+  const sy = Math.max(0.75, Math.min(1.28, Number(squashY) || 1));
+  if (Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005) {
+    ctx.translate(0, 140);
+    ctx.scale(sx, sy);
+    ctx.translate(0, -140);
+  }
+  const INK = '#1c1917';
+
+  if (!seated) {
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
+    ctx.beginPath();
+    ctx.ellipse(0, 142 - hopY, 46, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const drawLeg = (hx, hy, walkPhase, isBandaged) => {
+    let kx;
+    let ky;
+    let ax;
+    let ay;
+    if (seated) {
+      kx = hx + 24 * dirSign;
+      ky = hy + 20;
+      ax = kx - 12 * dirSign;
+      ay = ky + 34;
+    } else {
+      const swing = walkT >= 0 ? Math.sin(walkT * 9 + walkPhase) * 0.42 : 0;
+      const kneeBend = walkT >= 0 ? Math.max(0.08, Math.sin(walkT * 9 + walkPhase - 0.8) * 0.5) : 0.08;
+      kx = hx + Math.cos(Math.PI / 2 + swing) * 37;
+      ky = hy + Math.sin(Math.PI / 2 + swing) * 37;
+      ax = kx + Math.cos(Math.PI / 2 + swing + kneeBend) * 36;
+      ay = ky + Math.sin(Math.PI / 2 + swing + kneeBend) * 36;
+    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 8.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(kx, ky);
+    ctx.lineTo(ax, ay);
+    ctx.stroke();
+
+    ctx.fillStyle = isBandaged ? '#f5f5f4' : role === 'jack' || role === 'outlaw' ? '#18181b' : '#451a03';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(ax - (dirSign < 0 ? 20 : 12), ay - 8, 32, 17, 6);
+    ctx.fill();
+    ctx.stroke();
+    if (role === 'jack' || role === 'outlaw') {
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(ax - 14 * dirSign, ay, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+  drawLeg(-22, 65, 0, false);
+  drawLeg(22, 65, Math.PI, bandagedFoot);
+
+  let bodyCol = customBodyColor || '#d6c7b2';
+  const vestCol = '#78350f';
+  if (!customBodyColor) {
+    if (role === 'jack' || role === 'outlaw') bodyCol = '#18181b';
+    else if (role === 'barber') bodyCol = '#f5f5f4';
+    else if (role === 'woman' || role === 'civilian') bodyCol = '#581c87';
+    else if (role === 'undertaker') bodyCol = '#1c1917';
+    else if (role === 'scientist' || role === 'inventor') bodyCol = '#f8fafc';
+    else if (role === 'artisan' || role === 'caveman' || role === 'mesopotamian') bodyCol = '#c26d38';
+    else if (role === 'king') bodyCol = '#7e22ce';
+    else if (role === 'knight') bodyCol = '#94a3b8';
+    else if (role === 'astronaut') bodyCol = '#e2e8f0';
+    else if (role === 'ranger' || role === 'hero' || role === 'explorer') bodyCol = '#166534';
+  }
+
+  ctx.fillStyle = bodyCol;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.roundRect(-48, -35, 96, 108, 42);
+  ctx.fill();
+  ctx.stroke();
+
+  if (role === 'sheriff' || role === 'ranger' || role === 'hero' || role === 'explorer') {
+    ctx.fillStyle = role === 'sheriff' ? vestCol : '#14532d';
+    ctx.beginPath();
+    ctx.roundRect(-48, -35, 96, 95, 38);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e7d8c5';
+    ctx.beginPath();
+    ctx.moveTo(-22, -35);
+    ctx.lineTo(22, -35);
+    ctx.lineTo(0, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (role === 'sheriff') {
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const r = i % 2 === 0 ? 14 : 6;
+        const a = (i * Math.PI) / 6;
+        ctx[i === 0 ? 'moveTo' : 'lineTo'](22 + Math.cos(a) * r, -6 + Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (role === 'artisan' || role === 'caveman' || role === 'mesopotamian') {
+    // Draped diagonal leather workshop sash & fur/linen belt
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-42, -24);
+    ctx.lineTo(-14, -34);
+    ctx.lineTo(44, 34);
+    ctx.lineTo(18, 48);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(-48, 36, 96, 12);
+    ctx.strokeRect(-48, 36, 96, 12);
+  } else if (role === 'king') {
+    ctx.fillStyle = '#eab308';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.fillRect(-48, 34, 96, 14);
+    ctx.strokeRect(-48, 34, 96, 14);
+  } else if (role === 'barber') {
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#dc2626';
+    for (let sx = -40; sx <= 40; sx += 18) ctx.fillRect(sx, -35, 8, 110);
+    ctx.restore();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect(-48, -35, 96, 108, 42);
+    ctx.stroke();
+    ctx.fillStyle = '#18181b';
+    ctx.beginPath();
+    ctx.moveTo(-14, -26);
+    ctx.lineTo(14, -14);
+    ctx.lineTo(14, -26);
+    ctx.lineTo(-14, -14);
+    ctx.closePath();
+    ctx.fill();
+  } else if (role === 'jack' || role === 'outlaw') {
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-26, -34);
+    ctx.lineTo(26, -34);
+    ctx.lineTo(0, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    [
+      [-6, -24],
+      [8, -22],
+      [0, -10],
+    ].forEach(([dx, dy]) => {
+      ctx.beginPath();
+      ctx.arc(dx, dy, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (role === 'undertaker') {
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(-16, -34, 8, 48);
+    ctx.strokeRect(-16, -34, 8, 48);
+    ctx.fillRect(8, -34, 8, 48);
+    ctx.strokeRect(8, -34, 8, 48);
+  } else if (role === 'scientist' || role === 'inventor') {
+    // High-contrast Coat / Slate Workshop Vest + Pocket Pen + Collar Tie + Forehead Goggles
+    ctx.fillStyle = role === 'inventor' ? '#334155' : '#e2e8f0';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(-48, -35, 96, 102, 40);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(-22, -35);
+    ctx.lineTo(22, -35);
+    ctx.lineTo(0, 18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.moveTo(-7, -34);
+    ctx.lineTo(7, -34);
+    ctx.lineTo(5, 36);
+    ctx.lineTo(-5, 36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-48, 38, 96, 12);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-10, 36, 20, 16);
+  } else if (role === 'civilian' || role === 'woman') {
+    // Draped scarf collar + apron trim so civilians never render bare
+    ctx.fillStyle = '#9333ea';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(-34, -34, 68, 22, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fef3c7';
+    ctx.fillRect(-32, 16, 64, 52);
+    ctx.strokeRect(-32, 16, 64, 52);
+  }
+
+  if (role === 'sheriff' || role === 'jack' || role === 'outlaw' || role === 'ranger') {
+    ctx.fillStyle = '#29180d';
+    ctx.fillRect(-48, 38, 96, 14);
+    ctx.fillStyle = '#d4d4d8';
+    ctx.fillRect(-10, 36, 20, 18);
+    for (let bx = -42; bx <= 34; bx += 11) {
+      if (Math.abs(bx) < 12) continue;
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(bx, 40, 5, 10);
+    }
+    ctx.fillStyle = '#7c2d12';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.fillRect(-46, 52, 18, 38);
+    ctx.strokeRect(-46, 52, 18, 38);
+  }
+
+  let primaryGripPt = { x: x + 28 * dirSign * scaleVal, y: baseY - 2 * scaleVal };
+  let supportGripPt = { x: x - 28 * dirSign * scaleVal, y: baseY - 2 * scaleVal };
+
+  const drawArm = (sx, sy, uAng, fAng, hasGun, propType, isPrimarySide) => {
+    const rec = hasGun ? gunRecoil * 0.35 : 0;
+    const ex = sx + Math.cos(uAng - rec) * 26;
+    const ey = sy + Math.sin(uAng - rec) * 26;
+    const wx = ex + Math.cos(uAng + fAng - rec) * 24;
+    const wy = ey + Math.sin(uAng + fAng - rec) * 24;
+    const worldPt = {
+      x: x + wx * scaleVal,
+      y: baseY + (wy + hopY) * scaleVal,
+    };
+    if (isPrimarySide) primaryGripPt = worldPt;
+    else supportGripPt = worldPt;
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 7.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.lineTo(wx, wy);
+    ctx.stroke();
+
+    if (hasGun) {
+      drawDetailedRevolver(ctx, wx, wy, 0.56, gunAngle + (gunFlipX ? rec : -rec) + gunSpin, {
+        steel: role === 'jack' || role === 'outlaw' ? '#cbd5e1' : '#64748b',
+        flipX: gunFlipX,
+        hammerCock: gunCock,
+        muzzleFlash,
+      });
+    }
+    if (propType === 'chalk') {
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.fillRect(wx - 4, wy - 14, 8, 18);
+      ctx.strokeRect(wx - 4, wy - 14, 8, 18);
+    } else if (propType === 'bullet_sheriff') {
+      ctx.save();
+      ctx.translate(wx, wy - 6);
+      ctx.rotate(-0.35);
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.fillRect(-16, -8, 28, 16);
+      ctx.strokeRect(-16, -8, 28, 16);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.arc(12, 0, 8, -Math.PI / 2, Math.PI / 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (propType === 'clipboard') {
+      ctx.fillStyle = '#92400e';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.fillRect(wx - 14, wy - 18, 28, 36);
+      ctx.strokeRect(wx - 14, wy - 18, 28, 36);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(wx - 10, wy - 12, 20, 24);
+    } else if (propType === 'wheel') {
+      ctx.save();
+      ctx.translate(wx, wy - 8);
+      ctx.rotate(t * 2.2);
+      ctx.fillStyle = '#b45309';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#78350f';
+      ctx.beginPath();
+      ctx.moveTo(-22, 0);
+      ctx.lineTo(22, 0);
+      ctx.moveTo(0, -22);
+      ctx.lineTo(0, 22);
+      ctx.stroke();
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (propType === 'mallet') {
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(-0.45);
+      ctx.strokeStyle = INK;
+      ctx.fillStyle = '#78350f';
+      ctx.lineWidth = 3;
+      ctx.fillRect(-3, -24, 6, 26);
+      ctx.strokeRect(-3, -24, 6, 26);
+      ctx.fillStyle = '#a8a29e';
+      ctx.fillRect(-13, -34, 26, 13);
+      ctx.strokeRect(-13, -34, 26, 13);
+      ctx.restore();
+    } else if (propType === 'scroll') {
+      ctx.fillStyle = '#fef3c7';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(wx - 16, wy - 12, 32, 24, 5);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#f5f5f4';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.arc(wx, wy, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  };
+  drawArm(-45, -14, rUpperAng, rForeAng, gun, rHandProp, true);
+  drawArm(45, -14, lUpperAng, lForeAng, false, lHandProp, false);
+
+  const bobTilt =
+    effMouth === 'laugh'
+      ? Math.sin(t * 14) * 0.08
+      : effMouth === 'scream'
+      ? Math.sin(t * 24) * 0.05
+      : 0;
+  ctx.save();
+  ctx.translate(0, -82);
+  ctx.rotate(headTilt + bobTilt);
+  ctx.fillStyle = '#fafaf9';
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 58, 52, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  const blinkPhase = (t * 1.05 + (role === 'jack' || role === 'outlaw' ? 0.9 : 0.2)) % 2.9;
+  const isBlinking =
+    blinkPhase < 0.13 && eyeStyle !== 'shock' && eyeStyle !== 'cry' && eyeStyle !== 'aim';
+
+  const drawEye = (ex, ey) => {
+    const isRight = ex > 0;
+    ctx.fillStyle = INK;
+    if (isBlinking) {
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(ex - 10, ey);
+      ctx.lineTo(ex + 10, ey);
+      ctx.stroke();
+    } else if (eyeStyle === 'half_lid') {
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 11.5, 11.5, 0, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(ex + clampSafe(lookX, -4, 4), ey + 3 + clampSafe(lookY, -2, 3), 5.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(ex - 12, ey);
+      ctx.lineTo(ex + 12, ey);
+      ctx.stroke();
+    } else if (eyeStyle === 'squint' || eyeStyle === 'wince') {
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(ex - 10, ey - 6);
+      ctx.lineTo(ex + 6, ey);
+      ctx.lineTo(ex - 10, ey + 6);
+      ctx.stroke();
+    } else if (eyeStyle === 'aim' && !isRight) {
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(ex - 10, ey);
+      ctx.lineTo(ex + 8, ey);
+      ctx.stroke();
+    } else if (eyeStyle === 'happy' || eyeStyle === 'cry') {
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(ex, ey + 4, 10, Math.PI, Math.PI * 2);
+      ctx.stroke();
+      if (tears) {
+        const tf = (t * 45) % 24;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.ellipse(ex + (isRight ? 16 : -16), ey + 10 + tf * 0.4, 7, 11, isRight ? -0.4 : 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (eyeStyle === 'shock') {
+      ctx.fillStyle = '#fff';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(ex + clampSafe(lookX, -4, 4), ey + clampSafe(lookY, -4, 4), 5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (eyeStyle === 'wink' && isRight) {
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(ex, ey + 3, 10, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#fff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 11, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(ex + clampSafe(lookX, -4, 4), ey + clampSafe(lookY, -4, 4), 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(ex + clampSafe(lookX, -4, 4) + 2, ey + clampSafe(lookY, -4, 4) - 2.5, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (role !== 'sheriff') {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      let bLift = 0;
+      let bTilt = 0;
+      if (browStyle === 'raised') {
+        bLift = -7;
+        bTilt = isRight ? 0.2 : -0.2;
+      } else if (browStyle === 'furrowed') {
+        bLift = 2;
+        bTilt = isRight ? -0.35 : 0.35;
+      } else if (browStyle === 'smug') {
+        bLift = isRight ? -6 : 1;
+        bTilt = isRight ? 0.2 : -0.15;
+      } else if (browStyle === 'laugh') {
+        bLift = -5 - Math.abs(Math.sin(t * 14)) * 5;
+      }
+      ctx.save();
+      ctx.translate(ex, ey - 17 + bLift);
+      ctx.rotate(bTilt);
+      ctx.beginPath();
+      ctx.moveTo(-11, 0);
+      ctx.lineTo(11, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+  drawEye(-20, -6);
+  drawEye(20, -6);
+
+  if (role === 'sheriff') {
+    let sbLift = 0;
+    let sbTilt = 0;
+    if (browStyle === 'raised') {
+      sbLift = -8;
+      sbTilt = 0.22;
+    } else if (browStyle === 'furrowed') {
+      sbLift = 3;
+      sbTilt = -0.25;
+    } else if (browStyle === 'smug') {
+      sbLift = -3;
+      sbTilt = 0.12;
+    }
+    ctx.fillStyle = '#e7e5e4';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    [-23, 23].forEach((bx, idx) => {
+      ctx.save();
+      ctx.translate(bx, -21 + sbLift);
+      ctx.rotate(idx === 0 ? -sbTilt : sbTilt);
+      ctx.fillRect(-15, -6, 30, 12);
+      ctx.strokeRect(-15, -6, 30, 12);
+      ctx.restore();
+    });
+    const mTwitch = effMouth === 'smirk' ? Math.sin(t * 8) * 1.5 : 0;
+    ctx.beginPath();
+    ctx.ellipse(0, 14 + mTwitch, 28, 12, 0, Math.PI, Math.PI * 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (role === 'barber') {
+    ctx.fillStyle = '#1c1917';
+    ctx.beginPath();
+    ctx.arc(-20, -40, 26, Math.PI, Math.PI * 2);
+    ctx.arc(20, -40, 26, Math.PI, Math.PI * 2);
+    ctx.fill();
+    const mBounce = effMouth === 'laugh' ? Math.sin(t * 17) * 3 : 0;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-28, 6 + mBounce);
+    ctx.quadraticCurveTo(-14, 16 + mBounce, 0, 8 + mBounce);
+    ctx.quadraticCurveTo(14, 16 + mBounce, 28, 6 + mBounce);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
+  if (effMouth === 'grin_gold') {
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(0, 14, 24, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(8, 15, 9, 10);
+    ctx.strokeRect(8, 15, 9, 10);
+    if (goldSparkle) {
+      const sp = 0.8 + Math.sin(t * 14) * 0.3;
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(13, 18 - 10 * sp);
+      ctx.lineTo(13, 18 + 10 * sp);
+      ctx.moveTo(13 - 10 * sp, 18);
+      ctx.lineTo(13 + 10 * sp, 18);
+      ctx.stroke();
+    }
+  } else if (effMouth === 'laugh') {
+    const jaw = 11 + Math.abs(Math.sin(t * 17)) * 15;
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.ellipse(0, 18, 22, jaw, 0, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(-14, 18, 28, 5);
+  } else if (effMouth === 'scream') {
+    const quiver = 19 + Math.sin(t * 25) * 4;
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.ellipse(0, 22, 20, quiver, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (effMouth === 'open_o') {
+    const gasp = 12 + Math.sin(t * 9) * 3;
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.ellipse(0, 22, 11, gasp, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (effMouth === 'talk' || effMouth === 'chew') {
+    const openH =
+      Number.isFinite(Number(jawOpen)) && Number(jawOpen) >= 0
+        ? 3.2 + Math.max(0, Math.min(1, Number(jawOpen))) * 11.5
+        : 4 + Math.abs(Math.sin(t * 13)) * 9;
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.ellipse(0, 20, 12, openH, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (effMouth === 'kiss') {
+    ctx.fillStyle = '#e11d48';
+    ctx.beginPath();
+    ctx.ellipse(0, 20, 9, 7 + Math.sin(t * 10) * 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (effMouth === 'smirk') {
+    ctx.beginPath();
+    ctx.arc(0, 16, 14, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+  } else if (role !== 'sheriff') {
+    ctx.beginPath();
+    ctx.moveTo(-14, 20);
+    ctx.lineTo(14, 20);
+    ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.translate(0, -hatLift);
+  if (hatTilt) {
+    ctx.translate(0, -34);
+    ctx.rotate(hatTilt);
+    ctx.translate(0, 34);
+  }
+  if (role === 'sheriff' || role === 'jack' || role === 'outlaw' || role === 'ranger' || role === 'explorer') {
+    const hc = role === 'jack' || role === 'outlaw' ? '#18181b' : role === 'ranger' ? '#14532d' : '#a17c52';
+    const hDark = role === 'jack' || role === 'outlaw' ? '#09090b' : role === 'ranger' ? '#052e16' : '#785a3a';
+    ctx.fillStyle = hc;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(-42, -34);
+    ctx.lineTo(-34, -84);
+    ctx.quadraticCurveTo(0, -72, 34, -84);
+    ctx.lineTo(42, -34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = hDark;
+    ctx.fillRect(-40, -44, 80, 10);
+    if (role === 'jack' || role === 'outlaw') {
+      ctx.fillStyle = '#d4d4d8';
+      [-24, 0, 24].forEach((cx) => {
+        ctx.beginPath();
+        ctx.arc(cx, -39, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+    ctx.fillStyle = hc;
+    ctx.beginPath();
+    ctx.ellipse(0, -34, 78, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (role === 'artisan' || role === 'caveman' || role === 'mesopotamian') {
+    // Artisan cloth headband + tousled brown hair tuft
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -18, 56, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-56, -34, 112, 13);
+    ctx.strokeRect(-56, -34, 112, 13);
+  } else if (role === 'king') {
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-38, -36);
+    ctx.lineTo(-42, -78);
+    ctx.lineTo(-18, -56);
+    ctx.lineTo(0, -84);
+    ctx.lineTo(18, -56);
+    ctx.lineTo(42, -78);
+    ctx.lineTo(38, -36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (role === 'astronaut') {
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, -2, 68, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (role === 'woman' || role === 'civilian') {
+    ctx.fillStyle = '#e9d5a1';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -12, 62, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (role === 'undertaker') {
+    ctx.fillStyle = '#18181b';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.fillRect(-34, -88, 68, 54);
+    ctx.strokeRect(-34, -88, 68, 54);
+    ctx.beginPath();
+    ctx.ellipse(0, -34, 58, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  if (sweat) {
+    const swY = (t * 36) % 24;
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(50, -30 + swY);
+    ctx.quadraticCurveTo(60, -12 + swY, 50, -8 + swY);
+    ctx.quadraticCurveTo(40, -12 + swY, 50, -30 + swY);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.restore();
+
+  return {
+    primaryGrip: primaryGripPt,
+    supportGrip: supportGripPt,
+    handWorld: primaryGripPt,
+    lanternHandWorld: supportGripPt,
+    headWorld: { x, y: baseY + (-82 + hopY) * scaleVal },
+    torsoWorld: { x, y: baseY + (10 + hopY) * scaleVal },
+    groundWorld: { x, y: baseY + 140 * scaleVal },
+  };
+}

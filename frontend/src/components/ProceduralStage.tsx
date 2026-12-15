@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Film,
   FolderOpen,
+  Lock,
   Maximize2,
   PanelRightClose,
   PanelRightOpen,
@@ -11,6 +12,7 @@ import {
   Repeat,
   RotateCcw,
   Sliders,
+  Unlock,
   Volume2,
   VolumeX,
   Wrench,
@@ -18,15 +20,11 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import {
-  addAssetToStoryPack,
-  autoCreateOrUpdateStoryPack,
   extractActionsFromDrawCode,
-  getCatalogForPack,
-  getStoryPacks,
-  saveStoryPack,
-  type StoryPack,
   type StudioAsset,
 } from '../procedural/assets/assetRegistry.js';
+import { validateAndPatchStoryboard } from '../procedural/director/validateStoryboard.js';
+import { resolveStoryboardSfx } from '../procedural/engine/sfxResolver.js';
 import {
   pickBestVoiceForStory,
   type EquipmentBlueprint,
@@ -57,12 +55,14 @@ import {
 import { generateRefinedBackdrop } from '../procedural/director/imageSynth';
 import { OPEN_CC0_AUDIO_PROFILES, renderMixedSceneAudio } from '../procedural/engine/audioMixer.js';
 import { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
+import { buildCowboyFiveBulletsPreset } from '../procedural/director/edutainmentPresets.js';
 import { exportTheatreState } from '../procedural/engine/theatreBridge.js';
 import { getStageMetrics, preloadHybridSceneAssets, renderAt } from '../procedural/engine/timeline.js';
 import {
   checkWebCodecsSupport,
   exportProceduralMp4,
   type ExportProgress,
+  type TtsAudioSegment,
 } from '../procedural/export/mp4Exporter.js';
 import {
   applyScenePatch,
@@ -205,17 +205,6 @@ export function ProceduralStage({
   const [directorBusy, setDirectorBusy] = useState(false);
   const [storyGenerating, setStoryGenerating] = useState(false);
   const [probingOllama, setProbingOllama] = useState(false);
-  const [storyPacks, setStoryPacks] = useState<StoryPack[]>(() => getStoryPacks());
-  const [activePackId, setActivePackId] = useState<string>('');
-  const activePack = useMemo(
-    () => storyPacks.find((p) => p.id === activePackId) || null,
-    [storyPacks, activePackId]
-  );
-  const activePackCatalog = useMemo(() => {
-    if (!activePack) return assetCatalog;
-    const scoped = getCatalogForPack(activePack.id, assetCatalog);
-    return scoped.length > 0 ? scoped : assetCatalog;
-  }, [activePack, assetCatalog]);
   const cloudChoiceValue = useMemo(() => {
     const c = settings.providers.cloud_ai;
     if (!c?.api_key?.trim()) return '';
@@ -287,6 +276,7 @@ export function ProceduralStage({
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [sfxMuted, setSfxMuted] = useState(false);
   const [cinemaModal, setCinemaModal] = useState(false);
+  const [minimalPlayerMode, setMinimalPlayerMode] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [displaySize, setDisplaySize] = useState<{ w: number; h: number }>({ w: 200, h: 356 });
@@ -295,6 +285,15 @@ export function ProceduralStage({
   const [ttsInfo, setTtsInfo] = useState<{ voice: string; duration: number } | null>(null);
   const [ttsAudioBuffer, setTtsAudioBuffer] = useState<AudioBuffer | null>(null);
   const ttsAudioBufferRef = useRef<AudioBuffer | null>(null);
+  const rawVoiceBufferRef = useRef<AudioBuffer | null>(null);
+  const ttsSegmentsRef = useRef<TtsAudioSegment[] | null>(null);
+  const ttsEngineRef = useRef<'kokoro-82m' | 'none'>('none');
+  const decodeBase64Wav = useCallback(async (audioCtx: AudioContext, b64: string) => {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return await audioCtx.decodeAudioData(bytes.buffer.slice(0));
+  }, []);
   useEffect(() => {
     ttsAudioBufferRef.current = ttsAudioBuffer;
   }, [ttsAudioBuffer]);
@@ -403,6 +402,20 @@ export function ProceduralStage({
     [sceneState, assetCatalog, cinemaModal, metrics.width, metrics.height]
   );
 
+  // Expose deterministic time-scrubbing hook for browser inspection & frame-accurate QA
+  useEffect(() => {
+    const win = window as unknown as { renderAtTime?: (seconds: number) => void };
+    win.renderAtTime = (seconds: number) => {
+      const clamped = Math.max(0, Math.min(sceneState.duration, Number(seconds) || 0));
+      timeRef.current = clamped;
+      setCurrentTime(clamped);
+      drawAllCanvases(clamped, false);
+    };
+    return () => {
+      delete win.renderAtTime;
+    };
+  }, [sceneState.duration, drawAllCanvases]);
+
   // Measure center viewport edge-to-edge (zero outer dead padding; M/L/XL expand room via sidebar widths & chrome density)
   useEffect(() => {
     const el = viewportRef.current;
@@ -434,7 +447,7 @@ export function ProceduralStage({
     const ro = new ResizeObserver(computeSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [metrics.width, metrics.height, stageSizeMode, leftCollapsed, rightCollapsed]);
+  }, [metrics.width, metrics.height, stageSizeMode, leftCollapsed, rightCollapsed, minimalPlayerMode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -470,7 +483,7 @@ export function ProceduralStage({
     };
   }, [sceneState.backdropImageUrl, drawAllCanvases]);
 
-  // Preload & decode uploaded 2.5D PNG/JPG layers + depth maps cleanly for live viewport
+  // Preload & decode uploaded backdrop image layers & depth maps cleanly for live viewport
   useEffect(() => {
     if (!Array.isArray(sceneState.imageLayers) || sceneState.imageLayers.length === 0) return;
     let cancelled = false;
@@ -770,25 +783,31 @@ export function ProceduralStage({
     lastSpokenCueRef.current = -1;
   }, []);
 
-  const speakCueFallback = useCallback((text: string, voiceId: string) => {
+  const speakCueFallback = useCallback((text: string, voiceId: string, slotDurSec = 3.2) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
     try {
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       const voices = window.speechSynthesis.getVoices();
-      const isFemale = voiceId.toLowerCase().includes('aria');
+      const enVoices = voices.filter((v) => /en/i.test(v.lang));
+      const isFemale = voiceId.toLowerCase().includes('aria') || voiceId.toLowerCase().includes('ava') || voiceId.toLowerCase().includes('sonia');
       const isUk = voiceId.includes('en-GB');
+      const maleRx = /\b(andrew|brian|christopher|eric|steffan|guy|david|mark|ravi|prabhat|george|ryan|daniel|alex|arthur|thomas|oliver|william|james|male)\b/i;
+      const femaleRx = /\b(zira|heera|hazel|susan|aria|jenny|sara|emma|ava|sonia|libby|neerja|natasha|catherine|female)\b|^google us english$/i;
       const matched =
-        voices.find((v) => isUk && v.lang.startsWith('en-GB')) ||
-        voices.find((v) =>
-          isFemale
-            ? /aria|jenny|zira|samantha|female/i.test(v.name)
-            : /david|mark|andrew|ryan|guy|daniel|male/i.test(v.name)
-        ) ||
-        voices.find((v) => v.lang.startsWith('en'));
+        (isFemale
+          ? enVoices.find((v) => femaleRx.test(v.name))
+          : enVoices.find((v) => isUk && /google uk english male/i.test(v.name)) ||
+            enVoices.find((v) => /google uk english male/i.test(v.name)) ||
+            enVoices.find((v) => maleRx.test(v.name) && !femaleRx.test(v.name)) ||
+            enVoices.find((v) => !femaleRx.test(v.name))) ||
+        enVoices[0] ||
+        voices[0];
       if (matched) utter.voice = matched;
-      utter.pitch = isFemale ? 1.1 : voiceId.includes('Christopher') ? 0.88 : 1.0;
-      utter.rate = 1.02;
+      const words = text.trim().split(/\s+/).length;
+      const fittedRate = Math.max(1.0, Math.min(1.36, (words / 2.35) / Math.max(1.2, slotDurSec - 0.2)));
+      utter.pitch = isFemale ? 1.1 : 0.78;
+      utter.rate = fittedRate;
       window.speechSynthesis.speak(utter);
     } catch {
       // ignore browser speech errors
@@ -874,14 +893,19 @@ export function ProceduralStage({
       setCurrentTime(nextT);
       drawAllCanvases(nextT, true);
 
-      // Browser Web Speech fallback narration synced to caption cues when Edge-TTS server is offline
-      if (!sfxMuted && !ttsInfo && sceneState.ttsText.trim() && sceneState.captions.length > 0) {
-        const cueIdx = sceneState.captions.findIndex(
+      // Browser Web Speech fallback narration synced to decoupled voiceCues (or captions) when Edge-TTS buffer is absent
+      const activeSpeechCues =
+        Array.isArray(sceneState.voiceCues) && sceneState.voiceCues.length > 0
+          ? sceneState.voiceCues
+          : sceneState.captions;
+      if (!sfxMuted && !ttsInfo && sceneState.ttsText.trim() && activeSpeechCues.length > 0) {
+        const cueIdx = activeSpeechCues.findIndex(
           (c) => nextT >= c.start && nextT <= c.end
         );
         if (cueIdx !== -1 && cueIdx !== lastSpokenCueRef.current) {
           lastSpokenCueRef.current = cueIdx;
-          speakCueFallback(sceneState.captions[cueIdx].text, sceneState.ttsVoice || 'auto');
+          const cue = activeSpeechCues[cueIdx];
+          speakCueFallback(cue.text, sceneState.ttsVoice || 'en-US-AndrewMultilingualNeural', Math.max(1.2, cue.end - cue.start));
         }
       }
 
@@ -892,7 +916,7 @@ export function ProceduralStage({
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, loopEnabled, sfxMuted, ttsInfo, sceneState.speedMultiplier, sceneState.duration, sceneState.ttsText, sceneState.captions, sceneState.ttsVoice, drawAllCanvases, startTtsPlaybackAt, stopTtsPlayback, speakCueFallback]);
+  }, [isPlaying, loopEnabled, sfxMuted, ttsInfo, sceneState.speedMultiplier, sceneState.duration, sceneState.ttsText, sceneState.captions, sceneState.voiceCues, sceneState.ttsVoice, drawAllCanvases, startTtsPlaybackAt, stopTtsPlayback, speakCueFallback]);
 
   const seekTo = useCallback(
     (seconds: number, resumePlay = false) => {
@@ -912,15 +936,20 @@ export function ProceduralStage({
     [sceneState.duration, drawAllCanvases, startTtsPlaybackAt, stopTtsPlayback]
   );
 
+  const lastReportedStatusKeyRef = useRef('');
   useEffect(() => {
     if (!onStatusUpdate) return;
     const beat = getBeatAtTime(currentTime);
+    const exportPct = exportProgress?.pct ?? 0;
+    const nextKey = `${beat.scene}|${sceneState.orientation}|${sceneState.mood}|${isExporting ? 1 : 0}|${exportPct}`;
+    if (lastReportedStatusKeyRef.current === nextKey) return;
+    lastReportedStatusKeyRef.current = nextKey;
     onStatusUpdate({
       scene: beat.scene,
       orientation: sceneState.orientation,
       mood: sceneState.mood,
       isExporting,
-      exportPct: exportProgress?.pct ?? 0,
+      exportPct,
     });
   }, [currentTime, sceneState.orientation, sceneState.mood, isExporting, exportProgress?.pct, onStatusUpdate]);
 
@@ -978,28 +1007,77 @@ export function ProceduralStage({
       exportAbortRef.current = abortController;
 
       try {
-        let audioForExport = overrideAudioBuffer ?? ttsAudioBufferRef.current;
-        if (!audioForExport && exportState.ttsText && exportState.ttsText.trim()) {
-          try {
-            const { arrayBuffer } = await api.synthesizeTts(
-              exportState.ttsText,
-              exportState.ttsVoice || 'auto'
-            );
-            const AudioCtx =
-              window.AudioContext ||
-              (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-            if (AudioCtx) {
-              if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
-              audioForExport = await ttsCtxRef.current.decodeAudioData(arrayBuffer.slice(0));
-            }
-          } catch {
-            // Continue smoothly with procedural music + shot SFX if TTS server is unavailable
+        const preMixed = ttsEngineRef.current === 'kokoro-82m' && !overrideAudioBuffer ? ttsAudioBufferRef.current : null;
+        let rawVoiceForExport = overrideAudioBuffer ?? (ttsEngineRef.current === 'kokoro-82m' ? rawVoiceBufferRef.current : null);
+        let segsForExport = ttsEngineRef.current === 'kokoro-82m' && !overrideAudioBuffer ? ttsSegmentsRef.current : null;
+        let finalExportState = validateAndPatchStoryboard(exportState, { strictWordPacing: true }).state;
+        const cueSourceList =
+          Array.isArray(finalExportState.voiceCues) && finalExportState.voiceCues.length > 0
+            ? finalExportState.voiceCues
+            : null;
+        const hasSpokenScript = Boolean(cueSourceList?.length || finalExportState.ttsText?.trim());
+        // Strict Commercial-Safe Final Export: use local Apache-2.0 Kokoro-82M + Faster-Whisper (NO edge-tts or speechSynthesis)
+        if (!preMixed && !rawVoiceForExport && (!segsForExport || segsForExport.length === 0) && hasSpokenScript) {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (!AudioCtx) {
+            throw new Error('Web Audio API is required for Kokoro-82M voiceover decoding.');
           }
+          if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
+          setExportProgress((prev) =>
+            prev ? { ...prev, pct: 4, stage: 'Synthesizing Kokoro-82M Voiceover + Faster-Whisper word sync...' } : prev
+          );
+          const kokoroPreset =
+            finalExportState.ttsVoice === 'am_adam' || finalExportState.ttsVoice === 'bm_george'
+              ? finalExportState.ttsVoice
+              : finalExportState.ttsVoice === 'en-GB-RyanNeural'
+              ? 'bm_george'
+              : finalExportState.ttsVoice === 'en-US-GuyNeural'
+              ? 'am_adam'
+              : 'am_michael';
+          const bundle = await api.synthesizeKokoroBundle({
+            text: finalExportState.ttsText || '',
+            voice: kokoroPreset,
+            cues: cueSourceList ? cueSourceList.map((vc) => ({ start: vc.start, end: vc.end, text: vc.text, voice: kokoroPreset })) : undefined,
+          });
+          rawVoiceForExport = await decodeBase64Wav(ttsCtxRef.current, bundle.wavBase64);
+          if (Array.isArray(bundle.cueTimings) && bundle.cueTimings.length > 0) {
+            segsForExport = await Promise.all(
+              bundle.cueTimings.map(async (ct) => {
+                const buf = await decodeBase64Wav(ttsCtxRef.current!, ct.wavBase64);
+                return { buffer: buf, start: ct.start, end: ct.end, trimStart: 0, trimDur: buf.duration };
+              })
+            );
+            finalExportState = {
+              ...finalExportState,
+              ttsVoice: bundle.voice,
+              wordTimings: bundle.wordTimings || [],
+              voiceCues: bundle.cueTimings.map((ct) => ({
+                start: ct.start,
+                end: ct.end,
+                text: ct.text,
+                speaker: 'narrator' as const,
+              })),
+            };
+          } else {
+            finalExportState = {
+              ...finalExportState,
+              ttsVoice: bundle.voice,
+              wordTimings: bundle.wordTimings || [],
+            };
+          }
+          finalExportState = validateAndPatchStoryboard(finalExportState, { strictWordPacing: true }).state;
+          ttsEngineRef.current = 'kokoro-82m';
+          rawVoiceBufferRef.current = rawVoiceForExport;
+          ttsSegmentsRef.current = segsForExport;
         }
 
         const result = await exportProceduralMp4({
-          state: exportState,
-          ttsAudioBuffer: audioForExport,
+          state: finalExportState,
+          ttsAudioBuffer: rawVoiceForExport,
+          ttsSegments: segsForExport,
+          preMixedAudioBuffer: preMixed,
           assetCatalog,
           onProgress: (prog) => setExportProgress(prog),
           signal: abortController.signal,
@@ -1071,8 +1149,10 @@ export function ProceduralStage({
             ? {
                 ...prev,
                 pct: 100,
-                stage: result.hasAudio
-                  ? 'Exported MP4 with Edge-TTS audio!'
+                stage: result.reusedLockedShots
+                  ? `Exported MP4 (${result.reusedLockedShots} locked shot${result.reusedLockedShots > 1 ? 's' : ''} cached)!`
+                  : result.hasAudio
+                  ? 'Exported MP4 with Kokoro-82M + Whisper & CC0 SFX!'
                   : 'Exported MP4 complete!',
               }
             : null
@@ -1191,10 +1271,11 @@ export function ProceduralStage({
       : undefined;
     const routingMode = settings.providers.routing_mode || 'auto_hybrid';
     const isForgeImageUpload = Boolean(activeMode === 'forge' && promptOpts?.attachedImage?.dataUrl);
+    const isTinyOllama = /\b(0\.5b|1b|1\.5b|2b|3b)\b/i.test(activeModelName);
     const useCloudSelection =
       hasConfiguredCloud &&
       (routingMode === 'gemini_priority' ||
-        (routingMode === 'auto_hybrid' && activeMode === 'forge') ||
+        (routingMode === 'auto_hybrid' && (activeMode === 'forge' || activeMode === 'edit' || isTinyOllama)) ||
         selectedModel.startsWith('cloud:') ||
         !selectedModel ||
         (isForgeImageUpload && !hasVisionOllama));
@@ -1205,13 +1286,26 @@ export function ProceduralStage({
         const directScript = parseDirectStoryJsonPrompt(promptText, sceneState);
         if (directScript) {
           sfxRef.current?.playAiComplete(false);
+          const autoCfg = directScript.autoSettings;
+          const autoSummary = autoCfg
+            ? ` · Auto-selected: ${[
+                autoCfg.visualOnly ? 'Visual-Only' : autoCfg.enableVoiceover === false ? 'Voice OFF' : 'Voice ON',
+                autoCfg.enableMusic === false ? 'Music OFF' : 'Music ON',
+                autoCfg.enableCaptions === false ? 'Captions OFF' : `Captions${autoCfg.captionStyle ? ` (${autoCfg.captionStyle})` : ''}`,
+                autoCfg.enableSpeechBubbles ? 'Bubbles ON' : '',
+                autoCfg.enableTitleOverlay ? 'Title ON' : '',
+                autoCfg.enableAiStage !== false ? 'AI Diorama' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}`
+            : '';
           setMessages((prev) => [
             ...prev,
             {
               id: `a-${Date.now()}`,
               role: 'assistant',
               mode: 'story',
-              text: `Imported JSON script "${directScript.title}" (${directScript.scenes.length} scenes · ${directScript.duration}s · ${directScript.fps} FPS). Review scenes below and click Generate & Render Video.`,
+              text: `Imported script "${directScript.title}" (${directScript.scenes.length} scenes · ${directScript.duration}s · ${directScript.fps} FPS${autoSummary}). Review scenes below and click Generate & Render Video.`,
               source: 'system',
               thoughts: directScript.thoughts,
               thoughtSec: directScript.thoughtSec,
@@ -1225,7 +1319,7 @@ export function ProceduralStage({
           baseUrl: ollamaBaseUrl,
           model: activeModelName,
           forceLocal: false,
-          assetCatalog: activePackCatalog,
+          assetCatalog,
           cloudAi: cloudAiCfg,
         });
         if (proposalSessionId !== proposalSessionIdRef.current) return;
@@ -1279,7 +1373,7 @@ export function ProceduralStage({
               name: forgedFromImg.name,
               assetRole: forgedFromImg.assetRole || 'character',
               category: forgedFromImg.category,
-              subCategory: forgedFromImg.subCategory || 'Vision 2.5D',
+              subCategory: forgedFromImg.subCategory || 'Vision Cutout',
               tags: forgedFromImg.tags || [],
               gripType: forgedFromImg.gripType || 'ground_prop',
               anchor: forgedFromImg.anchor || 'groundWorld',
@@ -1301,7 +1395,7 @@ export function ProceduralStage({
               mode: 'forge',
               text: forgedFromImg.error
                 ? forgedFromImg.error
-                : `Synthesized category-aware 2.5D code for "${forgedFromImg.name}" (${det.subjectCategory} · ${forgedFromImg.assetRole}). Test actions in Sandbox or Save & Equip.`,
+                : `Synthesized Cutout Vector code for "${forgedFromImg.name}" (${det.subjectCategory} · ${forgedFromImg.assetRole}). Test actions in Sandbox or Save & Equip.`,
               source: forgedFromImg.error ? 'system' : forgedFromImg.source,
               model: forgedFromImg.model || activeModelName,
               thoughts: forgedFromImg.thoughts,
@@ -1327,7 +1421,6 @@ export function ProceduralStage({
           assetRole: promptOpts?.forgeRole,
           previousBlueprint: lastForged,
           cloudAi: cloudAiCfg,
-          packAssetIds: activePack?.assetIds,
         });
         if (!forged.error && forged.drawCode) {
           const dynamicActions = Array.from(
@@ -1401,7 +1494,7 @@ export function ProceduralStage({
             gripType: 'background_layer',
             anchor: 'groundWorld',
             supportedActions: forgedBg.supportedActions || ['Static', 'Pan'],
-            description: forgedBg.description || `Regenerated 2.5D background for "${promptText}".`,
+            description: forgedBg.description || `Regenerated Cutout / Blueprint background for "${promptText}".`,
             transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
             drawCode: forgedBg.drawCode,
           });
@@ -1509,7 +1602,7 @@ export function ProceduralStage({
           .filter((m) => m.mode === 'edit')
           .slice(-6)
           .map((m) => ({ role: m.role, text: m.text })),
-        assetCatalog: activePackCatalog,
+        assetCatalog,
         cloudAi: cloudAiCfg,
       });
 
@@ -1886,7 +1979,9 @@ export function ProceduralStage({
       const resolvedFps =
         automation.fpsMode && automation.fpsMode !== 'auto'
           ? automation.fpsMode
-          : (scriptPlan.fps || 60);
+          : scriptPlan.fps === 24
+          ? 24
+          : 60;
 
       const scaledShotsBase =
         Array.isArray(scriptPlan.scenes) && scriptPlan.scenes.length > 0
@@ -1922,8 +2017,7 @@ export function ProceduralStage({
               baseUrl: settings.providers.cloud_ai.base_url,
             }
           : undefined;
-      const scopedPackCatalog = activePackId ? getCatalogForPack(activePackId, assetCatalog) : [];
-      const synthCatalog = scopedPackCatalog.length > 0 ? scopedPackCatalog : assetCatalog;
+      const synthCatalog = assetCatalog.filter((a) => a.assetRole !== 'background' && a.gripType !== 'companion');
       const synth = await synthesizeStoryAssets(
         {
           title: scriptPlan.title,
@@ -1937,7 +2031,7 @@ export function ProceduralStage({
         {
           assetCatalog: synthCatalog,
           persistToLibrary: false,
-          packAssetIds: scopedPackCatalog.map((a) => a.id),
+          packAssetIds: [],
           baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
           model: selectedModel,
           cloudAi: synthCloudCfg,
@@ -2016,7 +2110,7 @@ export function ProceduralStage({
           assetCatalog: expandedCatalog,
           executeGeneration: true,
           allowAiSynthesis: true,
-          packAssetIds: scopedPackCatalog.map((a) => a.id),
+          packAssetIds: [],
           baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
           model: selectedModel,
           cloudAi: synthCloudCfg,
@@ -2034,31 +2128,12 @@ export function ProceduralStage({
         combinedAssetIds.add(id);
       }
       const catalogById = new Map(expandedCatalog.map((a) => [a.id, a]));
-      const hasCustomMount = Array.from(combinedAssetIds).some((id) => {
-        const a = catalogById.get(id);
-        return Boolean(a?.isCustom && (a.gripType === 'mount' || a.category === 'Mounts' || a.subCategory === 'Mounts'));
-      });
-      if (hasCustomMount) {
-        combinedAssetIds.delete('horse');
-      }
-
-      // Auto-Pack (Option 2): group all matched existing Library assets + newly forged assets into a dedicated Story Pack folder
-      if (activePackId) {
-        const curPack = storyPacks.find((p) => p.id === activePackId);
-        if (curPack) {
-          saveStoryPack({
-            ...curPack,
-            assetIds: Array.from(new Set([...curPack.assetIds, ...Array.from(combinedAssetIds)])),
-          });
-          setStoryPacks(getStoryPacks());
+      // Keep Cutout stories purely in the Lit 3D + Bean Puppet style without leaking unrelated backdrops/companions
+      for (const id of Array.from(combinedAssetIds)) {
+        const assetItem = catalogById.get(id);
+        if (assetItem && (assetItem.assetRole === 'background' || /\b(shadow spirit|midnight peaks|forest_ranger|shadow_beast|spectral_ghost)\b/i.test(`${id} ${assetItem.name || ''}`))) {
+          combinedAssetIds.delete(id);
         }
-      } else {
-        autoCreateOrUpdateStoryPack({
-          title: scriptPlan.title,
-          theme: scriptPlan.sceneTheme || 'general',
-          assetIds: Array.from(combinedAssetIds),
-        });
-        setStoryPacks(getStoryPacks());
       }
       const manifestShotMap = new Map(
         (productionManifest.sceneShots || []).map((s) => [s.scene, s])
@@ -2253,6 +2328,13 @@ export function ProceduralStage({
         hasLantern: combinedAssetIds.has('lantern'),
         hasBackpack: combinedAssetIds.has('backpack'),
         hasDroppedGear: combinedAssetIds.has('dropped_gear'),
+        heroVisible:
+          !Array.isArray(scaledShots) ||
+          scaledShots.length === 0 ||
+          scaledShots.every((sh) => !Array.isArray(sh.actors) || sh.actors.length === 0) ||
+          scaledShots.some((sh) =>
+            Array.isArray(sh.actors) && sh.actors.some((a) => a.assetId === '__hero__' || a.instanceId === 'hero_1' || a.role === 'hero')
+          ),
         creatureType: 'auto',
         weaponMode: 'auto',
         enabledAssetIds: Array.from(combinedAssetIds),
@@ -2266,6 +2348,10 @@ export function ProceduralStage({
         speechBubblesEnabled: automation.enableSpeechBubbles,
         musicEnabled: automation.enableMusic,
         captions: liveCaptions,
+        voiceCues:
+          Array.isArray(scriptPlan.voiceCues) && scriptPlan.voiceCues.length > 0
+            ? scriptPlan.voiceCues
+            : liveCaptions.map((c) => ({ start: c.start, end: c.end, text: c.text, speaker: 'narrator' as const })),
         ttsText: spokenNarration,
         ttsVoice: resolvedVoice,
         ...(storyBackdropUrl ? { backdropImageUrl: storyBackdropUrl } : {}),
@@ -2281,6 +2367,7 @@ export function ProceduralStage({
         canStop: true,
       });
 
+      let wordTimings: Array<{ word: string; start: number; end: number }> = [];
       let rawVoiceBuffer: AudioBuffer | null = null;
       let ttsSegments: Array<{
         buffer: AudioBuffer;
@@ -2293,6 +2380,7 @@ export function ProceduralStage({
       let effectiveDuration = scriptPlan.duration;
       let effectiveBubbles = scriptPlan.speechBubbles || [];
       let ttsStatus = 'Captions + Procedural SFX active';
+      ttsEngineRef.current = 'none';
       if (automation.enableVoiceover && spokenNarration.trim()) {
         try {
           const AudioCtx =
@@ -2301,166 +2389,90 @@ export function ProceduralStage({
           if (AudioCtx) {
             if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
             const shotsForTts = (scaledShots || []).filter((s) => String(s.captionText || '').trim().length > 0);
-            if (shotsForTts.length >= 2) {
-              const resolveShotVoice = (shot: typeof shotsForTts[number]) => {
-                if (typeof shot.voice === 'string' && shot.voice.trim()) return shot.voice.trim();
-                if (shot.speaker === 'opponent') {
-                  return resolvedVoice === 'en-US-AndrewMultilingualNeural'
-                    ? 'en-GB-RyanNeural'
-                    : 'en-US-AndrewMultilingualNeural';
-                }
-                if (shot.speaker === 'companion') {
-                  return resolvedVoice === 'en-US-AvaMultilingualNeural'
-                    ? 'en-GB-SoniaNeural'
-                    : 'en-US-AvaMultilingualNeural';
-                }
-                return resolvedVoice;
-              };
-              const measureSpeechWindow = (buf: AudioBuffer) => {
-                const sr = buf.sampleRate || 44100;
-                const ch = buf.getChannelData(0);
-                const thresh = 0.012;
-                let firstIdx = -1;
-                let lastIdx = -1;
-                for (let i = 0; i < ch.length; i++) {
-                  if (Math.abs(ch[i]) > thresh) {
-                    firstIdx = i;
-                    break;
-                  }
-                }
-                for (let i = ch.length - 1; i >= 0; i--) {
-                  if (Math.abs(ch[i]) > thresh) {
-                    lastIdx = i;
-                    break;
-                  }
-                }
-                if (firstIdx < 0 || lastIdx <= firstIdx) {
-                  return { trimStart: 0, trimDur: buf.duration };
-                }
-                const leadPad = Math.floor(sr * 0.03);
-                const tailPad = Math.floor(sr * 0.05);
-                const startSample = Math.max(0, firstIdx - leadPad);
-                const endSample = Math.min(ch.length, lastIdx + tailPad);
-                const trimStart = startSample / sr;
-                const trimDur = Math.max(0.25, (endSample - startSample) / sr);
-                return { trimStart, trimDur };
-              };
+            const kokoroVoice =
+              resolvedVoice === 'am_adam' || resolvedVoice === 'bm_george'
+                ? resolvedVoice
+                : resolvedVoice === 'en-GB-RyanNeural'
+                ? 'bm_george'
+                : resolvedVoice === 'en-US-GuyNeural'
+                ? 'am_adam'
+                : 'am_michael';
+            const kokoroBundle = await api.synthesizeKokoroBundle({
+              text: spokenNarration,
+              voice: kokoroVoice,
+              cues: shotsForTts.length > 0 ? shotsForTts.map((s) => ({ text: s.captionText, voice: kokoroVoice })) : undefined,
+            });
+            rawVoiceBuffer = await decodeBase64Wav(ttsCtxRef.current, kokoroBundle.wavBase64);
+            wordTimings = Array.isArray(kokoroBundle.wordTimings) ? kokoroBundle.wordTimings : [];
+            ttsEngineRef.current = 'kokoro-82m';
+            if (Array.isArray(kokoroBundle.cueTimings) && kokoroBundle.cueTimings.length > 0 && scaledShots && shotsForTts.length >= 2) {
               const segResults = await Promise.all(
-                shotsForTts.map(async (shot) => {
-                  const res = await api.synthesizeTts(shot.captionText, resolveShotVoice(shot));
-                  const buf = await ttsCtxRef.current!.decodeAudioData(res.arrayBuffer.slice(0));
-                  const { trimStart, trimDur } = measureSpeechWindow(buf);
-                  return {
-                    scene: shot.scene,
-                    buffer: buf,
-                    trimStart,
-                    trimDur,
-                    voice: res.voice,
-                  };
+                shotsForTts.map(async (sh, sIdx) => {
+                  const ct = kokoroBundle.cueTimings[sIdx];
+                  const buf = ct?.wavBase64
+                    ? await decodeBase64Wav(ttsCtxRef.current!, ct.wavBase64)
+                    : rawVoiceBuffer!;
+                  const durSec = Math.max(0.25, ct?.duration || buf.duration);
+                  return { scene: sh.scene, buffer: buf, trimStart: 0, trimDur: durSec, voice: ct?.voice || kokoroBundle.voice };
                 })
               );
-              // Rebalance shot & caption windows to trimmed Edge-TTS spoken durations with tight <=0.14s breath
-              if (scaledShots && segResults.length >= 2) {
-                const segByScene = new Map(segResults.map((r) => [r.scene, r]));
-                const durationsPerShot = scaledShots.map((s) => {
-                  const hit = segByScene.get(s.scene);
-                  return hit ? hit.trimDur : 1.2;
-                });
-                const rawRebalanced = rebalanceShotsWithTtsDurations(
-                  scaledShots,
-                  durationsPerShot,
-                  scriptPlan.duration,
-                  0.02,
-                  0.24
-                );
-                const packedEnd = Number((rawRebalanced[rawRebalanced.length - 1]?.end || scriptPlan.duration).toFixed(2));
-                const expandedForTts = packedEnd > scriptPlan.duration + 0.6
-                  ? Math.min(300, Math.ceil(packedEnd + 0.35))
-                  : scriptPlan.duration;
-                const rebalanced = rawRebalanced;
-                effectiveShots = rebalanced;
-                const rebalancedCaptions = rebalanced
-                  .filter((s) => s.captionText)
-                  .map((s) => ({ start: s.start, end: s.end, text: s.captionText }));
-                const rebalancedBubbles = rebalanced
-                  .filter((s) => s.speechBubble)
-                  .map((s) => ({
-                    start: s.start,
-                    end: s.end,
-                    text: s.speechBubble!,
-                    speaker: s.speaker || 'hero',
-                  }));
-                effectiveDuration = Math.max(4, expandedForTts);
-                effectiveBubbles = rebalancedBubbles;
-                const syncUpdate: Partial<ProceduralSceneState> = {
-                  duration: effectiveDuration,
-                  sceneShots: rebalanced,
-                  captions: rebalancedCaptions,
-                  ...(rebalancedBubbles.length > 0 ? { speechBubbles: rebalancedBubbles } : {}),
-                };
-                Object.assign(patch, syncUpdate);
-                onPatchScene(syncUpdate, false);
-                ttsSegments = rebalanced
-                  .map((shot) => {
-                    const hit = segByScene.get(shot.scene);
-                    return hit
-                      ? {
-                          buffer: hit.buffer,
-                          start: shot.start,
-                          end: shot.end,
-                          trimStart: hit.trimStart,
-                          trimDur: hit.trimDur,
-                        }
-                      : null;
-                  })
-                  .filter(
-                    (
-                      item
-                    ): item is {
-                      buffer: AudioBuffer;
-                      start: number;
-                      end: number;
-                      trimStart: number;
-                      trimDur: number;
-                    } => item !== null
-                  );
-              } else {
-                const byScene = new Map(segResults.map((r) => [r.scene, r]));
-                ttsSegments = (scaledShots || [])
-                  .filter((s) => byScene.has(s.scene))
-                  .map((s) => {
-                    const hit = byScene.get(s.scene)!;
-                    return {
-                      buffer: hit.buffer,
-                      start: s.start,
-                      end: s.end,
-                      trimStart: hit.trimStart,
-                      trimDur: hit.trimDur,
-                    };
-                  });
-              }
-              const lastSeg = ttsSegments[ttsSegments.length - 1];
-              const lastDur = lastSeg ? (lastSeg.trimDur ?? lastSeg.buffer.duration) : 0;
-              const coveredDur = lastSeg ? Math.min(effectiveDuration, lastSeg.start + lastDur) : effectiveDuration;
-              setTtsInfo({
-                voice: segResults[0]?.voice || resolvedVoice,
-                duration: Number(coveredDur.toFixed(1)),
+              const segByScene = new Map(segResults.map((r) => [r.scene, r]));
+              const durationsPerShot = scaledShots.map((s) => {
+                const hit = segByScene.get(s.scene);
+                return hit ? hit.trimDur : 1.2;
               });
-              ttsStatus = `Edge-TTS Scene-Synced (${segResults[0]?.voice || resolvedVoice})`;
-            } else {
-              const { arrayBuffer, voice, duration } = await api.synthesizeTts(
-                spokenNarration,
-                resolvedVoice
+              const packedRaw = rebalanceShotsWithTtsDurations(scaledShots, durationsPerShot, scriptPlan.duration, 0.02, null);
+              const packedEnd = Number((packedRaw[packedRaw.length - 1]?.end || scriptPlan.duration).toFixed(2));
+              const expandedForTts =
+                packedEnd > scriptPlan.duration + 0.6 ? Math.min(300, Math.ceil(packedEnd + 0.35)) : scriptPlan.duration;
+              const rebalanced = packedRaw.map((sh, idx) =>
+                idx === packedRaw.length - 1 ? { ...sh, end: expandedForTts } : sh
               );
-              rawVoiceBuffer = await ttsCtxRef.current.decodeAudioData(arrayBuffer.slice(0));
-              setTtsInfo({ voice, duration: duration || rawVoiceBuffer.duration });
-              ttsStatus = `Edge-TTS Voiceover (${voice})`;
+              effectiveShots = rebalanced;
+              const rebalancedCaptions = rebalanced.filter((s) => s.captionText).map((s) => ({ start: s.start, end: s.end, text: s.captionText }));
+              const rebalancedVoiceCues = rebalanced.filter((s) => s.captionText).map((s) => {
+                const hit = segByScene.get(s.scene);
+                return {
+                  start: s.start,
+                  end: hit ? Number(Math.min(s.end, s.start + hit.trimDur).toFixed(2)) : s.end,
+                  text: s.captionText,
+                  speaker: s.speaker || 'narrator',
+                };
+              });
+              effectiveDuration = Math.max(4, expandedForTts);
+              const lintedSync = validateAndPatchStoryboard(
+                { ...patch, duration: effectiveDuration, sceneShots: rebalanced, captions: rebalancedCaptions, voiceCues: rebalancedVoiceCues, wordTimings },
+                { strictWordPacing: true }
+              ).state;
+              Object.assign(patch, {
+                duration: lintedSync.duration,
+                sceneShots: lintedSync.sceneShots,
+                captions: lintedSync.captions,
+                voiceCues: lintedSync.voiceCues,
+                wordTimings,
+                captionY: lintedSync.captionY,
+                ttsVoice: kokoroBundle.voice,
+              });
+              onPatchScene(patch, false);
+              ttsSegments = rebalanced
+                .map((shot) => {
+                  const hit = segByScene.get(shot.scene);
+                  return hit ? { buffer: hit.buffer, start: shot.start, end: shot.end, trimStart: 0, trimDur: hit.trimDur } : null;
+                })
+                .filter((item): item is { buffer: AudioBuffer; start: number; end: number; trimStart: number; trimDur: number } => item !== null);
+            } else {
+              const lintedSingle = validateAndPatchStoryboard({ ...patch, wordTimings }, { strictWordPacing: true }).state;
+              Object.assign(patch, { ...lintedSingle, wordTimings, ttsVoice: kokoroBundle.voice });
+              onPatchScene(patch, false);
             }
+            setTtsInfo({ voice: kokoroBundle.voice, duration: Number((kokoroBundle.duration || rawVoiceBuffer.duration).toFixed(1)) });
+            ttsStatus = `Kokoro-82M + Whisper Sync (${kokoroBundle.voice})`;
           }
         } catch {
+          ttsEngineRef.current = 'none';
           ttsSegments = null;
           setTtsInfo(null);
-          ttsStatus = 'Voiceover (Browser Speech Fallback — Python TTS server unavailable)';
+          ttsStatus = 'Voiceover Preview Offline (Kokoro-82M required cleanly on MP4 export)';
         }
       } else {
         stopTtsPlayback();
@@ -2472,6 +2484,7 @@ export function ProceduralStage({
       let finalAudioBuffer: AudioBuffer | null = rawVoiceBuffer;
       if (automation.enableMusic || rawVoiceBuffer || (ttsSegments && ttsSegments.length > 0)) {
         try {
+          const previewSfxBundle = await resolveStoryboardSfx({ ...patch, sceneShots: effectiveShots || [], mood: scriptPlan.mood, musicStyle: scriptPlan.musicStyle });
           const mixed = await renderMixedSceneAudio({
             duration: effectiveDuration,
             mood: scriptPlan.mood,
@@ -2483,23 +2496,33 @@ export function ProceduralStage({
             includeSfx: true,
             ttsAudioBuffer: rawVoiceBuffer,
             ttsSegments,
+            voiceCues: patch.voiceCues || [],
+            sfxCues: previewSfxBundle?.cues || [],
+            resolvedSfxBuffers: previewSfxBundle?.resolvedBuffers || null,
+            musicTrackBuffer: previewSfxBundle?.musicTrackBuffer || null,
             sceneShots: effectiveShots || [],
             speechBubbles: effectiveBubbles,
             timelapseCounter: scriptPlan.timelapseCounter || null,
             enabledAssetIds: Array.from(combinedAssetIds),
           });
           if (ac.signal.aborted || genSessionId !== generationSessionIdRef.current) return;
+          rawVoiceBufferRef.current = rawVoiceBuffer;
+          ttsSegmentsRef.current = ttsSegments;
           finalAudioBuffer = mixed || rawVoiceBuffer;
           setTtsAudioBuffer(finalAudioBuffer);
           ttsAudioBufferRef.current = finalAudioBuffer;
           if (automation.enableMusic) {
-            ttsStatus = `${ttsStatus} + Ambient Music`;
+            ttsStatus = `${ttsStatus} + Ducked Music (-18 dB) + CC0 SFX`;
           }
         } catch {
+          rawVoiceBufferRef.current = rawVoiceBuffer;
+          ttsSegmentsRef.current = ttsSegments;
           setTtsAudioBuffer(rawVoiceBuffer);
           ttsAudioBufferRef.current = rawVoiceBuffer;
         }
       } else {
+        rawVoiceBufferRef.current = null;
+        ttsSegmentsRef.current = null;
         setTtsAudioBuffer(null);
         ttsAudioBufferRef.current = null;
       }
@@ -2624,10 +2647,6 @@ export function ProceduralStage({
           },
         });
       }
-      if (activePackId) {
-        addAssetToStoryPack(activePackId, saved.id);
-        setStoryPacks(getStoryPacks());
-      }
       sfxRef.current?.playSaveChime();
       setMessages((prev) => [
         ...prev,
@@ -2680,13 +2699,18 @@ export function ProceduralStage({
 
   return (
     <div
-      className={`grid grid-cols-1 ${getStageGridClass(
-        stageSizeMode,
-        leftCollapsed,
-        rightCollapsed
-      )} gap-3 flex-1 min-h-0 h-full transition-all duration-200`}
+      className={
+        minimalPlayerMode
+          ? 'grid grid-cols-1 gap-3 flex-1 min-h-0 h-full justify-items-center transition-all duration-200'
+          : `grid grid-cols-1 ${getStageGridClass(
+              stageSizeMode,
+              leftCollapsed,
+              rightCollapsed
+            )} gap-3 flex-1 min-h-0 h-full transition-all duration-200`
+      }
     >
       {/* LEFT SIDEBAR: Collapsible 3-Mode AI Studio (Story / Edit / Forge) */}
+      {!minimalPlayerMode && (
       <AiSceneDirectorSidebar
         collapsed={leftCollapsed}
         onToggleCollapse={() => setLeftCollapsed((v) => !v)}
@@ -2709,13 +2733,17 @@ export function ProceduralStage({
         ttsInfo={ttsInfo}
         sfxEngine={sfxRef.current}
         onSelectModel={handleSelectModelPersist}
-        storyPacks={storyPacks}
-        activePackId={activePackId}
-        onSelectPack={setActivePackId}
-        onCreatePack={(name: string) => {
-          const created = saveStoryPack({ name, strictMode: true, assetIds: [] });
-          setStoryPacks(getStoryPacks());
-          setActivePackId(created.id);
+        onLoadFiveBulletsDemo={() => {
+          const preset = buildCowboyFiveBulletsPreset(assetCatalog);
+          stopTtsPlayback();
+          rawVoiceBufferRef.current = null;
+          ttsSegmentsRef.current = null;
+          ttsEngineRef.current = 'none';
+          setTtsAudioBuffer(null);
+          ttsAudioBufferRef.current = null;
+          setTtsInfo(null);
+          onPatchScene(preset, true);
+          seekTo(0, false);
         }}
         onProbeOllama={handleProbeOllama}
         onSendPrompt={handleSendPrompt}
@@ -2770,15 +2798,19 @@ export function ProceduralStage({
           }
         }}
       />
+      )}
 
       {/* CENTER STAGE: Top Orientation Bar + Edge-to-Edge Previewer + Bottom Mood & Timeline */}
       <div
         className={`flex flex-col rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl overflow-hidden shadow-sm min-h-0 ${
-          sceneState.orientation === '16:9' && stageSizeMode === 'm'
+          minimalPlayerMode
+            ? 'w-full max-w-[460px] h-full self-center'
+            : sceneState.orientation === '16:9' && stageSizeMode === 'm'
             ? 'self-center w-full max-h-full'
             : ''
         }`}
       >
+        {!minimalPlayerMode && (
         <div
           className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b border-zinc-200/70 dark:border-white/10 px-4 bg-white/70 dark:bg-black/20 shrink-0 min-h-[48px] ${
             compactChrome ? 'py-2.5' : 'py-3'
@@ -2801,7 +2833,7 @@ export function ProceduralStage({
             {(['9:16', '16:9'] as const).map((ori) => (
               <WarmTooltip
                 key={ori}
-                content={ori === '9:16' ? 'Vertical 540×960 Shorts / Reels framing' : 'Widescreen 960×540 Landscape framing'}
+                content={ori === '9:16' ? 'Vertical 1080×1920 Shorts / Reels framing' : 'Widescreen 1920×1080 Landscape framing'}
                 side="bottom"
               >
                 <button
@@ -2821,6 +2853,20 @@ export function ProceduralStage({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 justify-self-end">
+            <WarmTooltip content="Toggle Clean Shorts Player (minimal preview + Play button only)" side="bottom">
+              <button
+                type="button"
+                onClick={() => {
+                  setMinimalPlayerMode(true);
+                  setLeftCollapsed(true);
+                  setRightCollapsed(true);
+                  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+                }}
+                className="rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-2.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:text-[#F5CE4E] hover:border-[#F5CE4E]"
+              >
+                Shorts Player
+              </button>
+            </WarmTooltip>
             {/* Stage Size Switcher */}
             <div className="hidden lg:inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10px] font-mono font-bold">
               {(
@@ -2858,6 +2904,7 @@ export function ProceduralStage({
             </WarmTooltip>
           </div>
         </div>
+        )}
 
         {/* Outside Top Bar for Forge Sandbox (never overlaps previewer) */}
         {showForgeSandbox && forgedPreviewAsset && (
@@ -2882,11 +2929,7 @@ export function ProceduralStage({
                       { enabledAssetIds: Array.from(new Set([...sceneState.enabledAssetIds, saved.id])) },
                       true
                     );
-                    if (activePackId) {
-        addAssetToStoryPack(activePackId, saved.id);
-        setStoryPacks(getStoryPacks());
-      }
-      sfxRef.current?.playSaveChime();
+                    sfxRef.current?.playSaveChime();
                     if (saved.drawCode?.trim()) {
                       void appendDatasetRecord({
                         kind: 'forge_asset',
@@ -3024,11 +3067,7 @@ export function ProceduralStage({
                       { enabledAssetIds: Array.from(new Set([...sceneState.enabledAssetIds, saved.id])) },
                       true
                     );
-                    if (activePackId) {
-        addAssetToStoryPack(activePackId, saved.id);
-        setStoryPacks(getStoryPacks());
-      }
-      sfxRef.current?.playSaveChime();
+                    sfxRef.current?.playSaveChime();
                     if (saved.drawCode?.trim()) {
                       void appendDatasetRecord({
                         kind: 'forge_asset',
@@ -3057,8 +3096,33 @@ export function ProceduralStage({
           />
         )}
 
-        {/* Timeline & Transport Controls (hidden in Forge mode so video UI doesn't clutter Asset Forge) */}
-        {aiMode !== 'forge' && (
+        {/* Timeline & Transport Controls (minimal Play button in Clean Shorts Player; full controls otherwise) */}
+        {aiMode !== 'forge' && minimalPlayerMode && (
+          <div className="flex items-center justify-center gap-3 py-2.5 bg-transparent shrink-0">
+            <button
+              type="button"
+              onClick={togglePlay}
+              disabled={isExporting}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-gradient-to-br from-amber-500 to-amber-700 px-6 py-2 text-sm font-extrabold text-white shadow-lg hover:brightness-105 disabled:opacity-45"
+            >
+              {isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
+              {isPlaying ? 'Pause' : currentTime >= sceneState.duration - 0.1 ? '↻ Replay' : 'Play'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMinimalPlayerMode(false);
+                setLeftCollapsed(false);
+                setRightCollapsed(false);
+                requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+              }}
+              className="rounded-full border border-zinc-300 dark:border-white/15 bg-white/80 dark:bg-white/10 px-3 py-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]"
+            >
+              Studio Editor
+            </button>
+          </div>
+        )}
+        {aiMode !== 'forge' && !minimalPlayerMode && (
         <div
           className={`border-t border-zinc-200/80 dark:border-white/10 px-4 bg-white dark:bg-[#181B24] shrink-0 ${
             compactChrome ? 'py-1.5 space-y-1.5' : 'py-2.5 space-y-2'
@@ -3172,23 +3236,57 @@ export function ProceduralStage({
               className="w-full h-1.5 accent-[#F5CE4E] cursor-pointer"
             />
             <div className="flex flex-wrap items-center justify-between gap-1 pb-0.5">
-              {timelineBeats.map((beat) => {
+              {timelineBeats.map((beat, beatIdx) => {
                 const isAct = activeBeat.id === beat.id && currentTime < sceneState.duration - 0.05;
+                const shotEntry = Array.isArray(sceneState.sceneShots)
+                  ? sceneState.sceneShots.find((s) => s.scene === beat.scene) || sceneState.sceneShots[beatIdx]
+                  : null;
+                const isLocked = Boolean(shotEntry?.locked);
                 return (
-                  <WarmTooltip key={beat.id} content={`Jump to Scene ${beat.scene} — ${beat.label} (${beat.time.toFixed(1)}s)`} side="top">
-                    <button
-                      type="button"
-                      disabled={isExporting}
-                      onClick={() => seekTo(beat.time, false)}
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
-                        isAct
-                          ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
-                      }`}
-                    >
-                      {beat.time.toFixed(1)}s S{beat.scene} {beat.label}
-                    </button>
-                  </WarmTooltip>
+                  <div key={beat.id} className="inline-flex items-center gap-0.5">
+                    <WarmTooltip content={`Jump to Scene ${beat.scene} — ${beat.label} (${beat.time.toFixed(1)}s)`} side="top">
+                      <button
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => seekTo(beat.time, false)}
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                          isAct
+                            ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                            : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
+                        }`}
+                      >
+                        {beat.time.toFixed(1)}s S{beat.scene} {beat.label}
+                      </button>
+                    </WarmTooltip>
+                    {shotEntry && (
+                      <WarmTooltip
+                        content={isLocked ? `Unlock Scene ${beat.scene} for re-render` : `Lock Scene ${beat.scene} to cache frames on incremental MP4 export`}
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          disabled={isExporting}
+                          aria-label={isLocked ? `Unlock Scene ${beat.scene}` : `Lock Scene ${beat.scene}`}
+                          onClick={() => {
+                            const shots = Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots : [];
+                            const nextShots = shots.map((sh, i) =>
+                              sh === shotEntry || (sh.scene === beat.scene && i === beatIdx)
+                                ? { ...sh, locked: !sh.locked }
+                                : sh
+                            );
+                            onPatchScene({ sceneShots: nextShots }, false);
+                          }}
+                          className={`flex h-4 w-4 items-center justify-center rounded-full border transition-colors ${
+                            isLocked
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-500'
+                              : 'border-zinc-200/60 dark:border-white/10 text-zinc-400 hover:text-[#F5CE4E]'
+                          }`}
+                        >
+                          {isLocked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
+                        </button>
+                      </WarmTooltip>
+                    )}
+                  </div>
                 );
               })}
               <WarmTooltip content={`Video End (${sceneState.duration.toFixed(1)}s)`} side="top">
@@ -3212,7 +3310,7 @@ export function ProceduralStage({
       </div>
 
       {/* RIGHT PANEL: Collapsible Scene Inspector (Collapsed 52px Rail vs Full Inspector) */}
-      {rightCollapsed ? (
+      {!minimalPlayerMode && (rightCollapsed ? (
         <div className="flex flex-col items-center justify-between rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl py-3 px-1.5 shadow-sm min-h-0">
           <div className="flex flex-col items-center gap-2">
             <WarmTooltip content="Expand Scene Inspector Panel" side="left">
@@ -3541,7 +3639,7 @@ export function ProceduralStage({
           <div className="border-t border-zinc-200/80 dark:border-white/10 p-3 bg-white dark:bg-[#181B24] shrink-0 space-y-2">
             {Boolean(sceneState.ttsText.trim()) && !ttsInfo && !isExporting && (
               <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
-                Edge-TTS offline — .MP4 export will include music &amp; SFX only (no voiceover).
+                Kokoro-82M narration will be synthesized automatically on .MP4 export (0 dB speech, -18 dB ducked music, CC0 SFX).
               </div>
             )}
             <SlideCommitExport
@@ -3565,7 +3663,7 @@ export function ProceduralStage({
             />
           </div>
         </div>
-      )}
+      ))}
 
       {/* Fullscreen Cinema Lightbox Modal */}
       {cinemaModal &&

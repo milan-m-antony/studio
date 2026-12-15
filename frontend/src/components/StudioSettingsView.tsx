@@ -110,7 +110,7 @@ export const StudioSettingsView: React.FC<Props> = ({
 
   const autoAiMode = settings.render_defaults.auto_ai_mode ?? true;
   const captionEnabled = settings.render_defaults.caption_enabled ?? true;
-  const captionStyle = settings.render_defaults.caption_style ?? 'bottom';
+  const captionStyle = settings.render_defaults.caption_style ?? 'bold';
   const titleOverlayEnabled = settings.render_defaults.title_overlay_enabled ?? false;
   const musicEnabled = settings.render_defaults.music_enabled ?? true;
   const voiceoverEnabled = settings.render_defaults.voiceover_enabled ?? true;
@@ -460,7 +460,7 @@ export const StudioSettingsView: React.FC<Props> = ({
                 >
                   <option value={24}>24 FPS (Cinema)</option>
                   <option value={30}>30 FPS (Standard)</option>
-                  <option value={60}>60 FPS (Smooth)</option>
+                  <option value={60}>60 FPS (Cutout Default)</option>
                 </select>
               </div>
             </div>
@@ -695,7 +695,7 @@ export const StudioSettingsView: React.FC<Props> = ({
                   aria-label="Hybrid AI Routing Mode"
                   className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0D1018] px-2.5 py-1 text-[11px] font-semibold"
                 >
-                  <option value="auto_hybrid">Auto Hybrid (Ollama Text + Gemini 2.5D)</option>
+                  <option value="auto_hybrid">Auto Hybrid (Ollama Text + Gemini Cutout)</option>
                   <option value="gemini_priority">Gemini Priority (Failover → Ollama)</option>
                   <option value="ollama_priority">Ollama Priority (Failover → Gemini)</option>
                 </select>

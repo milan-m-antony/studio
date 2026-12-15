@@ -13,6 +13,7 @@ export type StoryLayoutId =
 
 export type VisualStyleId =
   | 'auto'
+  | 'edutainment_cutout'
   | 'story_pack_25d'
   | 'a1_bw_white'
   | 'a1_bw_black'
@@ -80,7 +81,9 @@ export type ShotCameraAngle =
   | 'opponent_closeup'
   | 'action_tracking'
   | 'impact_closeup'
-  | 'victory_wide';
+  | 'victory_wide'
+  | 'blueprint_xray'
+  | 'split_compare';
 
 export type ShotFocalEntity = 'auto' | 'hero' | 'opponent' | 'companion' | 'prop';
 export type ShotPanTarget = 'auto' | 'hero' | 'opponent' | 'center' | 'wide_isolation' | 'custom';
@@ -253,6 +256,34 @@ export interface SceneShot {
   voice?: string;
   leftScore?: number;
   rightScore?: number;
+  camTilt?: number;
+  blueprintSpec?: {
+    kind?: string;
+    loadedCount?: number;
+    hammerDrops?: boolean;
+    popped?: boolean;
+    title?: string;
+  };
+  puppetConfig?: Record<string, unknown>;
+  shotId?: string;
+  locked?: boolean;
+  configHash?: string;
+  facialKeyframes?: Array<{
+    tLocal: number;
+    eyeStyle?: string;
+    browStyle?: string;
+    mouthStyle?: string;
+    lookX?: number;
+    blinkAt?: number;
+  }>;
+}
+
+export interface DecoupledVoiceCue {
+  start: number;
+  end: number;
+  text: string;
+  voice?: string;
+  speaker?: string;
 }
 
 export interface TimedCaptionCue {
@@ -300,6 +331,11 @@ export interface ProceduralSceneState {
   heroVisible?: boolean;
   musicEnabled: boolean;
   captions: TimedCaptionCue[];
+  voiceCues?: DecoupledVoiceCue[];
+  visualCuts?: Record<string, unknown>[];
+  wordTimings?: Array<{ word: string; start: number; end: number }>;
+  sfxCues?: Array<{ tag: string; time: number; volume?: number }>;
+  captionY?: number;
   ttsText: string;
   ttsVoice: string;
   letterboxEnabled?: boolean;
@@ -324,6 +360,7 @@ export interface ProceduralSceneState {
   customAssetActions?: Record<string, string>;
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
+  use3DStage?: boolean;
   storyStageCode?: string;
   endingQuote?: string;
   chiaroscuroMode?: boolean;
@@ -414,3 +451,11 @@ export function diffSceneState(
 export function validateSceneContinuity(state: ProceduralSceneState): string[];
 export function serializeSceneJson(state: ProceduralSceneState): string;
 export function parseSceneJson(rawText: string): ProceduralSceneState;
+export function computeShotConfigHash(
+  shot: Partial<SceneShot> | null | undefined,
+  state?: Partial<ProceduralSceneState> | null
+): string;
+export function syncShotLocksAndHashes(
+  shots: SceneShot[],
+  state?: Partial<ProceduralSceneState> | null
+): SceneShot[];

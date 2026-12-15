@@ -674,9 +674,64 @@ export function scheduleConfiguredSfx(
     return;
   }
 
+  if (kind === 'glass_shatter' || kind === 'glass') {
+    [2400, 3600, 5100].forEach((f, idx) => {
+      const start = t + idx * 0.02;
+      if (start >= totalDur - 0.05) return;
+      const osc = offline.createOscillator();
+      const g = offline.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime((f + (idx * 173) % 400) * varPitch, start);
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(0.14 * amp, start + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, Math.min(totalDur, start + 0.2));
+      osc.connect(g).connect(dest);
+      osc.start(start);
+      osc.stop(Math.min(totalDur, start + 0.22));
+    });
+    return;
+  }
+
+  if (kind === 'fly_buzz') {
+    const endT = Math.min(totalDur, t + Math.max(0.45, Math.min(1.0, span)));
+    const osc = offline.createOscillator();
+    const g = offline.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(195 * varPitch, t);
+    osc.frequency.linearRampToValueAtTime(220 * varPitch, t + 0.35);
+    osc.frequency.linearRampToValueAtTime(185 * varPitch, endT);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.07 * amp, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, endT);
+    osc.connect(g).connect(dest);
+    osc.start(t);
+    osc.stop(endT + 0.02);
+    return;
+  }
+
+  if (kind === 'balloon_pop') {
+    const osc = offline.createOscillator();
+    const g = offline.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(600, t);
+    osc.frequency.exponentialRampToValueAtTime(42, Math.min(totalDur, t + 0.1));
+    g.gain.setValueAtTime(0.55 * amp, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, Math.min(totalDur, t + 0.12));
+    osc.connect(g).connect(dest);
+    osc.start(t);
+    osc.stop(Math.min(totalDur, t + 0.14));
+    return;
+  }
+
+  if (kind === 'clatter') {
+    scheduleMetallicClash(offline, dest, noiseBuf, t, totalDur);
+    scheduleMetallicClash(offline, dest, noiseBuf, t + 0.09, totalDur);
+    return;
+  }
+
   if (kind === 'hoofbeats') {
-    for (let h = 0; h < 4; h++) {
-      scheduleImpactBoom(offline, dest, noiseBuf, t + h * 0.18, totalDur);
+    for (let h = 0; h < 6; h++) {
+      scheduleImpactBoom(offline, dest, noiseBuf, t + h * 0.13, totalDur);
     }
     return;
   }
@@ -700,6 +755,10 @@ export async function renderMixedSceneAudio({
   includeSfx = true,
   ttsAudioBuffer = null,
   ttsSegments = null,
+  voiceCues = [],
+  sfxCues = [],
+  resolvedSfxBuffers = null,
+  musicTrackBuffer = null,
   sceneShots = [],
   speechBubbles = [],
   timelapseCounter = null,
@@ -737,9 +796,10 @@ export async function renderMixedSceneAudio({
     .join(' ')
     .toLowerCase();
 
-  // 1. Edge-TTS Narration Track (per-scene synced segments when available, else single buffer)
+  // 1. Kokoro-82M Narration Track at 0 dB (gain = 1.0)
   const hasSingleTts = Boolean(ttsAudioBuffer && typeof ttsAudioBuffer.getChannelData === 'function');
   const hasTts = validSegments.length > 0 || hasSingleTts;
+  const speechWindows = [];
   if (validSegments.length > 0) {
     for (let i = 0; i < validSegments.length; i++) {
       const seg = validSegments[i];
@@ -751,40 +811,67 @@ export async function renderMixedSceneAudio({
           ? Math.min(seg.buffer.duration - offsetSec, Number(seg.trimDur))
           : Math.max(0.15, seg.buffer.duration - offsetSec);
       const maxPlayDur = Math.max(0.15, Math.min(activeDur, nextStart - startSec - 0.02));
+      speechWindows.push({ start: startSec, end: Math.min(dur, startSec + maxPlayDur) });
       const ttsSrc = offline.createBufferSource();
       ttsSrc.buffer = seg.buffer;
       const ttsGain = offline.createGain();
-      ttsGain.gain.setValueAtTime(0.96, startSec);
+      ttsGain.gain.setValueAtTime(1.0, startSec);
       if (activeDur > maxPlayDur && startSec + maxPlayDur < dur) {
-        ttsGain.gain.setValueAtTime(0.96, Math.max(startSec, startSec + maxPlayDur - 0.06));
+        ttsGain.gain.setValueAtTime(1.0, Math.max(startSec, startSec + maxPlayDur - 0.05));
         ttsGain.gain.linearRampToValueAtTime(0.001, startSec + maxPlayDur);
       }
       ttsSrc.connect(ttsGain).connect(offline.destination);
       ttsSrc.start(startSec, offsetSec, maxPlayDur);
     }
   } else if (hasSingleTts) {
+    if (Array.isArray(voiceCues) && voiceCues.length > 0) {
+      for (const vc of voiceCues) {
+        if (!vc) continue;
+        speechWindows.push({
+          start: Math.max(0, Number(vc.start || 0)),
+          end: Math.min(dur, Number(vc.end || dur)),
+        });
+      }
+    } else {
+      speechWindows.push({ start: 0, end: Math.min(dur, ttsAudioBuffer.duration || dur) });
+    }
     const ttsSrc = offline.createBufferSource();
     ttsSrc.buffer = ttsAudioBuffer;
     const ttsGain = offline.createGain();
-    ttsGain.gain.value = 0.96;
+    ttsGain.gain.value = 1.0;
     ttsSrc.connect(ttsGain).connect(offline.destination);
     ttsSrc.start(0);
   }
 
-  // 2. Animation-Matched Copyright-Free (CC0) Music (Auto-selected Custom CC0 Pack OR Procedural Multi-Track)
+  // Schedule automatic -18 dB ducking curve (gain = 0.1259 under speech, 0.28 in gaps)
+  const applyMusicDuckingEnvelope = (gainNode) => {
+    const DUCK_GAIN = 0.1259; // -18 dB under speech
+    const OPEN_GAIN = hasTts ? 0.22 : 0.28;
+    gainNode.gain.setValueAtTime(hasTts ? DUCK_GAIN : OPEN_GAIN, 0);
+    if (!hasTts || speechWindows.length === 0) return;
+    gainNode.gain.setValueAtTime(OPEN_GAIN, 0);
+    for (const w of speechWindows) {
+      const s = Math.max(0.02, w.start - 0.06);
+      const e = Math.min(dur - 0.05, w.end + 0.08);
+      gainNode.gain.linearRampToValueAtTime(DUCK_GAIN, s);
+      gainNode.gain.setValueAtTime(DUCK_GAIN, Math.max(s, e - 0.04));
+      gainNode.gain.linearRampToValueAtTime(OPEN_GAIN, Math.min(dur, e + 0.18));
+    }
+  };
+
+  // 2. YouTube Audio Library Local Track OR Built-in Procedural CC0 Music (-18 dB ducked under speech)
   if (includeMusic) {
     const customMusicTrack =
-      !musicStyle || musicStyle === 'auto' ? selectBestCustomAudioTrack('music', contextBlob) : null;
-    const customMusicBuf = customMusicTrack ? await decodeDataUrlAudio(offline, customMusicTrack.dataUrl) : null;
+      !musicTrackBuffer && (!musicStyle || musicStyle === 'auto') ? selectBestCustomAudioTrack('music', contextBlob) : null;
+    const customMusicBuf =
+      musicTrackBuffer || (customMusicTrack ? await decodeDataUrlAudio(offline, customMusicTrack.dataUrl) : null);
     if (customMusicBuf) {
       const mSrc = offline.createBufferSource();
       mSrc.buffer = customMusicBuf;
       mSrc.loop = customMusicBuf.duration < dur;
       const mGain = offline.createGain();
-      const targetVol = hasTts ? 0.2 : 0.38;
-      mGain.gain.setValueAtTime(0.0001, 0);
-      mGain.gain.linearRampToValueAtTime(targetVol, Math.min(dur, 0.7));
-      mGain.gain.setValueAtTime(targetVol, Math.max(0.7, dur - 0.8));
+      applyMusicDuckingEnvelope(mGain);
+      mGain.gain.setValueAtTime(hasTts ? 0.1259 : 0.26, Math.max(0.5, dur - 0.45));
       mGain.gain.exponentialRampToValueAtTime(0.0001, dur);
       mSrc.connect(mGain).connect(offline.destination);
       mSrc.start(0);
@@ -793,7 +880,7 @@ export async function renderMixedSceneAudio({
       const prog = profile.chords;
     const barDur = profile.tempoSec;
     const musicGain = offline.createGain();
-    musicGain.gain.value = hasTts ? 0.16 : 0.28;
+    applyMusicDuckingEnvelope(musicGain);
     musicGain.connect(offline.destination);
 
     for (let barStart = 0, barIdx = 0; barStart < dur - 0.25; barStart += barDur, barIdx++) {
@@ -894,6 +981,35 @@ export async function renderMixedSceneAudio({
     }
 
     const shots = Array.isArray(sceneShots) && sceneShots.length > 0 ? sceneShots : [];
+    const sfxBufMap = resolvedSfxBuffers instanceof Map ? resolvedSfxBuffers : null;
+
+    // 3a. Commercial-Safe Cached CC0 WAV Foley Cues (-3 dBFS WAV assets/sfx/*.wav)
+    if (Array.isArray(sfxCues) && sfxCues.length > 0) {
+      for (const cue of sfxCues) {
+        if (!cue || !cue.tag) continue;
+        const cueT = Math.max(0, Math.min(dur - 0.08, Number(cue.time) || 0));
+        const wavBuf = sfxBufMap ? sfxBufMap.get(cue.tag) : null;
+        if (wavBuf && typeof wavBuf.getChannelData === 'function') {
+          const src = offline.createBufferSource();
+          src.buffer = wavBuf;
+          const cg = offline.createGain();
+          cg.gain.value = Math.max(0.08, Math.min(0.95, Number(cue.volume ?? 0.75)));
+          src.connect(cg).connect(sfxMaster);
+          src.start(cueT, 0, Math.min(wavBuf.duration, Math.max(0.08, dur - cueT)));
+        } else {
+          scheduleZzfxSound(
+            offline,
+            sfxMaster,
+            cue.tag === 'pop' ? 'viral_pop' : cue.tag === 'gunshot' || cue.tag === 'explosion' ? 'explosion' : 'viral_whoosh',
+            cueT,
+            dur,
+            cue.volume ?? 0.6,
+            1.0
+          );
+        }
+      }
+    }
+
     // Auto-select environmental ambient foley from active scene assets & mood
     if (/\b(fx_rain|rain|storm|downpour)\b/.test(contextBlob)) {
       scheduleRainBed(offline, sfxMaster, dur);

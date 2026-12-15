@@ -133,7 +133,73 @@ export function resolveStructuredEditIntent(promptText, currentState, catalog = 
     }
   }
 
-  // Tool 4: set_duration ("make 60s" / "change video to 45 seconds")
+  // Tool 4: Cutout / Blueprint X-Ray / Expression Edutainment edits
+  if (/\b(cutout|edutainment|bean\s*puppet|2\.5d\s*cutout)\b/i.test(raw)) {
+    return {
+      tool: 'switch_style',
+      patch: { visualStyle: 'edutainment_cutout', captionStyle: 'bold' },
+      reply: 'Switched scene style to Lit 3D Cutout Shorts.',
+    };
+  }
+  if (/\b(story\s*pack|2\.5d\s*pack)\b/i.test(raw)) {
+    return {
+      tool: 'switch_style',
+      patch: { visualStyle: 'story_pack_25d' },
+      reply: 'Switched scene style to Cutout Vector Stage.',
+    };
+  }
+  if (/\b(blueprint|x-?ray|cutaway)\b/i.test(raw) && Array.isArray(currentState?.sceneShots) && currentState.sceneShots.length > 0) {
+    const sceneNumMatch = p.match(/\bscene\s*(\d+)\b/);
+    const targetScene = sceneNumMatch ? clampNumber(parseInt(sceneNumMatch[1], 10), 1, currentState.sceneShots.length, 2) : 2;
+    const isPin = /\b(pin|balloon)\b/i.test(raw);
+    const nextShots = currentState.sceneShots.map((s) =>
+      Number(s.scene) === targetScene
+        ? {
+            ...s,
+            camera: 'blueprint_xray',
+            blueprintSpec: {
+              kind: isPin ? 'pin_balloon' : 'revolver_five',
+              loadedCount: /\b(6|six)\b/i.test(raw) ? 6 : 5,
+              hammerDrops: true,
+              title: isPin ? 'PIN ON A BALLOON ANALOGY' : 'X-RAY MECHANICAL CUTAWAY',
+            },
+          }
+        : s
+    );
+    return {
+      tool: 'blueprint_cutaway',
+      patch: { sceneShots: nextShots },
+      reply: `Switched Scene ${targetScene} to #1d4ed8 Blue Blueprint X-Ray Cutaway.`,
+    };
+  }
+  if (/\b(smug|laugh|cry|tears|shock|wink|half[-_ ]?lid|sweat)\b/i.test(raw) && Array.isArray(currentState?.sceneShots) && currentState.sceneShots.length > 0) {
+    const eye = /\bshock\b/i.test(raw) ? 'shock' : /\bcry|tears\b/i.test(raw) ? 'cry' : /\bwink\b/i.test(raw) ? 'wink' : /\bsmug\b/i.test(raw) ? 'squint' : 'half_lid';
+    const brow = /\bsmug\b/i.test(raw) ? 'smug' : /\blaugh\b/i.test(raw) ? 'laugh' : /\bshock\b/i.test(raw) ? 'raised' : 'neutral';
+    const mouth = /\blaugh\b/i.test(raw) ? 'laugh' : /\bcry\b/i.test(raw) ? 'scream' : /\bsmug\b/i.test(raw) ? 'smirk' : 'flat';
+    const nextShots = currentState.sceneShots.map((s) => ({
+      ...s,
+      actors: Array.isArray(s.actors)
+        ? s.actors.map((a) => ({
+            ...a,
+            puppetConfig: {
+              ...(a.puppetConfig || {}),
+              eyeStyle: eye,
+              browStyle: brow,
+              mouthStyle: mouth,
+              ...( /\btears\b/i.test(raw) ? { tears: true } : {} ),
+              ...( /\bsweat\b/i.test(raw) ? { sweat: true } : {} ),
+            },
+          }))
+        : s.actors,
+    }));
+    return {
+      tool: 'puppet_expression',
+      patch: { sceneShots: nextShots, visualStyle: 'edutainment_cutout' },
+      reply: `Updated Bean Puppet facial acting (${eye}, ${brow}, ${mouth}).`,
+    };
+  }
+
+  // Tool 5: set_duration ("make 60s" / "change video to 45 seconds")
   const durSec = p.match(/\b(\d{1,3})\s*(?:s|sec|secs|second|seconds)\b/);
   if (durSec && /\b(make|set|change|duration|video|length|short)\b/.test(p)) {
     const nextDur = clampNumber(parseInt(durSec[1], 10), 6, 300, currentState?.duration || 30);

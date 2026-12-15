@@ -104,6 +104,10 @@ export function renderMixedSceneAudio(opts: {
   includeSfx?: boolean;
   ttsAudioBuffer?: AudioBuffer | null;
   ttsSegments?: TtsAudioSegment[] | null;
+  voiceCues?: Array<{ start?: number; end?: number; text?: string }>;
+  sfxCues?: Array<{ tag: string; time: number; volume?: number }>;
+  resolvedSfxBuffers?: Map<string, AudioBuffer> | null;
+  musicTrackBuffer?: AudioBuffer | null;
   sceneShots?: SceneShot[];
   speechBubbles?: SpeechBubbleCue[];
   timelapseCounter?: TimelapseCounterConfig | null;

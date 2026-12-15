@@ -153,11 +153,11 @@ function detectSceneEntities(text, globalHeroHint = '') {
 
   if (/\b(superman|clark\s+kent|man\s+of\s+steel)\b/.test(s) || (/superman/i.test(globalHeroHint) && /\b(he|hero|protector|cape)\b/.test(s))) {
     actors.push({ canonicalKey: 'char_superman', label: 'Superman', role: 'character', isHero: true });
-  } else if (/\b(cowboy|lone\s+rider|gunslinger)\b/.test(s) || (/\b(cowboy|western)\b/i.test(globalHeroHint) && /\b(he|hero|rider|him|himself)\b/.test(s))) {
+  } else if (/\b(cowboy|lone\s+rider|gunslinger|sheriff)\b/.test(s) || (/\b(cowboy|western|sheriff)\b/i.test(globalHeroHint) && /\b(he|hero|rider|him|himself)\b/.test(s))) {
     actors.push({ canonicalKey: 'char_cowboy', label: 'Lone Cowboy', role: 'character', isHero: true });
-  } else if (/\b(hero|ranger|explorer|astronaut|warrior|knight|girl|woman|boy|detective)\b/.test(s)) {
-    const m = s.match(/\b(superhero|ranger|explorer|astronaut|warrior|knight|detective)\b/);
-    const lbl = m ? m[1] : 'Hero';
+  } else if (/\b(artisan|potter|inventor|scientist|scholar|blacksmith|caveman|mesopotamian|builder|king|pharaoh|emperor|hero|ranger|explorer|astronaut|warrior|knight|detective)\b/.test(s)) {
+    const m = s.match(/\b(artisan|potter|inventor|scientist|scholar|blacksmith|caveman|mesopotamian|builder|king|pharaoh|emperor|superhero|ranger|explorer|astronaut|warrior|knight|detective)\b/);
+    const lbl = m ? m[1] : 'Protagonist';
     actors.push({ canonicalKey: `char_${slugKey(lbl)}`, label: lbl, role: 'character', isHero: true });
   }
 
@@ -174,13 +174,14 @@ function detectSceneEntities(text, globalHeroHint = '') {
     actors.push({ canonicalKey: 'char_horse', label: 'Horse', role: 'companion', isHero: false });
   }
 
-  if (/\b(outlaw|outlaws|bandit|bandits|attacker|attackers|alien\s+machine|energy\s+harvester|sun\s+harvester|harvester|alien\s+ship|alien\s+probe|monolith|mothership|robot|mech|dragon|monster|villain|drone)\b/.test(s)) {
+  if (/\b(outlaw|outlaws|bandit|bandits|attacker|attackers|alien\s+machine|energy\s+harvester|sun\s+harvester|harvester|alien\s+ship|alien\s+probe|monolith|mothership|robot|mech|dragon|wyvern|drake|monster|villain|drone)\b/.test(s)) {
     const isMachine = /\b(alien\s+machine|harvester|probe|reactor|monolith|ship|mothership|core)\b/.test(s);
     const isOutlaws = /\b(outlaw|outlaws|bandit|bandits|attacker|attackers)\b/.test(s);
+    const isDragon = /\b(dragon|wyvern|drake)\b/.test(s);
     const isPluralOutlaws = /\b(outlaws|bandits|attackers|two\s+sides)\b/.test(s);
     actors.push({
-      canonicalKey: isMachine ? 'opp_alien_machine' : isOutlaws ? 'opp_outlaws' : 'opp_adversary',
-      label: isMachine ? 'Alien Sun Harvester Machine' : isOutlaws ? 'Outlaw Gunslinger' : 'Adversary',
+      canonicalKey: isMachine ? 'opp_alien_machine' : isOutlaws ? 'opp_outlaws' : isDragon ? 'opp_dragon' : 'opp_adversary',
+      label: isMachine ? 'Alien Sun Harvester Machine' : isOutlaws ? 'Outlaw Gunslinger' : isDragon ? 'Dark Fire Dragon' : 'Adversary',
       role: isMachine ? 'prop' : 'opponent',
       isOpponent: true,
       count: isPluralOutlaws ? 5 : 1,
@@ -470,7 +471,7 @@ export function analyzeScript(scriptPlan, options = {}) {
           assetRole: act.role === 'prop' ? 'prop' : act.isOpponent ? 'opponent' : act.role === 'companion' ? 'companion' : 'character',
           label: act.label,
           sceneNumbers: [sc.scene],
-          promptHint: `${act.label} 2.5D animated ${act.role} for ${title}`,
+          promptHint: `${act.label} cutout animated ${act.role} for ${title}`,
           requiredActions: [...new Set(sc.actionSequence.map((a) => a.action))],
           isHero: Boolean(act.isHero),
           isOpponent: Boolean(act.isOpponent),
@@ -558,10 +559,12 @@ export function inspectAvailableResources(analysis, options = {}) {
         const re = new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
         if (re.test(hay)) semanticScore += 3.0;
       }
+      const isWesternStory = /\b(cowboy|western|outlaw|saloon|frontier|gunslinger|horseback|saddle|rides?|riding)\b/.test(storyBlob);
+      if (!isWesternStory && /\b(western|riding)\b/i.test(hay)) continue;
       if (isHorseReq && isMountAsset) {
         semanticScore += 4.0;
         if (asset.isCustom) semanticScore += 8.0;
-        if (/\bwestern\b/.test(storyBlob) && /\bwestern\b/.test(hay)) semanticScore += 8.0;
+        if (isWesternStory && /\bwestern\b/.test(hay)) semanticScore += 8.0;
       }
       // Require genuine semantic match before applying Starred / RAG preference boosts
       if (semanticScore < 3.0) continue;
@@ -894,9 +897,16 @@ export function buildSceneBindings(analysis, execution) {
         allBoundAssetIds.add(assetId);
       }
 
-      const startX = entity.isHero ? 0.24 : entity.isOpponent ? 0.72 : 0.36 + eIdx * 0.14;
+      const hasHeroInScene = sc.entities.actors.some((e) => e.isHero);
+      const startX = entity.isHero
+        ? 0.24
+        : entity.isOpponent
+        ? hasHeroInScene ? 0.72 : 0.34
+        : 0.36 + eIdx * 0.14;
       const endX = entity.isHero
         ? (sc.actionSequence.some((a) => a.action === 'fly' || a.action === 'punch') ? 0.52 : 0.34)
+        : entity.isOpponent && !hasHeroInScene
+        ? 0.54
         : startX;
       const instanceCount = entity.isOpponent && entity.count > 1 ? Math.min(5, entity.count) : 1;
       if (entity.isHero) heroAssigned = true;
@@ -914,6 +924,12 @@ export function buildSceneBindings(analysis, execution) {
         const spreadOffset = copyIdx * 0.055 * (copyIdx % 2 === 0 ? 1 : -1);
         const cxStart = Math.max(0.15, Math.min(0.92, startX + spreadOffset));
         const cxEnd = Math.max(0.15, Math.min(0.92, endX + spreadOffset));
+        const derivedFacing =
+          Math.abs(cxEnd - cxStart) > 0.02
+            ? cxEnd >= cxStart ? 'right' : 'left'
+            : entity.isOpponent && hasHeroInScene
+            ? 'left'
+            : 'right';
         actors.push({
           id: actorId,
           assetId,
@@ -925,7 +941,7 @@ export function buildSceneBindings(analysis, execution) {
               : entity.isOpponent
               ? Number((1.12 - copyIdx * 0.04).toFixed(2))
               : 1.0,
-          facing: entity.isOpponent ? 'left' : 'right',
+          facing: derivedFacing,
           path: [
             { tPct: 0, xPct: cxStart, ...(isFly0 ? { yPct: 0.42 } : {}) },
             { tPct: 1, xPct: cxEnd, ...(isFlyAny ? { yPct: 0.56 } : {}) },
@@ -939,7 +955,7 @@ export function buildSceneBindings(analysis, execution) {
       }
     });
 
-    if (!heroAssigned) {
+    if (!heroAssigned && actors.length === 0) {
       actors.unshift({
         id: 'hero_1',
         assetId: '__hero__',
@@ -1550,6 +1566,13 @@ export function manifestToScenePatch(manifest) {
       text: s.captionText,
     }));
 
+  const hasHumanHeroInShots = (manifest.sceneShots || []).some((sh) =>
+    Array.isArray(sh.actors) && sh.actors.some((a) => a.assetId === '__hero__' || a.id === 'hero_1' || a.isHero)
+  );
+  // Build decoupled complete-sentence voiceCues (~2.4 words/sec) so narration never clips mid-sentence on rapid cuts
+  const voiceCues = Array.isArray(manifest.voiceCues) && manifest.voiceCues.length > 0
+    ? manifest.voiceCues
+    : captions.map((c) => ({ start: c.start, end: c.end, text: c.text, speaker: 'narrator' }));
   return {
     storyTitle: manifest.title,
     storyTemplate: manifest.template || 'epic',
@@ -1558,9 +1581,11 @@ export function manifestToScenePatch(manifest) {
     duration: manifest.duration,
     fps: manifest.fps || 60,
     orientation: manifest.orientation || '9:16',
+    heroVisible: hasHumanHeroInShots,
     enabledAssetIds: manifest.enabledAssetIds || [],
     sceneShots: manifest.sceneShots || [],
     captions,
+    voiceCues,
     ttsText: manifest.narrationScript || captions.map((c) => c.text).join(' '),
     ttsVoice: manifest.audioTimeline?.voiceAssignments?.[0]?.edgeVoice || DEFAULT_VOICE_PROFILES[0]?.voiceId || 'en-US-AndrewMultilingualNeural',
   };

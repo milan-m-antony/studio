@@ -7,7 +7,6 @@ import {
   Code2,
   Copy,
   Film,
-  FolderOpen,
   Hammer,
   ImagePlus,
   MessageSquare,
@@ -15,7 +14,6 @@ import {
   Music,
   PanelLeftClose,
   PanelLeftOpen,
-  Plus,
   RefreshCw,
   Send,
   SlidersHorizontal,
@@ -35,7 +33,8 @@ import {
   type UploadedImageDetection,
   type UploadedImageInfo,
 } from '../procedural/director/ollamaDirector.js';
-import { compileCustomDrawCode, type StoryPack } from '../procedural/assets/assetRegistry.js';
+import { buildAssetChatPrompt } from '../procedural/director/assetPromptBuilder.js';
+import { compileCustomDrawCode } from '../procedural/assets/assetRegistry.js';
 import type { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
 import type {
   EquipmentBlueprint,
@@ -48,7 +47,6 @@ import {
   computeNarrationWeightedTimings,
   parseSceneJson,
   serializeSceneJson,
-  VISUAL_STYLES,
   VISUAL_STYLE_META,
   type CaptionStyleId,
   type ProceduralSceneState,
@@ -133,10 +131,7 @@ interface Props {
   onNewChat: () => void;
   onPatchScene?: (patch: Partial<ProceduralSceneState>) => void;
   onLoadSceneState: (next: ProceduralSceneState, autoExport?: boolean) => void;
-  storyPacks?: StoryPack[];
-  activePackId?: string;
-  onSelectPack?: (packId: string) => void;
-  onCreatePack?: (name: string) => void;
+  onLoadFiveBulletsDemo?: () => void;
 }
 
 const MODE_META: Array<{
@@ -153,8 +148,8 @@ const MODE_META: Array<{
     label: 'Story Studio',
     shortLabel: 'Story',
     icon: Clapperboard,
-    tip: 'Chat any story prompt → AI model writes concept & multi-scene script → auto-generate video',
-    placeholder: 'Ask for story ideas or pitch your own story...',
+    tip: 'Pitch a Strange-But-True, history, or science prompt → 4-Act Lit 3D Cutout script + Blueprint X-Ray → 60 FPS Short',
+    placeholder: 'Pitch a Cutout Edutainment Short (e.g. "Why did samurai carry 2 swords?") or paste a script...',
     chips: [],
   },
   {
@@ -162,15 +157,15 @@ const MODE_META: Array<{
     label: 'Edit Video',
     shortLabel: 'Edit',
     icon: SlidersHorizontal,
-    tip: 'Quick natural-language edits for active mood, camera zoom, captions & gear',
-    placeholder: 'Edit stage (e.g. "horror mood, zoom in, + dog")...',
+    tip: 'Direct Cutout camera cuts, Bean-Puppet acting, #1d4ed8 Blueprint X-Rays, mood & gear',
+    placeholder: 'Edit stage (e.g. "make scene 2 blueprint xray", "half_lid smug", "+ dog")...',
     chips: [
-      { label: '+ Dog', prompt: '+ Dog' },
-      { label: 'Horror', prompt: 'Horror Mood' },
+      { label: 'Cutout Style', prompt: 'Switch style to edutainment cutout' },
+      { label: 'Blueprint X-Ray', prompt: 'Make scene 2 a blueprint xray pin on a balloon cutaway' },
+      { label: 'Smug Half-Lid', prompt: 'Set sheriff expression to half_lid smug' },
       { label: 'Zoom In', prompt: 'Zoom In' },
       { label: 'Bold Captions', prompt: 'Bold Captions' },
-      { label: '9:16', prompt: '9:16 Portrait' },
-      { label: '16:9', prompt: '16:9 Landscape' },
+      { label: 'Make 60s', prompt: 'Make it 60 seconds' },
     ],
   },
   {
@@ -178,13 +173,13 @@ const MODE_META: Array<{
     label: 'Forge Gear',
     shortLabel: 'Forge',
     icon: Hammer,
-    tip: 'Design custom weapons, props & costumes with AI before sending to Sandbox/Library',
-    placeholder: 'Design gear (e.g. "glowing cyan plasma sword")...',
+    tip: 'Forge Cutout Bean Puppets, #1d4ed8 Blueprint X-Ray backdrops & flipX-safe props for the Lit 3D Stage',
+    placeholder: 'Design Cutout asset (e.g. "Ancient Potter Bean Puppet", "Brass Six-Shooter")...',
     chips: [
-      { label: 'Plasma Blade', prompt: 'Glowing cyan plasma sword' },
-      { label: 'Crystal Staff', prompt: 'Arcane glowing crystal explorer staff' },
-      { label: 'Golden Crown', prompt: 'Royal golden crown headwear' },
-      { label: 'Thruster Jetpack', prompt: 'Sci-fi flame thruster jetpack' },
+      { label: 'Bean Puppet', prompt: 'Expressive Pill-Body Bean-Character artisan puppet with bold #1c1917 ink outlines' },
+      { label: 'Six-Shooter', prompt: 'Brass and steel six-shooter revolver with bold #1c1917 cutout outline' },
+      { label: '1-Point Town BG', prompt: '1-point perspective cutout frontier town backdrop with clouds and saloon' },
+      { label: 'BANG! Comic FX', prompt: 'Cutout comic starburst BANG exclamation and dust puff overlay FX' },
     ],
   },
 ];
@@ -306,13 +301,8 @@ export function AiSceneDirectorSidebar({
   onNewChat,
   onPatchScene,
   onLoadSceneState,
-  storyPacks = [],
-  activePackId = '',
-  onSelectPack,
-  onCreatePack,
+  onLoadFiveBulletsDemo,
 }: Props) {
-  const [showNewPackInput, setShowNewPackInput] = useState(false);
-  const [newPackDraft, setNewPackDraft] = useState('');
   const [input, setInput] = useState('');
   const [showJsonPanel, setShowJsonPanel] = useState(false);
   const [jsonDraft, setJsonDraft] = useState('');
@@ -349,10 +339,10 @@ export function AiSceneDirectorSidebar({
     fpsMode: 'auto',
     enableMusic: settings.render_defaults.music_enabled ?? true,
     enableCaptions: settings.render_defaults.caption_enabled ?? true,
-    captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bottom',
+    captionStyle: settings.render_defaults.caption_style ?? sceneState.captionStyle ?? 'bold',
     enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
     enableSpeechBubbles: false,
-    visualStyle: sceneState.visualStyle || 'auto',
+    visualStyle: sceneState.visualStyle || 'edutainment_cutout',
     enableAiStage: true,
     autoExportMp4: false,
   });
@@ -364,9 +354,9 @@ export function AiSceneDirectorSidebar({
       voiceId: settings.render_defaults.tts_voice || 'auto',
       enableMusic: settings.render_defaults.music_enabled ?? true,
       enableCaptions: settings.render_defaults.caption_enabled ?? true,
-      captionStyle: settings.render_defaults.caption_style ?? 'bottom',
+      captionStyle: settings.render_defaults.caption_style ?? 'bold',
       enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
-      visualStyle: sceneState.visualStyle || 'auto',
+      visualStyle: sceneState.visualStyle || 'edutainment_cutout',
     }));
   }, [
     settings.render_defaults.voiceover_enabled,
@@ -376,6 +366,46 @@ export function AiSceneDirectorSidebar({
     settings.render_defaults.caption_style,
     settings.render_defaults.title_overlay_enabled,
   ]);
+
+  // Auto-select controls (Voice, Music, Captions, Title, Bubbles, AI Diorama, Visual-Only, Visual Style)
+  // whenever a structured external script with `autoSettings` is imported or generated.
+  const lastAutoAppliedScriptIdRef = useRef<string>('');
+  useEffect(() => {
+    const latestScriptMsg = [...messages].reverse().find((m) => Boolean(m.storyScript));
+    if (!latestScriptMsg?.storyScript) return;
+    if (lastAutoAppliedScriptIdRef.current === latestScriptMsg.id) return;
+    lastAutoAppliedScriptIdRef.current = latestScriptMsg.id;
+
+    const sc = latestScriptMsg.storyScript;
+    const cfg = sc.autoSettings;
+    const nextVisualStyle = sc.visualStyle || automation.visualStyle;
+    if (!cfg && (!sc.visualStyle || sc.visualStyle === 'auto')) return;
+
+    setAutomation((prev) => ({
+      ...prev,
+      ...(cfg?.enableVoiceover !== undefined ? { enableVoiceover: cfg.enableVoiceover } : {}),
+      ...(cfg?.enableMusic !== undefined ? { enableMusic: cfg.enableMusic } : {}),
+      ...(cfg?.enableCaptions !== undefined ? { enableCaptions: cfg.enableCaptions } : {}),
+      ...(cfg?.captionStyle ? { captionStyle: cfg.captionStyle } : {}),
+      ...(cfg?.enableTitleOverlay !== undefined ? { enableTitleOverlay: cfg.enableTitleOverlay } : {}),
+      ...(cfg?.enableSpeechBubbles !== undefined ? { enableSpeechBubbles: cfg.enableSpeechBubbles } : {}),
+      ...(cfg?.enableAiStage !== undefined ? { enableAiStage: cfg.enableAiStage } : {}),
+      ...(cfg?.autoExportMp4 !== undefined ? { autoExportMp4: cfg.autoExportMp4 } : {}),
+      ...(nextVisualStyle ? { visualStyle: nextVisualStyle } : {}),
+    }));
+
+    const livePatch: Partial<ProceduralSceneState> = {
+      ...(cfg?.enableMusic !== undefined ? { musicEnabled: cfg.enableMusic } : {}),
+      ...(cfg?.enableCaptions !== undefined ? { captionEnabled: cfg.enableCaptions } : {}),
+      ...(cfg?.captionStyle ? { captionStyle: cfg.captionStyle } : {}),
+      ...(cfg?.enableTitleOverlay !== undefined ? { titleOverlayEnabled: cfg.enableTitleOverlay } : {}),
+      ...(cfg?.enableSpeechBubbles !== undefined ? { speechBubblesEnabled: cfg.enableSpeechBubbles } : {}),
+      ...(nextVisualStyle ? { visualStyle: nextVisualStyle } : {}),
+    };
+    if (Object.keys(livePatch).length > 0 && onPatchScene) {
+      onPatchScene(livePatch);
+    }
+  }, [messages]);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -401,52 +431,36 @@ export function AiSceneDirectorSidebar({
   const dynamicChips = (() => {
     if (mode === 'story') {
       const chips: Array<{ label: string; prompt: string }> = [
-        { label: 'Brainstorm Ideas', prompt: 'Provide 4 original short-film story ideas' },
-        { label: 'Boss vs Leader', prompt: 'Boss vs Leader' },
-        { label: 'Ego vs Confidence', prompt: 'Ego vs Confidence' },
-        { label: 'Consistency', prompt: 'The Power of Consistency pushing a boulder' },
+        { label: 'Brainstorm Ideas', prompt: 'Provide 4 original Lit 3D Cutout Edutainment Shorts story ideas' },
+        { label: 'First Wheel Twist', prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: Why the first wheel was invented for pottery, not wagons, with an Act 3 Blueprint X-Ray axle reveal' },
+        { label: 'Archimedes Heat Ray', prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: How Archimedes burned Roman ships with bronze mirrors and a Blueprint X-Ray reflection reveal' },
+        { label: 'Elevator Safety Twist', prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: How Elisha Otis invented the elevator brake and cut the rope live on stage with a Blueprint X-Ray cutaway' },
       ];
       if (visibleMessages.length > 0 && sceneState.storyTitle && sceneState.storyTitle !== 'Untitled Scene') {
+        const sequelDur = sceneState.duration >= 15 ? sceneState.duration : 45;
         chips.push({
-          label: `Sequel (${sceneState.duration}s)`,
-          prompt: `Create a ${sceneState.duration} second sequel to "${sceneState.storyTitle}" in ${sceneState.orientation}`,
+          label: `Sequel (${sequelDur}s)`,
+          prompt: `Create a ${sequelDur} second Lit 3D Cutout Edutainment sequel to "${sceneState.storyTitle}" in ${sceneState.orientation}`,
         });
       }
       return chips;
     }
 
     if (mode === 'edit') {
-      const chips: Array<{ label: string; prompt: string }> = [];
-      chips.push(
-        sceneState.hasDog
-          ? { label: '- Dog', prompt: 'Remove Dog' }
-          : { label: '+ Dog', prompt: '+ Dog' }
-      );
-      if (sceneState.hasHorse && sceneState.companionPose !== 'mounted') {
-        chips.push({ label: 'Mount 2nd Char', prompt: 'Carry second character on horseback' });
-      } else if (!sceneState.twoFriendsMode) {
-        chips.push({ label: '2 Friends', prompt: 'Enable 2 friends mode' });
-      }
-      chips.push(
-        sceneState.mood === 'horror'
-          ? { label: 'Fantasy Mood', prompt: 'Fantasy Mood' }
-          : { label: 'Horror Mood', prompt: 'Horror Mood' }
-      );
-      chips.push(
+      const chips: Array<{ label: string; prompt: string }> = [
+        { label: 'Cutout Style', prompt: 'Switch style to edutainment cutout' },
+        { label: 'Blueprint X-Ray', prompt: 'Make scene 2 a blueprint xray pin on a balloon cutaway' },
+        { label: 'Half-Lid Smug', prompt: 'Set sheriff expression to half_lid smug' },
         sceneState.cameraZoom > 1.08
           ? { label: 'Reset Zoom', prompt: 'Reset zoom' }
-          : { label: 'Zoom In', prompt: 'Zoom In' }
-      );
-      chips.push(
+          : { label: 'Zoom In', prompt: 'Zoom In' },
         sceneState.orientation === '9:16'
           ? { label: '16:9 Wide', prompt: '16:9 Landscape' }
-          : { label: '9:16 Shorts', prompt: '9:16 Portrait' }
-      );
-      chips.push(
+          : { label: '9:16 Shorts', prompt: '9:16 Portrait' },
         sceneState.duration < 50
           ? { label: 'Make 60s', prompt: 'Make it 60 seconds' }
-          : { label: 'Bold Captions', prompt: 'Bold Captions' }
-      );
+          : { label: 'Bold Captions', prompt: 'Bold Captions' },
+      ];
       return chips.slice(0, 6);
     }
 
@@ -454,23 +468,23 @@ export function AiSceneDirectorSidebar({
     const hasRecentForge = visibleMessages.some((m) => Boolean(m.forgedEquipment));
     const roleChips: Record<ForgeAssetRole, Array<{ label: string; prompt: string }>> = {
       equipment: [
-        { label: 'Trail Bike', prompt: 'Trail bicycle' },
-        { label: 'Tactical Rifle', prompt: 'Tactical carbine gun' },
-        { label: 'Plasma Blade', prompt: 'Glowing cyan plasma sword' },
-        { label: 'Golden Crown', prompt: 'Royal golden crown headwear' },
+        { label: 'Six-Shooter', prompt: 'Brass and steel six-shooter revolver with bold #1c1917 cutout outline' },
+        { label: 'Potter Wheel', prompt: 'Ancient rotating clay pottery wheel prop with #1c1917 ink contour' },
+        { label: 'Slatted Barrel', prompt: 'Oak barrel and crimson balloon analogy prop in cutout vector style' },
+        { label: 'Chalkboard Prop', prompt: 'Saloon chalkboard stand with tally marks in #1c1917 cutout style' },
       ],
       character: [
-        { label: 'Hover Drone', prompt: 'Hover scout robot drone' },
-        { label: 'Spirit Companion', prompt: 'Forest spirit companion' },
+        { label: 'Artisan Puppet', prompt: 'Pill-body Bean-Character artisan puppet with headband and live blinking eyes' },
+        { label: 'Sheriff Puppet', prompt: 'Bean-Character sheriff puppet with grey mustache, half-lid eyes, and gold star badge' },
       ],
       background: [
-        { label: 'Neon Skyline', prompt: 'Neon cyberpunk city skyline' },
-        { label: 'Midnight Peaks', prompt: 'Midnight mountain peaks backdrop' },
+        { label: '1-Point Frontier', prompt: '1-point perspective cutout desert frontier street with General Store, clouds, and mesas' },
+        { label: 'Cutout Workshop', prompt: '1-point perspective ancient pottery studio workshop with warm timber and glowing sky' },
       ],
       overlay: [
-        { label: 'Storm Rain', prompt: 'Storm rain FX overlay' },
-        { label: 'Drifting Snow', prompt: 'Drifting winter snow FX' },
-        { label: 'Floating Embers', prompt: 'Floating fire embers FX' },
+        { label: 'BANG! Comic Burst', prompt: 'Transparent cutout BANG! starburst and cartoon smoke puffs' },
+        { label: 'Glass Shatter FX', prompt: 'Transparent green/amber shard explosion and desert dust motes overlay' },
+        { label: 'Blueprint Callout', prompt: 'Transparent #1d4ed8 blueprint force arrows and stress ring overlay' },
       ],
     };
     const base = roleChips[forgeRole] || roleChips.equipment;
@@ -531,9 +545,9 @@ export function AiSceneDirectorSidebar({
     const effectivePrompt =
       trimmed ||
       (useDet
-        ? `Generate 2.5D Code from "${useDet.subjectName || useDet.name}" (${useDet.subjectCategory})`
+        ? `Generate Cutout Vector Code from "${useDet.subjectName || useDet.name}" (${useDet.subjectCategory})`
         : useForgeImg
-        ? `Generate 2.5D Code from "${useForgeImg.name}"`
+        ? `Generate Cutout Vector Code from "${useForgeImg.name}"`
         : '');
     await onSendPrompt(effectivePrompt, mode, {
       forgeRole,
@@ -748,66 +762,6 @@ export function AiSceneDirectorSidebar({
         </div>
       </div>
 
-      {/* Story Pack Scope Selector (Manual / Auto-Pack + Forge-to-Pack) */}
-      {onSelectPack && (
-        <div className="border-b border-zinc-200/70 dark:border-white/10 px-3 py-1.5 bg-[#F8FAFC]/60 dark:bg-[#0D1018]/60 shrink-0">
-          <div className="flex items-center gap-1.5">
-            <FolderOpen className="h-3 w-3 text-[#F5CE4E] shrink-0" />
-            <select
-              value={activePackId}
-              onChange={(e) => onSelectPack(e.target.value)}
-              aria-label="Active Story Pack"
-              className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] px-2 py-1 text-[10px] font-semibold text-zinc-700 dark:text-zinc-200 truncate"
-            >
-              <option value="">Auto-Pack (All Library → New Story Pack)</option>
-              {storyPacks.map((pack) => (
-                <option key={pack.id} value={pack.id}>
-                  Pack: {pack.name} ({pack.assetIds.length})
-                </option>
-              ))}
-            </select>
-            {onCreatePack && (
-              <WarmTooltip content="Create a dedicated Story Pack folder" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => setShowNewPackInput((v) => !v)}
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#11131A] px-1.5 py-1 text-[10px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]"
-                >
-                  <Plus className="h-2.5 w-2.5 text-[#F5CE4E]" />
-                  Pack
-                </button>
-              </WarmTooltip>
-            )}
-          </div>
-          {showNewPackInput && onCreatePack && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newPackDraft.trim()) return;
-                onCreatePack(newPackDraft.trim());
-                setNewPackDraft('');
-                setShowNewPackInput(false);
-              }}
-              className="mt-1.5 flex items-center gap-1"
-            >
-              <input
-                type="text"
-                value={newPackDraft}
-                onChange={(e) => setNewPackDraft(e.target.value)}
-                placeholder="Pack name (e.g. Western Pack)..."
-                className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-[#F5CE4E]"
-              />
-              <button
-                type="submit"
-                className="rounded-lg bg-[#0A0B0E] dark:bg-[#F5CE4E] px-2 py-1 text-[10px] font-bold text-white dark:text-[#0A0B0E]"
-              >
-                Create
-              </button>
-            </form>
-          )}
-        </div>
-      )}
-
       {/* Collapsible JSON Utility */}
       {showJsonPanel && (
         <div className="border-b border-zinc-200/70 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#0E111A] p-3 space-y-2 shrink-0">
@@ -949,7 +903,7 @@ export function AiSceneDirectorSidebar({
                             {msg.storyProposal.title}
                           </span>
                           <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[9.5px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
-                            {msg.storyProposal.sceneTheme || msg.storyProposal.template} &bull; {msg.storyProposal.fps || 30} FPS
+                            {msg.storyProposal.sceneTheme || msg.storyProposal.template} &bull; {msg.storyProposal.fps || 60} FPS
                           </span>
                         </div>
                         <p className="text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-200">
@@ -1122,7 +1076,7 @@ export function AiSceneDirectorSidebar({
                             <div className="flex flex-wrap gap-1">
                               {(
                                 [
-                                  ['enableVoiceover', 'Voice', Volume2, 'AI Edge-TTS spoken narration synced to every scene (turn off for silent animation)'],
+                                  ['enableVoiceover', 'Voice', Volume2, 'Kokoro-82M Apache-2.0 male narration + Faster-Whisper word sync'],
                                   ['enableMusic', 'Music', Music, 'Copyright-free background soundtrack + beat-matched ZzFX sound effects'],
                                   ['enableCaptions', 'Captions', Subtitles, 'Kinetic word-by-word subtitles rendered directly into the video'],
                                   ['enableTitleOverlay', 'Title', Type, 'Bold opening title banner card shown at the start of the video'],
@@ -1301,9 +1255,9 @@ export function AiSceneDirectorSidebar({
                               aria-label="Visual Style"
                               className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] font-semibold text-zinc-700 dark:text-[#F5CE4E]"
                             >
-                              {VISUAL_STYLES.map((vs) => (
+                              {['auto', 'edutainment_cutout'].map((vs) => (
                                 <option key={vs} value={vs}>
-                                  {VISUAL_STYLE_META[vs]?.label || vs}
+                                  {VISUAL_STYLE_META[vs as VisualStyleId]?.label || 'Lit 3D + 2D Bean Cutout'}
                                 </option>
                               ))}
                             </select>
@@ -1603,13 +1557,13 @@ export function AiSceneDirectorSidebar({
                   ? [
                       'Planning story arc & pacing',
                       'Drafting narration & camera shots',
-                      'Composing 2.5D assets',
+                      'Composing Lit 3D & Bean Puppet assets',
                       'Syncing captions & audio',
                     ]
                   : mode === 'forge'
                   ? [
                       'Analyzing subject anatomy',
-                      'Mapping joints, shading & 2.5D depth',
+                      'Mapping joints, cel ink & shadow silhouette',
                       'Writing procedural Canvas code',
                       'Compiling & verifying actions',
                     ]
@@ -1669,6 +1623,18 @@ export function AiSceneDirectorSidebar({
         )}
 
         <div className="flex flex-wrap gap-1">
+          {mode === 'story' && onLoadFiveBulletsDemo && (
+            <WarmTooltip content="Load Lit 3D Cutout Shorts sample: Why Cowboys Only Loaded 5 Bullets (1080×1920 @ 60fps)" side="top">
+              <button
+                type="button"
+                disabled={isExporting || busy}
+                onClick={onLoadFiveBulletsDemo}
+                className="rounded-full border border-amber-400/60 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-[#F5CE4E] hover:bg-amber-500/25 transition-colors disabled:opacity-45"
+              >
+                5-Bullets Demo
+              </button>
+            </WarmTooltip>
+          )}
           {dynamicChips.map((chip) => (
             <WarmTooltip key={chip.label} content={`Run "${chip.prompt}"`} side="top">
               <button
@@ -1710,7 +1676,7 @@ export function AiSceneDirectorSidebar({
                     ) : imageDetection ? (
                       `Detected Blueprint: ${imageDetection.subjectCategory} · ${imageDetection.assetRole}`
                     ) : (
-                      'Ready for Two-Pass 2.5D Synthesis'
+                      'Ready for Two-Pass Cutout Synthesis'
                     )}
                   </div>
                 </div>
@@ -1772,11 +1738,9 @@ export function AiSceneDirectorSidebar({
               <button
                 type="button"
                 onClick={async () => {
-                  const activePack = storyPacks.find((p) => p.id === activePackId);
                   const promptStr = buildExternalStoryScriptPrompt({
-                    activePackName: activePack?.name || '',
-                    visualStyle: automation.visualStyle || sceneState.visualStyle || 'auto',
-                    duration: sceneState.duration > 15 ? sceneState.duration : 0,
+                    visualStyle: 'edutainment_cutout',
+                    duration: sceneState.duration >= 15 ? sceneState.duration : 45,
                     orientation: sceneState.orientation || '9:16',
                   });
                   try {
@@ -1803,6 +1767,42 @@ export function AiSceneDirectorSidebar({
           )}
           {mode === 'forge' && (
             <>
+              <WarmTooltip
+                content={
+                  copiedPrompt
+                    ? `Copied ${forgeRole} AI Prompt! Paste into ChatGPT/Gemini/Claude`
+                    : `Copy ${forgeRole} Cutout + Lit 3D AI Prompt for external AI chat`
+                }
+                side="top"
+              >
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const rolePrompt = buildAssetChatPrompt({
+                      role: forgeRole,
+                      description: input.trim(),
+                    });
+                    try {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                        await navigator.clipboard.writeText(rolePrompt);
+                      }
+                      setCopiedPrompt(true);
+                      window.setTimeout(() => setCopiedPrompt(false), 1800);
+                    } catch {
+                      setCopiedPrompt(false);
+                    }
+                  }}
+                  aria-label="Copy Role AI Asset Prompt"
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[10px] font-bold transition-colors shrink-0 ${
+                    copiedPrompt
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+                      : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E] hover:text-[#F5CE4E]'
+                  }`}
+                >
+                  {copiedPrompt ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  <span>{copiedPrompt ? 'Copied' : 'AI Prompt'}</span>
+                </button>
+              </WarmTooltip>
               <input
                 ref={forgeImageInputRef}
                 type="file"
@@ -1810,12 +1810,12 @@ export function AiSceneDirectorSidebar({
                 onChange={(e) => void handleSelectForgeImage(e)}
                 className="hidden"
               />
-              <WarmTooltip content="Generate 2.5D Code from Image (Two-Pass Vision · Forge Only)" side="top">
+              <WarmTooltip content="Generate Cutout Vector Code from Image (Two-Pass Vision · Forge Only)" side="top">
                 <button
                   type="button"
                   disabled={busy || storyGenerating || detectingImage}
                   onClick={() => forgeImageInputRef.current?.click()}
-                  aria-label="Generate 2.5D Code from Image"
+                  aria-label="Generate Cutout Vector Code from Image"
                   className={`inline-flex items-center justify-center rounded-xl border px-2 py-1.5 text-xs transition-colors disabled:opacity-45 ${
                     attachedImage
                       ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-700 dark:text-[#F5CE4E]'
@@ -1827,16 +1827,24 @@ export function AiSceneDirectorSidebar({
               </WarmTooltip>
             </>
           )}
-          <input
-            type="text"
+          <textarea
+            rows={2}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (!busy && !storyGenerating && !detectingImage && (input.trim() || (mode === 'forge' && attachedImage))) {
+                  void handleSubmit(e as unknown as React.FormEvent);
+                }
+              }
+            }}
             placeholder={
               mode === 'forge' && attachedImage
-                ? 'Optional guidance note (or hit Send to synthesize 2.5D code)...'
+                ? 'Optional guidance note (or hit Enter to synthesize Cutout code)...'
                 : activeModeMeta.placeholder
             }
-            className="flex-1 min-w-0 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-[#F5CE4E] focus:outline-none"
+            className="flex-1 min-w-0 max-h-28 resize-y rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#11131A] px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-[#F5CE4E] focus:outline-none"
           />
           <WarmTooltip content={`Submit to ${activeModeMeta.label}`} shortcut="Enter" side="top">
             <button

@@ -506,40 +506,40 @@ export function buildStoryIdeasLocally(prompt = '') {
   const p = String(prompt || '').toLowerCase();
   const baseIdeas = [
     {
-      title: 'Boss vs Leader',
-      synopsis: 'Top vs bottom chiaroscuro split: a boss rides the rope while a glowing leader pulls beside the team.',
-      prompt: 'Boss vs Leader',
-      sceneTheme: 'forest',
+      title: 'The First Wheel Wasn\'t for Wagons?',
+      synopsis: 'Five thousand years ago an artisan spins clay on the first potter wheel—until an axle twist sparks the transport revolution.',
+      prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: The First Wheel Wasn\'t for Wagons? with an Act 3 Blueprint X-Ray wheel_axle cutaway',
+      sceneTheme: 'workshop',
       template: 'discovery',
-      fps: 30,
-      duration: 18,
+      fps: 60,
+      duration: 45,
+    },
+    {
+      title: 'Why Cowboys Loaded Only 5 Bullets',
+      synopsis: 'Six-Gun Jack kisses his sixth bullet for the Sheriff—until a dropped revolver and a pin-on-balloon Blueprint X-Ray reveal the deadly flaw.',
+      prompt: 'Create a 60s Lit 3D Cutout Edutainment Short: Why Cowboys Loaded Only 5 Bullets with Blueprint X-Ray revolver & pin-on-balloon reveal',
+      sceneTheme: 'western',
+      template: 'standoff',
+      fps: 60,
+      duration: 60,
+    },
+    {
+      title: 'Why Roman Concrete Beats Modern Bridges',
+      synopsis: 'Modern concrete cracks in salt water while 2,000-year-old Roman piers heal themselves—revealed with an animated X-Ray crystal cutaway.',
+      prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: Why Roman Concrete Heals Itself with Blueprint X-Ray cutaway',
+      sceneTheme: 'market',
+      template: 'discovery',
+      fps: 60,
+      duration: 45,
     },
     {
       title: 'Ego vs Confidence',
       synopsis: 'Cutaway ground view: shallow ego cracks in storms while silent confidence grows deep glowing roots.',
-      prompt: 'Ego vs Confidence',
+      prompt: 'Create a 45s Lit 3D Cutout Short: Ego vs Confidence with underground cutaway reveal',
       sceneTheme: 'forest',
       template: 'discovery',
-      fps: 30,
-      duration: 18,
-    },
-    {
-      title: 'The Power of Consistency',
-      synopsis: 'Beneath an overhead spotlight, a white hero pushes a massive boulder uphill past mocking grey doubters.',
-      prompt: 'The Power of Consistency pushing a boulder',
-      sceneTheme: 'forest',
-      template: 'discovery',
-      fps: 30,
-      duration: 18,
-    },
-    {
-      title: 'Work Smart Over Hard',
-      synopsis: 'Split screen contrast over dark water: frantic brute-force effort versus calm precision landing the catch.',
-      prompt: 'Working Hard vs Working Smart',
-      sceneTheme: 'forest',
-      template: 'discovery',
-      fps: 30,
-      duration: 18,
+      fps: 60,
+      duration: 45,
     },
   ];
 
@@ -1488,7 +1488,7 @@ ctx.restore();`;
           ? injectActionsIntoDrawCode(upgradedStag.drawCode, requestedNewActions)
           : upgradedStag.drawCode;
         nextMeta = upgradedStag;
-        modNotes.push('upgraded to sculpted 2.5D anatomy, tapered limbs & antlers');
+        modNotes.push('upgraded to sculpted cutout anatomy, tapered limbs & antlers');
       } else if (/\b(panda|giant\s*panda)\b/.test(prevSubject) && !prev.drawCode.includes('sculptedPandaV2')) {
         const upgradedPanda = buildEquipmentBlueprintLocally(
           `realistic detailed giant panda bear ${p}`,
@@ -1498,7 +1498,7 @@ ctx.restore();`;
           ? injectActionsIntoDrawCode(upgradedPanda.drawCode, requestedNewActions)
           : upgradedPanda.drawCode;
         nextMeta = upgradedPanda;
-        modNotes.push('upgraded to sculpted 2.5D bear anatomy, shaded fur coat & paws');
+        modNotes.push('upgraded to sculpted cutout bear anatomy, shaded fur coat & paws');
       }
       if (!nextMeta && !nextCode.includes('extraDetailPass')) {
         if (nextCode.includes('wheelY')) {
@@ -1608,7 +1608,7 @@ ctx.restore();`;
       gripType: 'background_layer',
       supportedActions: ['Static', 'Pan'],
       tags: ['western', 'town', 'trail', 'background', 'sunset'],
-      description: '2.5D Western sunset mesa, wooden frontier town, and dusty trail parallax backdrop.',
+      description: 'Lit Western sunset mesa, wooden frontier town, and dusty trail parallax backdrop.',
       drawCode: `// @format: layered_25d
 // @actions: Static, Pan
 const act = String(action || 'pan').toLowerCase();
@@ -1644,8 +1644,8 @@ ctx.fillStyle = gGrad; ctx.fillRect(-W * 0.35, gY, W * 1.7, H * 0.65);`,
       anchor: 'groundWorld',
       gripType: isOutlaw ? 'opponent' : 'hero_override',
       supportedActions: ['Idle', 'Walk', 'Run', 'Draw', 'Shoot', 'Dodge', 'Disarm', 'Stumble'],
-      tags: ['western', isOutlaw ? 'outlaw' : 'cowboy', 'gunslinger', '2.5d'],
-      description: `Detailed 2.5D side-profile ${isOutlaw ? 'Outlaw Gunslinger with bandana' : 'Cowboy with Stetson hat, duster coat & holster'}.`,
+      tags: ['western', isOutlaw ? 'outlaw' : 'cowboy', 'gunslinger', 'cutout'],
+      description: `Detailed cutout side-profile ${isOutlaw ? 'Outlaw Gunslinger with bandana' : 'Cowboy with Stetson hat, duster coat & holster'}.`,
       drawCode: `// @format: layered_25d
 // @actions: Idle, Walk, Run, Draw, Shoot, Dodge, Disarm, Stumble
 const act = String(action || 'idle').toLowerCase();
@@ -1834,8 +1834,8 @@ ctx.restore();`,
           anchor: 'groundWorld',
           gripType: 'companion',
           tags: ['character', 'animal', 'panda', 'bear', 'realistic'],
-          description: 'Sculpted 2.5D Giant Panda with shaded fur gradients, dark shoulder harness, articulated paws, eye patches & bamboo shoot.',
-          drawCode: `// Forged Realistic 2.5D Giant Panda (sculptedPandaV2, origin 0,0 = ground feet)
+          description: 'Sculpted Giant Panda with shaded fur gradients, dark shoulder harness, articulated paws, eye patches & bamboo shoot.',
+          drawCode: `// Forged Realistic Cutout Giant Panda (sculptedPandaV2, origin 0,0 = ground feet)
 // @actions: Idle, Walk, Chew, Sit, Roll
 export default {
   actions: ['Idle', 'Walk', 'Chew', 'Sit', 'Roll'],
@@ -2249,7 +2249,7 @@ ctx.restore();`,
           gripType: 'companion',
           tags: ['character', 'animal', 'rat', 'mouse', 'rodent'],
           supportedActions: ['Idle', 'Walk', 'Run', 'SniffGround', 'TwitchWhiskers', 'Scamper', 'SitAlert', 'WagTail'],
-          description: 'Sculpted 2.5D gray rodent with rounded pink-lined ears, tapered whiskered snout, arched furred back, scampering paws, and long curling tail.',
+          description: 'Sculpted gray rodent with rounded pink-lined ears, tapered whiskered snout, arched furred back, scampering paws, and long curling tail.',
           drawCode: `// Forged Cute Rodent (origin 0,0 = ground feet)
 // @actions: Idle, Walk, Run, SniffGround, TwitchWhiskers, Scamper, SitAlert, WagTail
 const s = scale || 1;
@@ -2603,8 +2603,8 @@ ctx.restore();`,
           anchor: 'groundWorld',
           gripType: 'companion',
           tags: ['character', 'animal', 'deer', 'stag', 'realistic'],
-          description: 'Sculpted 2.5D red stag with tapered muscular limbs, dappled chestnut coat gradient, chest ruff, multi-tine antlers, and natural gait.',
-          drawCode: `// Forged Realistic 2.5D Red Stag (sculptedStagV2, origin 0,0 = ground feet)
+          description: 'Sculpted red stag with tapered muscular limbs, dappled chestnut coat gradient, chest ruff, multi-tine antlers, and natural gait.',
+          drawCode: `// Forged Realistic Cutout Red Stag (sculptedStagV2, origin 0,0 = ground feet)
 // @actions: Idle, Trot, Gallop, RearUp, Graze
 const act = String(action || 'idle').toLowerCase();
 const isGallop = act === 'gallop' || act === 'run';
@@ -2660,7 +2660,7 @@ if (Math.abs(pitch) > 0.001) {
   ctx.translate(10 * s, 22 * s);
 }
 
-// Far Legs (darker shaded #4a210d for 2.5D separation)
+// Far Legs (darker shaded #4a210d for depth separation)
 drawDeerLeg(-13 * s, -24 * s, (-13 - stride * 0.35) * s, (-14 - stride) * s, -legLift * s, '#4a210d', true);
 drawDeerLeg(10 * s, -23 * s, (10 + stride * 0.45) * s, (11 + stride) * s, -legLift * s, '#4a210d', false);
 
@@ -2841,7 +2841,7 @@ ctx.restore();`,
           anchor: 'groundWorld',
           gripType: 'companion',
           tags: ['character', 'monkey', 'primate', 'creature'],
-          description: 'Nimble 2.5D brown monkey with curling tail, round ears, tan muzzle, and expressive hopping/running animation.',
+          description: 'Nimble brown monkey with curling tail, round ears, tan muzzle, and expressive hopping/running animation.',
           drawCode: `// @format: layered_25d
 // @actions: Idle, Walk, Jump, Run, Attack
 const act = String(action || state?.action || 'idle').toLowerCase();
@@ -3230,8 +3230,8 @@ ctx.restore();`,
             subCategory: 'Heroes & NPCs',
             anchor: 'groundWorld',
             gripType: 'companion',
-            tags: ['character', '2.5d', 'humanoid', ...(isCowboy ? ['western', 'cowboy'] : isOutlaw ? ['outlaw', 'villain'] : isShadow ? ['horror', 'shadow'] : ['npc'])],
-            description: `Multi-layered 2.5D ${charLabel} with shaded gradients, darkened far limbs, articulated gait, and rim light.`,
+            tags: ['character', 'cutout', 'humanoid', ...(isCowboy ? ['western', 'cowboy'] : isOutlaw ? ['outlaw', 'villain'] : isShadow ? ['horror', 'shadow'] : ['npc'])],
+            description: `Multi-layered cutout ${charLabel} with shaded gradients, darkened far limbs, articulated gait, and rim light.`,
             drawCode: `// @format: layered_25d
 // @name: ${charLabel}
 // @actions: Idle, Walk, Run, Attack, Crouch
@@ -3346,7 +3346,7 @@ ctx.restore();
 // [part:leg_near]
 drawLimbLeg(3.2 * s, 3.2 * s + stride, liftNear, '#1e293b', '#1e293b');
 
-// [part:head] Shaded 2.5D head + eyes + optional hat
+// [part:head] Shaded cutout head + eyes + optional hat
 ctx.save();
 ctx.translate(1.5 * s, -60 * s - bob);
 const hGrad = ctx.createRadialGradient(-2 * s, -2 * s, 1.5 * s, 0, 0, 10 * s);
@@ -4089,7 +4089,7 @@ ctx.restore();`,
       tags: ['structure', 'prop', isTree ? 'tree' : 'stone'],
       description: 'Detailed world structure anchored at groundWorld.',
       drawCode: isTree
-        ? `// Forged 2.5D Ancient Pine Tree
+        ? `// Forged Cutout Ancient Pine Tree
 ctx.save();
 ctx.fillStyle = 'rgba(0,0,0,0.3)';
 ctx.beginPath();
@@ -4132,7 +4132,7 @@ for (const [yTop, wHalf, yBase, cDark, cLight] of [
   ctx.stroke();
 }
 ctx.restore();`
-        : `// Forged 2.5D Stone Portal / Structure
+        : `// Forged Cutout Stone Portal / Structure
 ctx.save();
 ctx.fillStyle = 'rgba(0,0,0,0.34)';
 ctx.beginPath();

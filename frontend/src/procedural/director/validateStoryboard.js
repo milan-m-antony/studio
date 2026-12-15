@@ -1,0 +1,283 @@
+/**
+ * Automated Storyboard Linter & QA (`validateStoryboard.js`)
+ * Runs cleanly before render & .MP4 export to verify and auto-patch:
+ *  (a) voiceCues[] duration vs. word count so Kokoro / speech never clips
+ *  (b) facial / brow / eye changes every <= 3s so puppets never freeze
+ *  (c) flipX enforcement on directional weapons/props (never 180° upside down)
+ *  (d) screen-space caption safe-zone bounds (y < 1440 on 1080x1920 Shorts)
+ */
+
+const EYE_CYCLE = ['normal', 'squint', 'happy', 'shock', 'aim'];
+const BROW_CYCLE = ['neutral', 'raised', 'furrowed', 'smug', 'laugh'];
+const MOUTH_CYCLE = ['flat', 'talk', 'smirk', 'open_o'];
+
+function clamp(v, lo, hi) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return lo;
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function countWords(text) {
+  return String(text || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+}
+
+/**
+ * Estimates minimum unclipped speaking duration at natural Shorts narrator pace (~2.6 wps).
+ * @param {string} text
+ * @returns {number}
+ */
+export function estimateMinVoiceDurationSec(text) {
+  const words = countWords(text);
+  if (words <= 0) return 0.6;
+  return Number(Math.max(0.95, words / 2.6 + 0.32).toFixed(3));
+}
+
+/**
+ * Normalizes a directional prop or actor transform so facing changes mirror cleanly via flipX
+ * instead of rotating 180 degrees upside down.
+ * @param {Record<string, any>} obj
+ * @returns {{ changed: boolean, value: Record<string, any> }}
+ */
+export function enforceFlipXOnTransform(obj) {
+  if (!obj || typeof obj !== 'object') {
+    return { changed: false, value: obj };
+  }
+  const next = { ...obj };
+  let changed = false;
+
+  const rot = Number(next.rotationDeg);
+  if (Number.isFinite(rot) && Math.abs(rot) > 85) {
+    // Convert inverted +/-180 rotation into flipX mirroring & safe level pitch
+    const wrapped = ((rot % 360) + 360) % 360;
+    if (wrapped > 90 && wrapped < 270) {
+      next.flipX = true;
+      next.facing = 'left';
+      next.rotationDeg = 0;
+    } else {
+      next.rotationDeg = clamp(rot > 180 ? rot - 360 : rot, -45, 45);
+    }
+    changed = true;
+  }
+
+  if (next.facing === 'left' && next.flipX !== true) {
+    next.flipX = true;
+    changed = true;
+  }
+  return { changed, value: next };
+}
+
+/**
+ * Enforces YouTube Shorts caption & dialogue bubble safe-zone bounds (`y < 1440` on 1080x1920).
+ * @param {Record<string, any>} state
+ * @returns {{ changed: boolean, captionSafeY: number, fixes: string[] }}
+ */
+export function enforceCaptionSafeZone(state) {
+  const fixes = [];
+  let changed = false;
+  const H = state?.orientation === '16:9' ? 1080 : 1920;
+  const maxSafeY = state?.orientation === '16:9' ? 980 : 1420; // strictly < 1440 on 1080x1920
+  const requestedY = Number(state?.captionY);
+  const defaultSafeY = state?.orientation === '16:9' ? 920 : 1380;
+  const captionSafeY = Number.isFinite(requestedY)
+    ? Math.min(maxSafeY, Math.max(240, requestedY))
+    : defaultSafeY;
+
+  if (Number.isFinite(requestedY) && requestedY >= 1440 && state?.orientation !== '16:9') {
+    state.captionY = captionSafeY;
+    changed = true;
+    fixes.push(`Clamped captionY from ${requestedY} into Shorts safe zone (${captionSafeY} < 1440).`);
+  } else if (!Number.isFinite(requestedY) && state?.orientation !== '16:9') {
+    state.captionY = captionSafeY;
+  }
+
+  if (Array.isArray(state?.speechBubbles)) {
+    state.speechBubbles = state.speechBubbles.map((b, i) => {
+      if (!b || typeof b !== 'object') return b;
+      const yp = Number(b.yPct);
+      if (Number.isFinite(yp) && yp * H >= 1440) {
+        changed = true;
+        fixes.push(`Clamped speechBubble[${i}].yPct from ${yp.toFixed(2)} into y < 1440.`);
+        return { ...b, yPct: Number((1380 / H).toFixed(3)) };
+      }
+      return b;
+    });
+  }
+
+  return { changed, captionSafeY, fixes };
+}
+
+/**
+ * Generates facial keyframes spaced at most 3.0s apart across a scene duration
+ * so Bean Puppets never sit with a static face for > 3 seconds.
+ * @param {Record<string, any>} shot
+ * @returns {{ changed: boolean, shot: Record<string, any> }}
+ */
+export function ensureExpressiveFacialCadence(shot) {
+  const st = Number(shot?.start || 0);
+  const en = Math.max(st + 0.5, Number(shot?.end || st + 3));
+  const dur = en - st;
+  const existing = Array.isArray(shot?.facialKeyframes) ? shot.facialKeyframes : [];
+
+  if (existing.length > 0) {
+    let maxGap = 0;
+    let prev = 0;
+    for (const kf of existing) {
+      const kt = clamp(kf?.tLocal, 0, dur);
+      maxGap = Math.max(maxGap, kt - prev);
+      prev = kt;
+    }
+    maxGap = Math.max(maxGap, dur - prev);
+    if (maxGap <= 3.05) {
+      return { changed: false, shot };
+    }
+  }
+
+  const basePuppet = (shot?.puppetConfig && typeof shot.puppetConfig === 'object') ? shot.puppetConfig : {};
+  const stepSec = Math.min(2.6, Math.max(1.4, dur / Math.max(1, Math.ceil(dur / 2.6))));
+  const sceneIdx = Math.max(0, Number(shot?.scene || 1) - 1);
+  const keyframes = [];
+  for (let lt = 0, stepIdx = 0; lt < dur - 0.15; lt += stepSec, stepIdx++) {
+    keyframes.push({
+      tLocal: Number(lt.toFixed(2)),
+      eyeStyle:
+        stepIdx === 0 && basePuppet.eyeStyle
+          ? basePuppet.eyeStyle
+          : EYE_CYCLE[(sceneIdx + stepIdx) % EYE_CYCLE.length],
+      browStyle:
+        stepIdx === 0 && basePuppet.browStyle
+          ? basePuppet.browStyle
+          : BROW_CYCLE[(sceneIdx + stepIdx) % BROW_CYCLE.length],
+      mouthStyle:
+        stepIdx === 0 && basePuppet.mouthStyle
+          ? basePuppet.mouthStyle
+          : MOUTH_CYCLE[(sceneIdx + stepIdx) % MOUTH_CYCLE.length],
+      lookX: Number((Math.sin((sceneIdx + stepIdx) * 1.7) * 2.5).toFixed(2)),
+      blinkAt: Number((lt + Math.min(1.6, stepSec * 0.65)).toFixed(2)),
+    });
+  }
+
+  return {
+    changed: dur > 3.0 || existing.length === 0,
+    shot: {
+      ...shot,
+      facialKeyframes: keyframes,
+    },
+  };
+}
+
+/**
+ * Validates and auto-patches a full SceneState or Storyboard before rendering or .MP4 export.
+ * @param {Record<string, any>} rawState
+ * @param {{ strictWordPacing?: boolean }} [options]
+ * @returns {{ state: Record<string, any>, report: { valid: boolean, patchedCount: number, warnings: string[], fixes: string[] } }}
+ */
+export function validateAndPatchStoryboard(rawState, options = {}) {
+  const warnings = [];
+  const fixes = [];
+  const strictWordPacing = options?.strictWordPacing !== false;
+  const state = {
+    ...(rawState || {}),
+    sceneShots: Array.isArray(rawState?.sceneShots)
+      ? rawState.sceneShots.map((s) => (s ? { ...s } : s))
+      : [],
+    voiceCues: Array.isArray(rawState?.voiceCues)
+      ? rawState.voiceCues.map((v) => (v ? { ...v } : v))
+      : [],
+  };
+
+  // (a) voiceCues[] duration vs word count so Kokoro narration never clips mid-sentence
+  if (strictWordPacing && state.voiceCues.length > 0) {
+    let cursor = 0;
+    for (let i = 0; i < state.voiceCues.length; i++) {
+      const cue = state.voiceCues[i];
+      if (!cue || !cue.text) continue;
+      const origStart = Math.max(0, Number(cue.start) || 0);
+      const start = Math.max(cursor, origStart);
+      const origDur = Math.max(0.2, (Number(cue.end) || start + 1) - origStart);
+      const wordWords = Array.isArray(cue.words) && cue.words.length > 0 ? cue.words : null;
+      const measuredEnd = wordWords
+        ? Number(wordWords[wordWords.length - 1]?.end || start + origDur)
+        : 0;
+      const minNeed = wordWords
+        ? Math.max(0.45, measuredEnd - origStart + 0.12)
+        : estimateMinVoiceDurationSec(cue.text);
+      const targetDur = Math.max(origDur, minNeed);
+      const nextEnd = Number((start + targetDur).toFixed(3));
+      if (Math.abs(start - origStart) > 0.02 || nextEnd > Number(cue.end || 0) + 0.02) {
+        fixes.push(
+          `Adjusted voiceCue[${i}] ("${String(cue.text).slice(0, 28)}...") to ${start.toFixed(2)}s-${nextEnd.toFixed(2)}s (min ${minNeed.toFixed(2)}s for ${countWords(cue.text)} words).`
+        );
+      }
+      state.voiceCues[i] = { ...cue, start: Number(start.toFixed(3)), end: nextEnd };
+      cursor = Number((nextEnd + 0.12).toFixed(3));
+    }
+    const lastCueEnd = state.voiceCues[state.voiceCues.length - 1]?.end || 0;
+    if (lastCueEnd > Number(state.duration || 0)) {
+      const padded = Number(Math.ceil(lastCueEnd * 2) / 2);
+      fixes.push(`Extended timeline duration from ${state.duration || 0}s to ${padded}s so final voice cue does not clip.`);
+      state.duration = padded;
+    }
+  }
+
+  // (b) & (c) Per-shot facial expression cadence <= 3s + flipX enforcement on directional weapons/props
+  if (state.sceneShots.length > 0) {
+    let prevEnd = 0;
+    state.sceneShots = state.sceneShots.map((shot, idx) => {
+      if (!shot) return shot;
+      let nextShot = { ...shot };
+      const st = Math.max(prevEnd, Number(nextShot.start ?? prevEnd));
+      let en = Math.max(st + 0.6, Number(nextShot.end ?? st + 3));
+      if (idx === state.sceneShots.length - 1 && Number(state.duration || 0) > en) {
+        en = Number(state.duration);
+      }
+      nextShot.start = Number(st.toFixed(3));
+      nextShot.end = Number(en.toFixed(3));
+      prevEnd = nextShot.end;
+
+      // Check directional props/actors for 180-deg flip bugs
+      if (Array.isArray(nextShot.actors)) {
+        nextShot.actors = nextShot.actors.map((actor) => {
+          const { changed, value } = enforceFlipXOnTransform(actor);
+          if (changed) {
+            fixes.push(`Enforced flipX mirroring on Scene ${nextShot.scene || idx + 1} actor "${actor.id || actor.assetId}".`);
+          }
+          return value;
+        });
+      }
+      if (nextShot.puppetConfig && typeof nextShot.puppetConfig === 'object') {
+        const { changed, value } = enforceFlipXOnTransform(nextShot.puppetConfig);
+        if (changed) {
+          nextShot.puppetConfig = value;
+          fixes.push(`Enforced flipX orientation on Scene ${nextShot.scene || idx + 1} puppetConfig.`);
+        }
+      }
+
+      // Check <= 3.0s facial cadence
+      const facialCheck = ensureExpressiveFacialCadence(nextShot);
+      if (facialCheck.changed) {
+        nextShot = facialCheck.shot;
+        fixes.push(`Injected <=3s facial acting keyframes for Scene ${nextShot.scene || idx + 1} (${(nextShot.end - nextShot.start).toFixed(1)}s).`);
+      }
+      return nextShot;
+    });
+  }
+
+  // (d) Screen-space caption safe zone (y < 1440 on 1080x1920)
+  const safeZone = enforceCaptionSafeZone(state);
+  if (safeZone.fixes.length > 0) {
+    fixes.push(...safeZone.fixes);
+  }
+
+  return {
+    state,
+    report: {
+      valid: warnings.length === 0,
+      patchedCount: fixes.length,
+      warnings,
+      fixes,
+    },
+  };
+}

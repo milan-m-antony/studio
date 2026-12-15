@@ -92,7 +92,7 @@ const ROLE_TEMPLATES: Record<
     subCategory: 'World Props',
     anchor: 'groundWorld',
     gripType: 'ground_prop',
-    scopeHint: 'Vars: ctx, scale, t, anchors, state',
+    scopeHint: 'Vars: ctx, scale, t, anchors, recoilPulse, state (flipX-safe)',
   },
   character: {
     label: 'Character',
@@ -100,7 +100,7 @@ const ROLE_TEMPLATES: Record<
     subCategory: 'Heroes',
     anchor: 'groundWorld',
     gripType: 'companion',
-    scopeHint: 'Vars: ctx, scale, t, groundY, action (origin 0,0 = feet)',
+    scopeHint: 'Vars: ctx, scale, t, groundY, action (transparent CanvasTexture, origin 0,0 = feet)',
   },
   background: {
     label: 'Background',
@@ -108,7 +108,7 @@ const ROLE_TEMPLATES: Record<
     subCategory: 'Forests',
     anchor: 'groundWorld',
     gripType: 'ground_prop',
-    scopeHint: 'Vars: ctx, width, height, groundY, camX, t, scale, action',
+    scopeHint: 'Vars: ctx, width, height, groundY, camX, t, scale, action (#1d4ed8 Blueprint / Set)',
   },
   overlay: {
     label: 'Overlay / FX',
@@ -116,7 +116,7 @@ const ROLE_TEMPLATES: Record<
     subCategory: 'Weather',
     anchor: 'groundWorld',
     gripType: 'ground_prop',
-    scopeHint: 'Vars: ctx, width, height, groundY, t, scale, action',
+    scopeHint: 'Vars: ctx, width, height, groundY, t, scale, action (keep y < 1440 safe)',
   },
 };
 
@@ -251,7 +251,7 @@ export function AssetSandboxView({
   const modalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const nativeFsActiveRef = useRef(false);
 
-  // Two-Pass Vision Image-to-2.5D Generator State in Sandbox
+  // Two-Pass Vision Image-to-Cutout Generator State in Sandbox
   const [visionImage, setVisionImage] = useState<UploadedImageInfo | null>(null);
   const [visionBlueprint, setVisionBlueprint] = useState<UploadedImageDetection | null>(null);
   const [blueprintOpen, setBlueprintOpen] = useState(true);
@@ -575,7 +575,7 @@ export function AssetSandboxView({
         ? keywordSubjectMatch[1].charAt(0).toUpperCase() + keywordSubjectMatch[1].slice(1).toLowerCase()
         : '';
 
-      const fallbackName = tagName || commentTitle || keywordSubject || name || 'Custom 2.5D Asset';
+      const fallbackName = tagName || commentTitle || keywordSubject || name || 'Custom Cutout Asset';
       const lower = `${fallbackName} ${code.slice(0, 1800)}`.toLowerCase();
       const hasLayerBounds = /\bwidth\b/.test(code) && /\bheight\b/.test(code) && !/\/\/\s*\[part:/i.test(code);
       const hasFx = /\b(rain|snow|ember|sparkle|firefly|fog|mist|particle|weather|lightning|overlay)\b/i.test(lower);
@@ -666,7 +666,7 @@ export function AssetSandboxView({
           ).join(', ');
       let finalDesc =
         tagDescription ||
-        `${finalName} (${finalCat} / ${finalSub}) 2.5D procedural canvas asset.`;
+        `${finalName} (${finalCat} / ${finalSub}) Cutout vector asset.`;
 
       // If no explicit @name tag, try AI code inspection for higher accuracy
       if (!tagName) {
@@ -1006,7 +1006,7 @@ export function AssetSandboxView({
         isCustom: !builtInKind,
         assetRole,
         name: name.trim(),
-        description: description.trim() || `${name.trim()} (${category} / ${subCategory}) custom 2.5D canvas asset.`,
+        description: description.trim() || `${name.trim()} (${category} / ${subCategory}) custom Cutout vector asset.`,
         category,
         subCategory,
         tags: tagsText
@@ -1149,7 +1149,7 @@ export function AssetSandboxView({
         sfxRef.current?.playAiComplete(false);
       } else {
         sfxRef.current?.playAiComplete(true);
-        setVisionStatus(forged?.error || 'Could not synthesize 2.5D code.');
+        setVisionStatus(forged?.error || 'Could not synthesize Cutout vector code.');
       }
     } catch (err) {
       sfxRef.current?.playAiComplete(true);
@@ -1199,7 +1199,7 @@ export function AssetSandboxView({
           if (note) setVisionPromptNote('');
         } else {
           sfxRef.current?.playAiComplete(true);
-          setVisionStatus(forged?.error || 'Could not refine 2.5D code.');
+          setVisionStatus(forged?.error || 'Could not refine Cutout vector code.');
         }
       } else {
         const forged = await forgeEquipmentWithAI(note, {
@@ -1293,8 +1293,8 @@ export function AssetSandboxView({
                     ? 'Hide 3D floor grid, turntable ring & axes gizmo'
                     : 'Show 3D floor grid, turntable ring & axes gizmo'
                   : showAnchors
-                  ? 'Hide 2.5D rig anchor crosshairs'
-                  : 'Show 2.5D rig anchor crosshairs'
+                  ? 'Hide rig anchor crosshairs'
+                  : 'Show rig anchor crosshairs'
               }
               side="bottom"
             >
@@ -1362,8 +1362,8 @@ export function AssetSandboxView({
               <WarmTooltip
                 content={
                   view3D
-                    ? 'Switch back to 2.5D Canvas Sandbox'
-                    : 'Convert 2.5D asset into interactive 3D WebGL model (~0.2s)'
+                    ? 'Switch back to Cutout Vector Sandbox'
+                    : 'Preview asset as interactive 3D WebGL model (~0.2s)'
                 }
                 side="bottom"
               >
@@ -1379,7 +1379,7 @@ export function AssetSandboxView({
                   <Box className="h-3 w-3" />
                   {view3D
                     ? `3D Active${render3dMs !== null ? ` (${render3dMs}ms)` : ''}`
-                    : 'Convert 2.5D → 3D'}
+                    : '3D Mesh Preview'}
                 </button>
               </WarmTooltip>
             )}
@@ -1549,13 +1549,13 @@ export function AssetSandboxView({
                     <RotateCw className={`h-3 w-3 ${autoSpin3D ? 'animate-spin' : ''}`} />
                     {autoSpin3D ? 'Stop Spin' : 'Auto-Spin'}
                   </button>
-                  <WarmTooltip content="Switch back to 2.5D Canvas preview" side="top">
+                  <WarmTooltip content="Switch back to Cutout Vector preview" side="top">
                     <button
                       type="button"
                       onClick={() => handleToggle3DMode(false)}
                       className="rounded-full border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2.5 py-0.5 font-semibold text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]"
                     >
-                      Back to 2.5D
+                      Back to Cutout
                     </button>
                   </WarmTooltip>
                   <WarmTooltip content="Download binary .GLB 3D model for Blender, Windows 3D Viewer, Unity, or Godot (do not open in Notepad)" side="top">
@@ -1723,7 +1723,7 @@ export function AssetSandboxView({
             </WarmTooltip>
 
             <WarmTooltip
-              content={`Copy a clean AI chat prompt for ${ROLE_TEMPLATES[assetRole].label}, built by analyzing your Starred 2.5D references`}
+              content={`Copy a role-tailored Cutout + Lit 3D AI chat prompt for ${ROLE_TEMPLATES[assetRole].label}, learning from your Starred references`}
               side="bottom"
             >
               <button
@@ -1816,7 +1816,7 @@ export function AssetSandboxView({
                 placeholder={
                   drawCode.trim()
                     ? 'Modify current code (e.g. "make panda more real & detailed")...'
-                    : 'Describe 2.5D asset to generate (or upload image)...'
+                    : 'Describe Cutout vector asset to generate (or upload image)...'
                 }
                 className="flex-1 min-w-0 rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0B0D14] px-2.5 py-1.5 text-[11px] text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:border-[#F5CE4E] focus:outline-none disabled:opacity-60"
               />
@@ -1846,10 +1846,10 @@ export function AssetSandboxView({
                     ? [
                         'Reading current asset & request',
                         'Upgrading anatomy, shading & depth',
-                        'Compiling updated 2.5D rig',
+                        'Compiling updated Cutout rig',
                       ]
                     : [
-                        'Rigging 2.5D anatomy & depth',
+                        'Rigging Cutout vector anatomy & ink',
                         'Applying gradients & rim lighting',
                         'Wiring tailored actions',
                       ]
@@ -1996,7 +1996,7 @@ export function AssetSandboxView({
             </div>
           )}
 
-          {/* Code Mode Switcher: 2.5D Canvas vs Editable 3D Three.js */}
+          {/* Code Mode Switcher: Cutout Vector vs Editable 3D Three.js */}
           {assetRole !== 'background' && assetRole !== 'overlay' && (
             <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
               <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10.5px] font-bold">
@@ -2009,7 +2009,7 @@ export function AssetSandboxView({
                       : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
-                  2.5D Canvas Code
+                  Cutout Vector Code
                 </button>
                 <button
                   type="button"
@@ -2036,9 +2036,9 @@ export function AssetSandboxView({
                 <span>
                   {custom3dActive
                     ? drawCode3D.trim()
-                      ? 'Standalone 3D Three.js code active (2.5D code stays independent).'
+                      ? 'Standalone 3D Three.js code active (Cutout code stays independent).'
                       : '3D editor cleared — paste Three.js code below or click + New Asset for instructions.'
-                    : 'Auto 2.5D → 3D active — click + New Asset for 3D AI instructions, or paste custom 3D code.'}
+                    : 'Auto Cutout → 3D active — click + New Asset for 3D AI instructions, or paste custom 3D code.'}
                 </span>
               </div>
               <textarea
@@ -2050,7 +2050,7 @@ export function AssetSandboxView({
                   if (!view3D) setView3D(true);
                 }}
                 spellCheck={false}
-                placeholder="Paste standalone Three.js 3D code using `THREE, root, addBox, addSphere, addCylinder, addCone, addTorus, addCapsule, addPoly` (independent of 2.5D)..."
+                placeholder="Paste standalone Three.js 3D code using `THREE, root, addBox, addSphere, addCylinder, addCone, addTorus, addCapsule, addPoly` (independent of Cutout)..."
                 className="w-full rounded-2xl border border-amber-500/35 bg-zinc-950 p-3 font-mono text-[11px] leading-relaxed text-amber-200 focus:border-[#F5CE4E] focus:outline-none"
               />
             </div>
@@ -2108,7 +2108,7 @@ export function AssetSandboxView({
           {view3D ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11px]">
               <span className="font-semibold text-amber-800 dark:text-[#F5CE4E]">
-                3D Mode: Orbit via Viewport · 2.5D Offset/Rotate paused
+                3D Mode: Orbit via Viewport · Cutout Offset/Rotate paused
               </span>
               <div className="flex items-center gap-2 min-w-[140px]">
                 <span className="font-mono text-[10px] text-zinc-600 dark:text-zinc-300">Scale</span>
@@ -2349,7 +2349,7 @@ export function AssetSandboxView({
         </div>
       </div>
 
-      {/* True Edge-to-Edge Fullscreen Sandbox Viewer (supports BOTH 2.5D Canvas & 3D WebGL Viewer) */}
+      {/* True Edge-to-Edge Fullscreen Sandbox Viewer (supports BOTH Cutout Vector & 3D WebGL Viewer) */}
       {sandboxModalOpen &&
         createPortal(
           <div className="fixed inset-0 z-[9999] h-screen w-screen overflow-hidden bg-[#0b0e17] select-none">
@@ -2407,7 +2407,7 @@ export function AssetSandboxView({
                     }`}
                   >
                     <Box className="h-3.5 w-3.5" />
-                    {view3D ? `2.5D View (3D: ${render3dMs ?? '--'}ms)` : 'Convert 2.5D → 3D'}
+                    {view3D ? `Cutout View (3D: ${render3dMs ?? '--'}ms)` : '3D Mesh Preview'}
                   </button>
                 )}
 

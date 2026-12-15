@@ -68,8 +68,8 @@ function buildYouTubeMetadata(v: ExportedVideoRecord): {
 
   const cleanTitleCore = baseTitle.replace(/#shorts/gi, '').trim();
   const ytTitle = isShort
-    ? `${cleanTitleCore} | 2.5D Story #Shorts`.slice(0, 100)
-    : `${cleanTitleCore} — 2.5D Animated Short Film`.slice(0, 100);
+    ? `${cleanTitleCore} | Lit 3D Cutout #Shorts`.slice(0, 100)
+    : `${cleanTitleCore} — Lit 3D Cutout Short Film`.slice(0, 100);
 
   const storySummary =
     captions.length > 0
@@ -108,7 +108,7 @@ function buildYouTubeMetadata(v: ExportedVideoRecord): {
 
   const tagSet = new Set<string>([
     ...(isShort ? ['#Shorts', '#YouTubeShorts'] : ['#ShortFilm']),
-    '#25DAnimation',
+    '#Lit3DCutout',
     '#AnimatedShort',
     '#Storytelling',
     ...(moodTagMap[v.mood] || []),
@@ -126,9 +126,9 @@ function buildYouTubeMetadata(v: ExportedVideoRecord): {
       : '';
 
   const descParts = [
-    `${hookLine}\n\n${storySummary || `Watch "${cleanTitleCore}" — a ${Math.round(v.duration)}s procedural 2.5D animated story.`}`,
+    `${hookLine}\n\n${storySummary || `Watch "${cleanTitleCore}" — a ${Math.round(v.duration)}s animated Lit 3D Cutout story.`}`,
     chapters ? `Scene Timeline:\n${chapters}` : '',
-    'Subscribe for daily stylized 2.5D animated Shorts & visual stories!',
+    'Subscribe for daily stylized Lit 3D Cutout Shorts & visual stories!',
     hashtags,
   ].filter(Boolean);
 

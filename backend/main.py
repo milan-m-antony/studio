@@ -14,22 +14,25 @@ from typing import Optional
 import edge_tts
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-EDGE_VOICES = [
-    {"id": "auto", "label": "Auto Rotate (Andrew / Ryan / Guy)"},
-    {"id": "en-US-AndrewNeural", "label": "en-US-AndrewNeural (Warm Narrator)"},
-    {"id": "en-GB-RyanNeural", "label": "en-GB-RyanNeural (British Mystery)"},
-    {"id": "en-US-GuyNeural", "label": "en-US-GuyNeural (Deep Crisp)"},
-    {"id": "en-US-ChristopherNeural", "label": "en-US-ChristopherNeural (Authoritative)"},
-    {"id": "en-US-AriaNeural", "label": "en-US-AriaNeural (Dynamic Storyteller)"},
-]
+from audio_service import (
+    ASSETS_MUSIC_DIR,
+    ASSETS_SFX_DIR,
+    KOKORO_PRESET_VOICES,
+    list_local_music_tracks,
+    map_voice_to_kokoro,
+    resolve_sfx_tags,
+    synthesize_kokoro_bundle,
+)
+
+EDGE_VOICES = KOKORO_PRESET_VOICES
 
 VOICE_ROTATION = [
-    "en-US-AndrewNeural",
-    "en-GB-RyanNeural",
-    "en-US-GuyNeural",
+    "am_michael",
+    "am_adam",
+    "bm_george",
 ]
 
 app = FastAPI(title="Studio Local TTS API", version="1.0.0")
@@ -141,19 +144,93 @@ def api_settings():
 @app.post("/api/tts/synthesize")
 async def api_tts_synthesize(req: TtsSynthesizeRequest):
     try:
-        wav_bytes, chosen_voice, duration = await asyncio.to_thread(
-            _synthesize_wav_sync, req.text, req.voice
-        )
-        return Response(
-            content=wav_bytes,
-            media_type="audio/wav",
-            headers={
-                "X-TTS-Voice": chosen_voice,
-                "X-TTS-Duration": f"{duration:.3f}",
-            },
+        # Commercial-safe default: Kokoro-82M Apache-2.0 local TTS + silence trim
+        try:
+            bundle = await asyncio.to_thread(synthesize_kokoro_bundle, req.text, req.voice)
+            import base64 as _b64
+
+            return Response(
+                content=_b64.b64decode(bundle["wavBase64"]),
+                media_type="audio/wav",
+                headers={
+                    "X-TTS-Engine": "kokoro-82m",
+                    "X-TTS-License": "Apache-2.0",
+                    "X-TTS-Voice": bundle["voice"],
+                    "X-TTS-Duration": f"{bundle['duration']:.3f}",
+                },
+            )
+        except Exception:
+            wav_bytes, chosen_voice, duration = await asyncio.to_thread(
+                _synthesize_wav_sync, req.text, req.voice
+            )
+            return Response(
+                content=wav_bytes,
+                media_type="audio/wav",
+                headers={
+                    "X-TTS-Engine": "edge-tts-fallback",
+                    "X-TTS-Voice": chosen_voice,
+                    "X-TTS-Duration": f"{duration:.3f}",
+                },
+            )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+class KokoroBundleRequest(BaseModel):
+    text: str = ""
+    voice: Optional[str] = "am_michael"
+    cues: Optional[list[dict]] = None
+    speed: Optional[float] = 1.03
+
+
+@app.post("/api/tts/kokoro_bundle")
+async def api_tts_kokoro_bundle(req: KokoroBundleRequest):
+    try:
+        return await asyncio.to_thread(
+            synthesize_kokoro_bundle,
+            req.text,
+            map_voice_to_kokoro(req.voice),
+            req.cues,
+            float(req.speed or 1.03),
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+class SfxResolveRequest(BaseModel):
+    tags: list[str]
+    force_refresh: bool = False
+
+
+@app.post("/api/sfx/resolve")
+async def api_sfx_resolve(req: SfxResolveRequest):
+    try:
+        return await asyncio.to_thread(resolve_sfx_tags, req.tags, req.force_refresh)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/sfx/file/{filename}")
+def api_sfx_file(filename: str):
+    safe_name = Path(filename).name
+    target = ASSETS_SFX_DIR / safe_name
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="SFX file not found.")
+    return FileResponse(str(target), media_type="audio/wav")
+
+
+@app.get("/api/music/list")
+def api_music_list():
+    return {"tracks": list_local_music_tracks()}
+
+
+@app.get("/api/music/file/{filename}")
+def api_music_file(filename: str):
+    safe_name = Path(filename).name
+    target = ASSETS_MUSIC_DIR / safe_name
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Music file not found.")
+    return FileResponse(str(target))
 
 
 class ImageGenerateRequest(BaseModel):

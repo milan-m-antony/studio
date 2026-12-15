@@ -1609,3 +1609,863 @@ export function drawLightweightCarActor(ctx, x, groundY, scale, t, action = 'dri
   }
   ctx.restore();
 }
+
+function drawCutoutSculptedCloud(ctx, x, y, s) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.fillStyle = 'rgba(226, 214, 198, 0.88)';
+  ctx.beginPath();
+  ctx.roundRect(-165, -18, 330, 56, 28);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
+  [
+    [-95, -15, 58],
+    [-25, -45, 76],
+    [58, -32, 65],
+    [118, -10, 48],
+  ].forEach(([px, py, pr]) => {
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
+function drawCutoutDetailedMesa(ctx, pts, sunCol, shadowCol, syMin, syMax) {
+  ctx.fillStyle = sunCol;
+  ctx.strokeStyle = '#451a03';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  pts.forEach(([px, py], idx) => ctx[idx === 0 ? 'moveTo' : 'lineTo'](px, py));
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = shadowCol;
+  ctx.beginPath();
+  const midX = (pts[1][0] + pts[2][0]) * 0.5;
+  ctx.moveTo(midX, pts[1][1]);
+  ctx.lineTo(pts[2][0], pts[2][1]);
+  ctx.lineTo(pts[3][0], pts[3][1]);
+  ctx.lineTo(midX + 35, pts[0][1]);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(69, 26, 3, 0.25)';
+  ctx.lineWidth = 4;
+  for (let sy = syMin; sy < syMax; sy += 38) {
+    ctx.beginPath();
+    ctx.moveTo(-300, sy);
+    ctx.lineTo(1500, sy + 6);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * 2.5D Cutout / Multiplane 1-point perspective 3D environment:
+ * Gradient sky + warm horizon glow + sculpted drifting clouds + atmospheric mountain ridges +
+ * directional mesas + converging vanishing-point dirt road/boardwalks + angled side buildings.
+ */
+export function drawCutoutPerspectiveBackdrop(
+  ctx,
+  metrics,
+  t = 0,
+  camX = 0,
+  mood = 'western_sunset',
+  sceneTheme = 'western',
+  extra = null
+) {
+  const { width: W, height: H, isPortrait } = metrics;
+  const uScale = isPortrait ? W / 1080 : H / 1080;
+  const showChurch = extra?.showChurch !== false;
+  const scrollSpeed = Number(extra?.scrollSpeed) || 0;
+  const isNightOrHorror = mood === 'horror' || mood === 'rainy_streetlamp' || mood === 'night';
+  const camOffset = camX * 0.4;
+
+  ctx.save();
+  // Map all coordinates cleanly into a virtual 1080x1920 perspective stage scaled edge-to-edge
+  const vW = isPortrait ? 1080 : Math.round((W / H) * 1920);
+  const vH = 1920;
+  ctx.scale(W / vW, H / vH);
+  const cxShift = (vW - 1080) * 0.5;
+  ctx.translate(cxShift, 0);
+
+  // Oversized gradient sky so camera pans/zooms/shakes never expose borders
+  const sky = ctx.createLinearGradient(0, -400, 0, 1160);
+  if (isNightOrHorror) {
+    sky.addColorStop(0, '#0f172a');
+    sky.addColorStop(0.45, '#1e293b');
+    sky.addColorStop(1, '#475569');
+  } else if (sceneTheme === 'forest') {
+    sky.addColorStop(0, '#1e3a8a');
+    sky.addColorStop(0.4, '#38bdf8');
+    sky.addColorStop(0.8, '#bae6fd');
+    sky.addColorStop(1, '#dcfce7');
+  } else {
+    sky.addColorStop(0, '#2563eb');
+    sky.addColorStop(0.35, '#60a5fa');
+    sky.addColorStop(0.75, '#bae6fd');
+    sky.addColorStop(1, '#fde68a');
+  }
+  ctx.fillStyle = sky;
+  ctx.fillRect(-900, -700, vW + 1800, vH + 1400);
+
+  // Horizon sun glow
+  const sunG = ctx.createRadialGradient(540 - camOffset * 0.1, 1020, 30, 540 - camOffset * 0.1, 1020, 680);
+  sunG.addColorStop(0, isNightOrHorror ? 'rgba(226, 232, 240, 0.55)' : 'rgba(255, 248, 214, 0.85)');
+  sunG.addColorStop(0.35, isNightOrHorror ? 'rgba(148, 163, 184, 0.18)' : 'rgba(251, 191, 36, 0.28)');
+  sunG.addColorStop(1, 'rgba(251, 191, 36, 0)');
+  ctx.fillStyle = sunG;
+  ctx.fillRect(-600, 300, vW + 1200, 1000);
+
+  // Sculpted cumulus clouds with slow drift
+  const drift = (t * 10) % 1600;
+  drawCutoutSculptedCloud(ctx, 240 - camOffset * 0.1 + drift * 0.18, 340, 1.05);
+  drawCutoutSculptedCloud(ctx, 790 - camOffset * 0.1 + drift * 0.14, 280, 1.25);
+  drawCutoutSculptedCloud(ctx, 520 - camOffset * 0.08 + drift * 0.1, 450, 0.85);
+
+  // Far mountain ridge
+  ctx.fillStyle = isNightOrHorror ? 'rgba(30, 41, 59, 0.72)' : 'rgba(148, 128, 145, 0.45)';
+  ctx.beginPath();
+  ctx.moveTo(-600, 1080);
+  ctx.lineTo(120, 740);
+  ctx.lineTo(360, 880);
+  ctx.lineTo(620, 710);
+  ctx.lineTo(890, 860);
+  ctx.lineTo(1680, 730);
+  ctx.lineTo(1680, 1080);
+  ctx.fill();
+
+  // Mesas with directional sun/shadow cliff faces
+  drawCutoutDetailedMesa(
+    ctx,
+    [
+      [-120, 1085],
+      [60, 800],
+      [380, 800],
+      [490, 1085],
+    ],
+    isNightOrHorror ? '#475569' : sceneTheme === 'forest' ? '#3f6212' : '#c97a4b',
+    isNightOrHorror ? '#1e293b' : sceneTheme === 'forest' ? '#1a2e05' : '#9a522c',
+    760,
+    1080
+  );
+  drawCutoutDetailedMesa(
+    ctx,
+    [
+      [590, 1085],
+      [700, 750],
+      [1010, 750],
+      [1220, 1085],
+    ],
+    isNightOrHorror ? '#334155' : sceneTheme === 'forest' ? '#365314' : '#bc6d41',
+    isNightOrHorror ? '#0f172a' : sceneTheme === 'forest' ? '#1a2e05' : '#8a4623',
+    760,
+    1080
+  );
+
+  // Distant telegraph poles & sagging wires
+  ctx.strokeStyle = '#451a03';
+  ctx.lineWidth = 6;
+  [180, 900].forEach((px) => {
+    const x = px - camOffset * 0.2;
+    ctx.beginPath();
+    ctx.moveTo(x, 620);
+    ctx.lineTo(x, 1080);
+    ctx.moveTo(x - 24, 645);
+    ctx.lineTo(x + 24, 645);
+    ctx.stroke();
+  });
+  ctx.strokeStyle = 'rgba(41, 24, 13, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-400, 620);
+  ctx.quadraticCurveTo(180 - camOffset * 0.2, 680, 900 - camOffset * 0.2, 645);
+  ctx.quadraticCurveTo(1200, 670, 1600, 625);
+  ctx.stroke();
+
+  // Converging dirt street & wagon ruts
+  const dirt = ctx.createLinearGradient(0, 1065, 0, vH + 400);
+  if (isNightOrHorror) {
+    dirt.addColorStop(0, '#334155');
+    dirt.addColorStop(0.5, '#1e293b');
+    dirt.addColorStop(1, '#0f172a');
+  } else if (sceneTheme === 'forest') {
+    dirt.addColorStop(0, '#84cc16');
+    dirt.addColorStop(0.4, '#65a30d');
+    dirt.addColorStop(1, '#3f6212');
+  } else {
+    dirt.addColorStop(0, '#edd8a4');
+    dirt.addColorStop(0.4, '#dfc080');
+    dirt.addColorStop(1, '#c49e5c');
+  }
+  ctx.fillStyle = dirt;
+  ctx.fillRect(-900, 1065, vW + 1800, vH + 400);
+
+  ctx.strokeStyle = 'rgba(138, 102, 52, 0.35)';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(500, 1080);
+  ctx.lineTo(190, vH + 100);
+  ctx.moveTo(580, 1080);
+  ctx.lineTo(890, vH + 100);
+  ctx.stroke();
+
+  // Desert sagebrush
+  [
+    [410, 1085],
+    [670, 1085],
+    [340, 1140],
+    [740, 1140],
+  ].forEach(([bx, by]) => {
+    ctx.fillStyle = '#657d32';
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(bx - camOffset * 0.25, by, 16, 0, Math.PI * 2);
+    ctx.arc(bx - 12 - camOffset * 0.25, by + 5, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  });
+
+  // Central Horizon Landmark adapted cleanly per biome (Stepped Temple / Mill / Launch Tower / Church)
+  if (showChurch) {
+    const cx = 540 - camOffset * 0.25;
+    if (sceneTheme === 'workshop' || sceneTheme === 'market') {
+      // Stepped Ancient Temple / Pottery Ziggurat landmark
+      ctx.fillStyle = '#d6b374';
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 4;
+      ctx.fillRect(cx - 118, 965, 236, 110);
+      ctx.strokeRect(cx - 118, 965, 236, 110);
+      ctx.fillStyle = '#c49e5c';
+      ctx.fillRect(cx - 82, 875, 164, 90);
+      ctx.strokeRect(cx - 82, 875, 164, 90);
+      ctx.fillStyle = '#b45309';
+      ctx.fillRect(cx - 46, 800, 92, 75);
+      ctx.strokeRect(cx - 46, 800, 92, 75);
+      ctx.fillStyle = '#292524';
+      ctx.beginPath();
+      ctx.roundRect(cx - 18, 995, 36, 80, [18, 18, 0, 0]);
+      ctx.fill();
+    } else if (sceneTheme === 'city' || sceneTheme === 'cyber') {
+      // Clock Tower / Glass Observatory Silhouette
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 4;
+      ctx.fillRect(cx - 64, 720, 128, 355);
+      ctx.strokeRect(cx - 64, 720, 128, 355);
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(cx, 815, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#f5f5f4';
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 4;
+      ctx.fillRect(cx - 82, 880, 164, 195);
+      ctx.strokeRect(cx - 82, 880, 164, 195);
+      ctx.strokeStyle = 'rgba(41,37,36,0.18)';
+      ctx.lineWidth = 2;
+      for (let cy = 900; cy < 1070; cy += 16) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 80, cy);
+        ctx.lineTo(cx + 80, cy);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#e7e5e4';
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 4;
+      ctx.fillRect(cx - 30, 735, 60, 90);
+      ctx.strokeRect(cx - 30, 735, 60, 90);
+      ctx.fillStyle = '#292524';
+      ctx.beginPath();
+      ctx.roundRect(cx - 16, 750, 32, 48, [16, 16, 0, 0]);
+      ctx.fill();
+      ctx.fillStyle = '#eab308';
+      ctx.beginPath();
+      ctx.arc(cx, 780, 10, Math.PI, 0);
+      ctx.lineTo(cx + 13, 792);
+      ctx.lineTo(cx - 13, 792);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#57534e';
+      ctx.beginPath();
+      ctx.moveTo(cx - 98, 880);
+      ctx.lineTo(cx, 805);
+      ctx.lineTo(cx + 98, 880);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 36, 735);
+      ctx.lineTo(cx, 650);
+      ctx.lineTo(cx + 36, 735);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx, 650);
+      ctx.lineTo(cx, 602);
+      ctx.moveTo(cx - 18, 620);
+      ctx.lineTo(cx + 18, 620);
+      ctx.stroke();
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, 922, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(cx - 24, 990, 48, 85);
+      ctx.strokeRect(cx - 24, 990, 48, 85);
+      ctx.fillStyle = '#a8a29e';
+      ctx.fillRect(cx - 36, 1070, 72, 12);
+      ctx.strokeRect(cx - 36, 1070, 72, 12);
+    }
+  }
+
+  // Perspective Side Buildings (General Store & Saloon) angled to vanishing point
+  const drawSideBuilding = (isLeft, wallCol, roofCol, signTxt) => {
+    const xOut = isLeft ? -80 : 1080 + 80;
+    const xIn = isLeft ? 335 : 745;
+    ctx.fillStyle = wallCol;
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(xOut, 650);
+    ctx.lineTo(xIn, 925);
+    ctx.lineTo(xIn, 1085);
+    ctx.lineTo(xOut, 1345);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+    ctx.lineWidth = 2.5;
+    for (let k = 0.08; k < 1; k += 0.08) {
+      ctx.beginPath();
+      ctx.moveTo(xOut, lerp(650, 1345, k));
+      ctx.lineTo(xIn, lerp(925, 1085, k));
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.fillStyle = roofCol;
+    ctx.beginPath();
+    ctx.moveTo(xOut, 490);
+    ctx.lineTo(xIn, 865);
+    ctx.lineTo(xIn, 938);
+    ctx.lineTo(xOut, 675);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath();
+    ctx.moveTo(xOut, 475);
+    ctx.lineTo(xIn, 855);
+    ctx.lineTo(xIn, 875);
+    ctx.lineTo(xOut, 505);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    const bwOut = xOut + (isLeft ? 150 : -150);
+    const bwIn = isLeft ? 390 : 690;
+    ctx.fillStyle = '#9c6b3e';
+    ctx.beginPath();
+    ctx.moveTo(xOut, 1345);
+    ctx.lineTo(xIn, 1085);
+    ctx.lineTo(bwIn, 1095);
+    ctx.lineTo(bwOut, 1410);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(69, 26, 3, 0.45)';
+    ctx.lineWidth = 2.5;
+    for (let b = 0.1; b < 1; b += 0.1) {
+      ctx.beginPath();
+      ctx.moveTo(lerp(xOut, xIn, b), lerp(1345, 1085, b));
+      ctx.lineTo(lerp(bwOut, bwIn, b), lerp(1410, 1095, b));
+      ctx.stroke();
+    }
+
+    const wx = isLeft ? 75 : 855;
+    ctx.fillStyle = '#451a03';
+    ctx.fillRect(wx - 6, 874, 102, 132);
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.42)';
+    ctx.fillRect(wx, 880, 90, 120);
+    ctx.strokeRect(wx, 880, 90, 120);
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(wx + 45, 880);
+    ctx.lineTo(wx + 45, 1000);
+    ctx.moveTo(wx, 940);
+    ctx.lineTo(wx + 90, 940);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#3a1605';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(xOut, 710);
+    ctx.lineTo(xIn, 940);
+    ctx.stroke();
+    [0.22, 0.52, 0.82].forEach((k) => {
+      const px = lerp(xOut, xIn, k);
+      ctx.beginPath();
+      ctx.moveTo(px, lerp(720, 945, k));
+      ctx.lineTo(px, lerp(1340, 1085, k));
+      ctx.stroke();
+    });
+
+    // Swaying Porch Oil Lantern
+    const lx = isLeft ? 195 : 885;
+    const ly = 855;
+    const sway = Math.sin(t * 2.4 + lx) * 0.12;
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(sway);
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, 26);
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.roundRect(-10, 26, 20, 26, 5);
+    ctx.fill();
+    ctx.stroke();
+    const lg = ctx.createRadialGradient(0, 38, 4, 0, 38, 52);
+    lg.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+    lg.addColorStop(1, 'rgba(253, 224, 71, 0)');
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.arc(0, 38, 52, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Barrel + Crate
+    const bx = isLeft ? 135 : 940;
+    const by = 1270;
+    ctx.fillStyle = '#78350f';
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(bx, by, 34, 48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(bx - 32, by - 18);
+    ctx.lineTo(bx + 32, by - 18);
+    ctx.moveTo(bx - 32, by + 18);
+    ctx.lineTo(bx + 32, by + 18);
+    ctx.stroke();
+
+    const crx = isLeft ? 210 : 845;
+    ctx.fillStyle = '#b48a5a';
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 3.5;
+    ctx.fillRect(crx - 24, 1255, 48, 48);
+    ctx.strokeRect(crx - 24, 1255, 48, 48);
+    ctx.beginPath();
+    ctx.moveTo(crx - 24, 1255);
+    ctx.lineTo(crx + 24, 1303);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(isLeft ? 150 : 910, 715);
+    ctx.rotate(isLeft ? 0.36 : -0.36);
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = '900 25px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(signTxt, 0, 0);
+    ctx.restore();
+  };
+
+  const isCityLike = sceneTheme === 'city' || sceneTheme === 'cyber';
+  const isWorkshopLike = sceneTheme === 'workshop' || sceneTheme === 'market';
+  const isForestLike = sceneTheme === 'forest' || sceneTheme === 'mountain';
+  drawSideBuilding(
+    true,
+    isCityLike ? '#64748b' : isWorkshopLike ? '#b47844' : isForestLike ? '#6b4c35' : '#8d99ae',
+    isCityLike ? '#334155' : isWorkshopLike ? '#78350f' : isForestLike ? '#3f6212' : '#5c4033',
+    isCityLike ? 'WORKSHOP' : isWorkshopLike ? 'POTTERY STUDIO' : isForestLike ? 'OUTPOST' : 'GENERAL STORE'
+  );
+  drawSideBuilding(
+    false,
+    isCityLike ? '#475569' : isWorkshopLike ? '#92603a' : isForestLike ? '#57534e' : '#a47148',
+    isCityLike ? '#1e293b' : isWorkshopLike ? '#451a03' : isForestLike ? '#14532d' : '#7f4f24',
+    isCityLike ? 'SCIENCE LAB' : isWorkshopLike ? 'CRAFT KILN' : isForestLike ? 'TIMBER MILL' : 'SALOON'
+  );
+
+  // Parallax dust motes
+  for (let i = 0; i < 48; i++) {
+    const x0 = seededRandom(i * 3 + 1) * 1400 - 160;
+    const dy = 580 + seededRandom(i * 3 + 2) * 950;
+    const dr = 2 + seededRandom(i * 3 + 3) * 4.5;
+    const vx = 35 + seededRandom(i * 3 + 4) * 85;
+    const da = 0.14 + seededRandom(i * 3 + 5) * 0.36;
+    const dx = (((x0 - t * (vx + scrollSpeed)) % 1400) + 1400) % 1400 - 160;
+    ctx.fillStyle = `rgba(254, 243, 199, ${da})`;
+    ctx.beginPath();
+    ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  void uScale;
+  ctx.restore();
+}
+
+/**
+ * Science Reveal Beat: "#1d4ed8 Blue Blueprint / X-Ray Infographic Motion Graphics"
+ * Supports 60px white grid + revolving X-ray cutaway chambers, pin-on-balloon analogy,
+ * and force-arrow stress reveals.
+ */
+export function drawBlueprintXRayScene(ctx, metrics, t = 0, localT = 0, spec = null) {
+  const { width: W, height: H, isPortrait } = metrics;
+  const vW = isPortrait ? 1080 : Math.round((W / H) * 1920);
+  const vH = 1920;
+  const kind = String(spec?.kind || 'revolver_five');
+  const loadedCount = Number.isFinite(Number(spec?.loadedCount)) ? Number(spec.loadedCount) : kind === 'revolver_six' ? 6 : 5;
+  const hammerDrops = Boolean(spec?.hammerDrops);
+  const popThreshold = 3.25;
+  const popped = Boolean(spec?.popped) || (kind === 'pin_balloon' && localT > popThreshold);
+
+  ctx.save();
+  ctx.scale(W / vW, H / vH);
+  ctx.translate((vW - 1080) * 0.5, 0);
+
+  if (kind === 'pin_balloon') {
+    // Cowboy.mp4 visual metaphor cut: #1d4ed8 Blueprint header accent + wooden planks + slatted oak barrel + crimson balloon + silver pin + POP!
+    const bgWall = ctx.createLinearGradient(0, -300, 0, vH + 300);
+    bgWall.addColorStop(0, '#4f8c8f');
+    bgWall.addColorStop(0.68, '#73aba8');
+    bgWall.addColorStop(0.7, '#d9b779');
+    bgWall.addColorStop(1, '#c49e5c');
+    ctx.fillStyle = bgWall;
+    ctx.fillRect(-400, -400, vW + 800, vH + 800);
+    // Faint blueprint grid & wooden horizontal siding grooves
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 2;
+    for (let gx = -300; gx < vW + 300; gx += 60) {
+      ctx.beginPath();
+      ctx.moveTo(gx, -300);
+      ctx.lineTo(gx, 1340);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(28, 25, 23, 0.26)';
+    ctx.lineWidth = 3;
+    for (let wy = -200; wy < 1340; wy += 84) {
+      ctx.beginPath();
+      ctx.moveTo(-400, wy);
+      ctx.lineTo(vW + 400, wy);
+      ctx.stroke();
+    }
+    // Blueprint cutaway pill badge at top
+    ctx.fillStyle = 'rgba(29, 78, 216, 0.88)';
+    ctx.strokeStyle = '#93c5fd';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(120, 74, 840, 68, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#eff6ff';
+    ctx.font = '800 30px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ANALOGY: 6 LOADED = PIN ON A BALLOON', 540, 118);
+    // Slatted oak barrel under balloon
+    const brGrad = ctx.createLinearGradient(120, 1280, 960, 1920);
+    brGrad.addColorStop(0, '#b45309');
+    brGrad.addColorStop(0.5, '#d97706');
+    brGrad.addColorStop(1, '#78350f');
+    ctx.fillStyle = brGrad;
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.roundRect(140, 1290, 800, 680, 110);
+    ctx.fill();
+    ctx.stroke();
+    // Vertical barrel staves + iron hoop band
+    ctx.strokeStyle = 'rgba(28, 25, 23, 0.55)';
+    ctx.lineWidth = 4;
+    for (let sx = 220; sx <= 860; sx += 80) {
+      ctx.beginPath();
+      ctx.moveTo(sx, 1295);
+      ctx.lineTo(sx, 1960);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(142, 1465, 796, 36);
+    ctx.strokeRect(142, 1465, 796, 36);
+    // Barrel top rim
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.ellipse(540, 1300, 390, 62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const pinOffsetY = popped ? 380 : clamp(localT / popThreshold, 0, 1) * 380;
+    if (!popped) {
+      // Balloon shadow on barrel top + crimson tied balloon
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(540, 1295, 190, 28, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const balGrad = ctx.createRadialGradient(450, 820, 40, 540, 960, 340);
+      balGrad.addColorStop(0, '#f87171');
+      balGrad.addColorStop(0.45, '#ef4444');
+      balGrad.addColorStop(1, '#991b1b');
+      ctx.fillStyle = balGrad;
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.ellipse(540, 975, 280, 315, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Gloss specular highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.beginPath();
+      ctx.ellipse(410, 820, 40, 74, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      // Silver pin pressing down from top
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(540, 180 + pinOffsetY);
+      ctx.lineTo(540, 650 + pinOffsetY);
+      ctx.stroke();
+      ctx.fillStyle = '#f5f5f4';
+      ctx.beginPath();
+      ctx.arc(540, 170 + pinOffsetY, 30, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6;
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 10;
+        ctx.beginPath();
+        ctx.moveTo(540 + Math.cos(a) * 140, 940 + Math.sin(a) * 140);
+        ctx.lineTo(540 + Math.cos(a) * 290, 940 + Math.sin(a) * 290);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 12;
+      ctx.font = '900 132px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeText('POP!', 540, 975);
+      ctx.fillText('POP!', 540, 975);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Blueprint Grid (#1d4ed8 + 60px white grid)
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(-500, -500, vW + 1000, vH + 1000);
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 2;
+  for (let gx = -300; gx < vW + 300; gx += 60) {
+    ctx.beginPath();
+    ctx.moveTo(gx, -300);
+    ctx.lineTo(gx, vH + 300);
+    ctx.stroke();
+  }
+  for (let gy = -300; gy < vH + 300; gy += 60) {
+    ctx.beginPath();
+    ctx.moveTo(-300, gy);
+    ctx.lineTo(vW + 300, gy);
+    ctx.stroke();
+  }
+
+  // Header blueprint schematic title
+  if (spec?.title) {
+    ctx.fillStyle = '#dbeafe';
+    ctx.font = '800 32px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(spec.title).toUpperCase(), 64, 150);
+  }
+
+  if (kind === 'wheel_axle') {
+    // Rotating Potter's Wheel / Axle Torque Blueprint Cutaway
+    ctx.save();
+    ctx.translate(540, 980);
+    ctx.fillStyle = 'rgba(219, 234, 254, 0.22)';
+    ctx.strokeStyle = '#eff6ff';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 290, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.rotate(t * 1.4);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * 282, Math.sin(a) * 282);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Glowing rotation & torque vector arrows
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(540, 980, 355, -0.8, 0.8);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(540, 980, 355, Math.PI - 0.8, Math.PI + 0.8);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (kind === 'gears_lever') {
+    // Interlocking Animated Torque Gears Blueprint Cutaway
+    [
+      [410, 920, 175, 1.1],
+      [695, 1110, 128, -1.5],
+    ].forEach(([gx, gy, r, spd]) => {
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(t * spd);
+      ctx.fillStyle = 'rgba(219, 234, 254, 0.24)';
+      ctx.strokeStyle = '#eff6ff';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(Math.cos(a) * (r - 12) - 16, Math.sin(a) * (r - 12) - 16, 32, 32);
+      }
+      ctx.restore();
+    });
+    ctx.restore();
+    return;
+  }
+
+  // Inset Circular 6-Chamber Rotating Diagram
+  const rotAngle = Math.sin(t * 0.8) * 0.08;
+  ctx.save();
+  ctx.translate(740, 420);
+  ctx.rotate(rotAngle);
+  ctx.fillStyle = 'rgba(30, 58, 138, 0.72)';
+  ctx.strokeStyle = '#93c5fd';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(0, 0, 175, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  for (let i = 0; i < 6; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 3;
+    const cx = Math.cos(a) * 108;
+    const cy = Math.sin(a) * 108;
+    const isLoaded = loadedCount === 6 || i !== 0;
+    ctx.fillStyle = isLoaded ? '#facc15' : '#0f172a';
+    ctx.strokeStyle = isLoaded ? '#fef08a' : '#93c5fd';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(-14, -225, 28, 72);
+  ctx.restore();
+
+  // X-Ray Side Cutaway of Revolver Receiver + Hammer Strike
+  ctx.save();
+  ctx.translate(450, 1080);
+  ctx.scale(2.75, 2.75);
+  ctx.fillStyle = 'rgba(219, 234, 254, 0.25)';
+  ctx.strokeStyle = '#eff6ff';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(-120, -90, 320, 165, 16);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillRect(200, -90, 140, 42);
+  ctx.strokeRect(200, -90, 140, 42);
+
+  const rows = loadedCount === 6 ? [-45, 0, 45] : [0, 45];
+  rows.forEach((by, idx) => {
+    ctx.fillStyle = '#facc15';
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(-35, by - 18, 145, 36);
+    ctx.strokeRect(-35, by - 18, 145, 36);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(110, by, 18, -Math.PI / 2, Math.PI / 2);
+    ctx.fill();
+    ctx.stroke();
+    if (loadedCount === 6 && idx === 0) {
+      ctx.fillStyle = '#1c1917';
+      ctx.font = '900 13px sans-serif';
+      ctx.fillText('SHERIFF', 10, by + 5);
+    }
+  });
+
+  if (loadedCount < 6) {
+    ctx.strokeStyle = '#93c5fd';
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(-35, -63, 145, 36);
+    ctx.setLineDash([]);
+  }
+
+  const strike = hammerDrops ? Math.sin(clamp((localT - 0.35) / 0.28, 0, 1) * Math.PI) * 9 : 0;
+  ctx.save();
+  ctx.translate(-65 + strike, -50);
+  ctx.fillStyle = '#ea580c';
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(-60, -40);
+  ctx.lineTo(20, -40);
+  ctx.lineTo(30, -4);
+  ctx.lineTo(-20, 20);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fed7aa';
+  ctx.fillRect(24, -10, 12, 10);
+  ctx.restore();
+
+  // Primer/Hammer contact stress ring
+  ctx.strokeStyle = loadedCount === 6 ? '#facc15' : '#38bdf8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(-35, -45, 22 + Math.sin(t * 8) * 2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+}

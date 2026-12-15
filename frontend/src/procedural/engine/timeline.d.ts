@@ -22,6 +22,22 @@ export function getStageMetrics(
 
 export function preloadHybridSceneAssets(state: ProceduralSceneState): Promise<void>;
 
+export function computeShotCamera(opts: {
+  shotObj?: Record<string, unknown> | null;
+  prog?: number;
+  W?: number;
+  H?: number;
+  groundY?: number;
+  scale?: number;
+  zoom?: number;
+  helperScreenX?: number;
+  focalTargetX?: number;
+  heroScaleMul?: number;
+  compScale?: number;
+  hasDiscreteShots?: boolean;
+  activeShot?: Record<string, unknown> | null;
+}): { z: number; px: number; py: number };
+
 export function renderAt(
   ctx: CanvasRenderingContext2D,
   canvasWidth: number,

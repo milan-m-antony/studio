@@ -18,7 +18,12 @@ export interface ExportResult {
   totalFrames: number;
   fps: number;
   hasAudio: boolean;
+  reusedLockedShots?: number;
+  renderedShots?: number;
 }
+
+export function clearLockedShotExportCache(): void;
+export function getLockedShotCacheSize(): number;
 
 export function checkWebCodecsSupport(
   width: number,
@@ -26,9 +31,19 @@ export function checkWebCodecsSupport(
   fps?: number
 ): Promise<{ supported: boolean; codec: string | null; reason: string }>;
 
+export interface TtsAudioSegment {
+  buffer: AudioBuffer;
+  start: number;
+  end: number;
+  trimStart?: number;
+  trimDur?: number;
+}
+
 export function exportProceduralMp4(opts: {
   state: ProceduralSceneState;
   ttsAudioBuffer?: AudioBuffer | null;
+  ttsSegments?: TtsAudioSegment[] | null;
+  preMixedAudioBuffer?: AudioBuffer | null;
   assetCatalog?: StudioAsset[] | null;
   onProgress?: ((p: ExportProgress) => void) | null;
   signal?: AbortSignal | null;

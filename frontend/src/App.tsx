@@ -72,10 +72,10 @@ const INITIAL_SETTINGS: StudioSettings = {
   },
   render_defaults: {
     orientation: '9:16',
-    fps: 30,
+    fps: 60,
     tts_voice: 'auto',
     caption_enabled: true,
-    caption_style: 'bottom',
+    caption_style: 'bold',
     title_overlay_enabled: false,
     music_enabled: true,
     voiceover_enabled: true,
@@ -285,7 +285,15 @@ export function App() {
       isExporting: boolean;
       exportPct: number;
     }) => {
-      setStageStatus(info);
+      setStageStatus((prev) =>
+        prev.scene === info.scene &&
+        prev.orientation === info.orientation &&
+        prev.mood === info.mood &&
+        prev.isExporting === info.isExporting &&
+        prev.exportPct === info.exportPct
+          ? prev
+          : info
+      );
     },
     []
   );

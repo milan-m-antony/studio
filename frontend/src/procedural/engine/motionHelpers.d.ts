@@ -73,3 +73,18 @@ export function drawKineticSpeedLines(
   intensity?: number,
   color?: string
 ): void;
+
+export function easeOutBack(p: number, overshoot?: number): number;
+export function anticipationCurve(p: number, windupPct?: number, windupAmp?: number): number;
+export function hatSpringOffset(dtSinceTrigger: number, scale?: number): { dy: number; tiltRad: number };
+export function expShakeDecay(dtSinceImpact: number, amp?: number, decayRate?: number): number;
+export function impactFlashIntensity(dtSinceImpact: number, flashWindowSec?: number): number;
+export function findActiveWhisperWord(
+  wordTimings: Array<{ word: string; start: number; end: number }> | undefined,
+  t: number
+): { index: number; word: string; jawOpen: number } | null;
+export function isWordSpeakingAtTime(
+  wordTimings: Array<{ word: string; start: number; end: number }> | undefined,
+  t: number,
+  fallbackSpeech?: boolean
+): boolean;

@@ -1,0 +1,103 @@
+{
+  "items": {
+    "gunshot": {
+      "filename": "gunshot.wav",
+      "license": "CC0-1.0 (Studio FFmpeg Procedural)",
+      "source": "Studio Procedural CC0 Synth",
+      "sourceUrl": "",
+      "duration": 0.42,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "whoosh": {
+      "filename": "whoosh.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (cloth_1.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.65,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "pop": {
+      "filename": "pop.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (click1.wav)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.103,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "wood_clatter": {
+      "filename": "wood_clatter.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (footstep_wood_000.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.271,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "footsteps_dirt": {
+      "filename": "footsteps_dirt.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (footstep_carpet_000.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.167,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "glass_shatter": {
+      "filename": "glass_shatter.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (impact_glass_heavy_000.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.238,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "horse_gallop": {
+      "filename": "horse_gallop.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (footstep_0.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.249,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "thunder": {
+      "filename": "thunder.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (impact_metal_heavy_000.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.165,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "fire_roar": {
+      "filename": "fire_roar.wav",
+      "license": "CC0",
+      "source": "Wikimedia Commons (File:Fire Crackle.wav)",
+      "sourceUrl": "https://upload.wikimedia.org/wikipedia/commons/3/32/Fire_Crackle.wav?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
+      "duration": 3.6,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "crowd_laugh": {
+      "filename": "crowd_laugh.wav",
+      "license": "CC0-1.0 (Studio FFmpeg Procedural)",
+      "source": "Studio Procedural CC0 Synth",
+      "sourceUrl": "",
+      "duration": 0.22,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "impact_hit": {
+      "filename": "impact_hit.wav",
+      "license": "CC0-1.0 (Studio FFmpeg Procedural)",
+      "source": "Studio Procedural CC0 Synth",
+      "sourceUrl": "",
+      "duration": 0.22,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    }
+  }
+}

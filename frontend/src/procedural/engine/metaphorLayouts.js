@@ -1415,10 +1415,6 @@ export function renderMetaphorStoryLayout({
     drawSafeHeaderLabel(ctx, state.watermarkText, W * 0.5, H * (isPortrait ? 0.68 : 0.84), scale, 'rgba(255,255,255,0.36)', 9);
   }
 
-  if (state.endingQuote && payoffT > 0.35) {
-    drawEndingQuoteCard(ctx, W, H, scale, state.endingQuote, smoothstep(0.35, 0.7, payoffT));
-  }
-
   // Captions kept cleanly inside Shorts Safe Zone (above bottom 22% UI buttons)
   drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state);
 }

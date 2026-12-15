@@ -182,7 +182,11 @@ export function WarmTooltip({
       left = Math.max(88, Math.min(vw - 88, left));
     }
 
-    setCoords({ left, top, resolvedSide });
+    setCoords((prev) =>
+      prev.left === left && prev.top === top && prev.resolvedSide === resolvedSide
+        ? prev
+        : { left, top, resolvedSide }
+    );
   }, [side]);
 
   const handleOpen = (immediate = false) => {
