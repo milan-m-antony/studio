@@ -14,6 +14,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { buildSet, cullSightLineObstructions, getBiomeSetSpec } from './setBuilder.js';
 
 const NOINK_LAYER = 1;
 let sharedStageCache = null;
@@ -929,14 +930,30 @@ export function renderThreeStageFrame({
     );
   }
 
-  const envKey = `${sceneTheme}|${mood}`;
+  const explicitSetSpec = cp.setSpec && typeof cp.setSpec === 'object' ? cp.setSpec : null;
+  const setSpecSig = explicitSetSpec ? JSON.stringify(explicitSetSpec) : '';
+  const envKey = `${sceneTheme}|${mood}|${setSpecSig}`;
   if (st.activeEnvKey !== envKey) {
     if (st.envGroup) {
       st.scene.remove(st.envGroup);
     }
-    const built = buildBiomeEnvironmentGroup(sceneTheme, mood);
-    st.envGroup = built.envGroup;
-    st.clouds = built.clouds;
+    const useDataDrivenSet =
+      Boolean(explicitSetSpec) ||
+      sceneTheme === 'western' ||
+      sceneTheme === 'city' ||
+      sceneTheme === 'city_street' ||
+      sceneTheme === 'castle' ||
+      sceneTheme === 'forest';
+    if (useDataDrivenSet) {
+      const resolvedSpec = explicitSetSpec || getBiomeSetSpec(sceneTheme === 'city_street' ? 'city' : sceneTheme, mood);
+      const builtSet = buildSet(resolvedSpec);
+      st.envGroup = builtSet.group;
+      st.clouds = [];
+    } else {
+      const built = buildBiomeEnvironmentGroup(sceneTheme, mood);
+      st.envGroup = built.envGroup;
+      st.clouds = built.clouds;
+    }
     st.scene.add(st.envGroup);
     st.activeEnvKey = envKey;
   }
@@ -969,6 +986,14 @@ export function renderThreeStageFrame({
   st.camera.lookAt(targetX, targetY, 0);
   if (Number.isFinite(Number(cp.camTiltRad)) && Math.abs(cp.camTiltRad) > 0.0005) {
     st.camera.rotateZ(Number(cp.camTiltRad));
+  }
+  if (st.envGroup) {
+    cullSightLineObstructions(
+      st.envGroup,
+      [st.camera.position.x, st.camera.position.y, st.camera.position.z],
+      [targetX, targetY, 0],
+      2.0
+    );
   }
   if (st.fgPropGroup) {
     const showFgProp = Number(cp.shotIndex || 0) % 3 === 1 && camType !== 'blueprint_xray';

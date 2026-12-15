@@ -90,6 +90,14 @@ export interface DirectorChatEntry {
   storyScript?: StoryScriptPlan;
   forgedEquipment?: EquipmentBlueprint;
   generatedStoryAssets?: EquipmentBlueprint[];
+  selectionReport?: Array<{
+    requiredAsset: string;
+    disposition?: string;
+    matchedAssetName?: string;
+    selectedAssetId?: string | null;
+    score?: number;
+    status?: string;
+  }>;
 }
 
 interface Props {
@@ -1382,6 +1390,34 @@ export function AiSceneDirectorSidebar({
                     )}
 
                     {/* Optional Save New Story Assets to Library */}
+                    {msg.selectionReport && msg.selectionReport.length > 0 && (
+                      <div className="mt-1.5 overflow-x-auto rounded-xl border border-zinc-200/70 dark:border-white/10 bg-white/70 dark:bg-[#0D0F16] p-1.5">
+                        <div className="mb-1 text-[9.5px] font-bold uppercase tracking-wider text-zinc-500">
+                          Asset Selection Report
+                        </div>
+                        <table className="w-full text-left font-mono text-[9.5px]">
+                          <thead>
+                            <tr className="border-b border-zinc-200/70 dark:border-white/10 text-zinc-400">
+                              <th className="py-0.5 pr-1.5">Requirement</th>
+                              <th className="py-0.5 pr-1.5">Disp</th>
+                              <th className="py-0.5 pr-1.5">Matched Asset</th>
+                              <th className="py-0.5 text-right">Score</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {msg.selectionReport.map((row, rIdx) => (
+                              <tr key={`${row.requiredAsset}-${rIdx}`} className="border-b border-zinc-100/50 dark:border-white/5 last:border-0">
+                                <td className="py-0.5 pr-1.5 truncate max-w-[90px]">{row.requiredAsset}</td>
+                                <td className="py-0.5 pr-1.5 text-amber-600 dark:text-[#F5CE4E]">{row.disposition || row.status}</td>
+                                <td className="py-0.5 pr-1.5 truncate max-w-[100px]">{row.matchedAssetName || row.selectedAssetId || '—'}</td>
+                                <td className="py-0.5 text-right">{Number(row.score || 0).toFixed(1)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
                     {msg.generatedStoryAssets && msg.generatedStoryAssets.length > 0 && (
                       <div className="space-y-1.5 pt-1.5 border-t border-emerald-400/25">
                         <div className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400">

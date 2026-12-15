@@ -1,0 +1,364 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+let cachedManifest = null;
+let manifestLoadPromise = null;
+let sharedToonGradient = null;
+const glbTemplateCache = new Map();
+const glbLoadPromises = new Map();
+
+function getTwoStepToonGradient() {
+  if (sharedToonGradient) return sharedToonGradient;
+  const data = new Uint8Array([118, 255]);
+  const tex = new THREE.DataTexture(data, 2, 1, THREE.RedFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  sharedToonGradient = tex;
+  return tex;
+}
+
+const MUTED_PALETTE_BY_NAME = [
+  { re: /wood|plank|timber|oak|bark|log|crate|box|barrel/i, hex: 0x7c5338 },
+  { re: /stone|rock|brick|cobble|wall|tower|pillar|concrete|bridge/i, hex: 0x78716c },
+  { re: /roof|tile|shingle|terracotta/i, hex: 0x8c4a3e },
+  { re: /grass|leaf|foliage|tree|bush|hedge|pine/i, hex: 0x4d7c4f },
+  { re: /metal|iron|steel|gate|armor|frame/i, hex: 0x52525b },
+  { re: /gold|brass|yellow|taxi|sand/i, hex: 0xc29b48 },
+  { re: /red|crimson|banner|firetruck|ambulance/i, hex: 0xa64444 },
+  { re: /blue|water|police|window|glass/i, hex: 0x4b779e },
+  { re: /road|asphalt|pavement|dark/i, hex: 0x3f3f46 },
+];
+
+export function muteToToonPalette(colorLike, matName = '') {
+  let c = null;
+  for (const rule of MUTED_PALETTE_BY_NAME) {
+    if (rule.re.test(matName)) {
+      c = new THREE.Color(rule.hex);
+      break;
+    }
+  }
+  if (!c) {
+    c = colorLike instanceof THREE.Color ? colorLike.clone() : new THREE.Color(colorLike || 0x9ca3af);
+  }
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  c.setHSL(hsl.h, Math.min(0.62, hsl.s * 0.78), Math.min(0.82, Math.max(0.16, hsl.l)));
+  return c;
+}
+
+export function applyMutedToonMaterials(rootObj) {
+  if (!rootObj || typeof rootObj.traverse !== 'function') return rootObj;
+  const grad = getTwoStepToonGradient();
+  rootObj.traverse((child) => {
+    if (!child.isMesh) return;
+    child.castShadow = true;
+    child.receiveShadow = true;
+    const orig = child.material;
+    const list = Array.isArray(orig) ? orig : [orig];
+    const next = list.map((m) => {
+      const matName = String(m?.name || child.name || '');
+      const col = muteToToonPalette(m?.color, matName);
+      return new THREE.MeshToonMaterial({
+        color: col,
+        gradientMap: grad,
+      });
+    });
+    child.material = Array.isArray(orig) ? next : next[0];
+  });
+  return rootObj;
+}
+
+export function setModelManifest(entries) {
+  cachedManifest = Array.isArray(entries) ? entries.filter((e) => e && e.id && e.file) : [];
+  return cachedManifest;
+}
+
+export function getModelManifestSync() {
+  return Array.isArray(cachedManifest) ? cachedManifest : [];
+}
+
+export async function loadModelManifest(explicitEntries = null) {
+  if (Array.isArray(explicitEntries)) {
+    return setModelManifest(explicitEntries);
+  }
+  if (Array.isArray(cachedManifest)) return cachedManifest;
+  if (typeof fetch !== 'function' || typeof window === 'undefined') {
+    return [];
+  }
+  if (!manifestLoadPromise) {
+    manifestLoadPromise = fetch('/models/_manifest.json')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((json) => setModelManifest(json))
+      .catch(() => setModelManifest([]));
+  }
+  return manifestLoadPromise;
+}
+
+export function extractKitIdsFromSetSpec(setSpec) {
+  if (!setSpec || typeof setSpec !== 'object') return [];
+  const ids = new Set();
+  for (const arr of [setSpec.structures, setSpec.props]) {
+    if (!Array.isArray(arr)) continue;
+    for (const item of arr) {
+      if (item && typeof item.kit === 'string' && item.kit.trim()) {
+        ids.add(item.kit.trim());
+      }
+    }
+  }
+  return Array.from(ids);
+}
+
+export async function preloadSetModels(setSpecsOrIds = [], manifestOverride = null) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return 0;
+  const manifest = Array.isArray(manifestOverride)
+    ? manifestOverride
+    : await loadModelManifest();
+  const byId = new Map(manifest.map((m) => [m.id, m]));
+
+  const neededIds = new Set();
+  const list = Array.isArray(setSpecsOrIds) ? setSpecsOrIds : [setSpecsOrIds];
+  for (const item of list) {
+    if (typeof item === 'string') neededIds.add(item);
+    else if (item && typeof item === 'object') {
+      for (const k of extractKitIdsFromSetSpec(item)) neededIds.add(k);
+    }
+  }
+
+  const loader = new GLTFLoader();
+  let loaded = 0;
+  await Promise.all(
+    Array.from(neededIds).map(async (id) => {
+      if (glbTemplateCache.has(id)) {
+        loaded += 1;
+        return;
+      }
+      const entry = byId.get(id);
+      if (!entry || !entry.file) return;
+      if (!glbLoadPromises.has(id)) {
+        const p = new Promise((resolve) => {
+          loader.load(
+            entry.file,
+            (gltf) => {
+              const sceneRoot = gltf?.scene || new THREE.Group();
+              applyMutedToonMaterials(sceneRoot);
+              glbTemplateCache.set(id, sceneRoot);
+              resolve(sceneRoot);
+            },
+            undefined,
+            () => resolve(null)
+          );
+        });
+        glbLoadPromises.set(id, p);
+      }
+      const res = await glbLoadPromises.get(id);
+      if (res) loaded += 1;
+    })
+  );
+  return loaded;
+}
+
+export function findNearestKitId(unknownIdOrQuery, manifest = getModelManifestSync()) {
+  if (!Array.isArray(manifest) || manifest.length === 0) return null;
+  const query = String(unknownIdOrQuery || '').toLowerCase();
+  const exact = manifest.find((m) => m.id === query);
+  if (exact) return exact.id;
+
+  const qTokens = new Set(query.split(/[^a-z0-9]+/).filter((w) => w.length >= 2));
+  let best = manifest[0];
+  let bestScore = -1;
+  for (const entry of manifest) {
+    const entryTokens = new Set([
+      ...String(entry.id || '').toLowerCase().split(/[^a-z0-9]+/),
+      ...(Array.isArray(entry.tags) ? entry.tags.map((t) => String(t).toLowerCase()) : []),
+    ]);
+    let score = 0;
+    for (const tok of qTokens) {
+      if (entryTokens.has(tok)) score += 3;
+      else {
+        for (const et of entryTokens) {
+          if (et.includes(tok) || tok.includes(et)) {
+            score += 1;
+            break;
+          }
+        }
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = entry;
+    }
+  }
+  return best ? best.id : null;
+}
+
+/**
+ * Sight-line culler: removes/hides any prop or structure within `minDistM` (default 2m)
+ * of any camera-to-target ray so lens foregrounds never block the subject.
+ */
+export function cullSightLineObstructions(group, cameraPos, targetPos = [0, 1.4, 0], minDistM = 2.0) {
+  if (!group || !Array.isArray(cameraPos)) return 0;
+  const camV = new THREE.Vector3(Number(cameraPos[0]) || 0, Number(cameraPos[1]) || 2, Number(cameraPos[2]) || 8);
+  const tgtV = new THREE.Vector3(Number(targetPos[0]) || 0, Number(targetPos[1]) || 1.4, Number(targetPos[2]) || 0);
+  const seg = tgtV.clone().sub(camV);
+  const segLenSq = seg.lengthSq();
+  if (segLenSq < 1e-5) return 0;
+
+  let culled = 0;
+  for (const child of [...(group.children || [])]) {
+    if (child?.userData?.isGround) continue;
+    const p = child.position;
+    if (!p) continue;
+    const toObj = p.clone().sub(camV);
+    const t = Math.max(0, Math.min(1, toObj.dot(seg) / segLenSq));
+    // Only cull objects strictly between the camera and the target (not behind target)
+    if (t <= 0.02 || t >= 0.92) continue;
+    const closest = camV.clone().addScaledVector(seg, t);
+    const dist = p.distanceTo(closest);
+    if (dist < minDistM) {
+      child.visible = false;
+      culled += 1;
+    }
+  }
+  return culled;
+}
+
+const BIOME_SET_PRESETS = {
+  western: {
+    ground: '#c8a26d',
+    skyPreset: 'day',
+    fogColor: 'horizon',
+    structures: [
+      { kit: 'city_building_small_a', pos: [-6.5, 0, -4.0], rotY: 0.2, scale: 1.5 },
+      { kit: 'city_building_small_b', pos: [6.5, 0, -4.5], rotY: -0.22, scale: 1.5 },
+      { kit: 'city_road_straight', pos: [0, 0, 0], rotY: 0, scale: 2.2 },
+    ],
+    props: [
+      { kit: 'car_box', pos: [-3.4, 0, 1.2], rotY: 0.3, scale: 0.9 },
+      { kit: 'castle_rocks_small', pos: [4.2, 0, 1.5], rotY: -0.4, scale: 1.2 },
+    ],
+  },
+  city: {
+    ground: '#64748b',
+    skyPreset: 'day',
+    fogColor: 'horizon',
+    structures: [
+      { kit: 'city_building_small_c', pos: [-7.0, 0, -5.0], rotY: 0.12, scale: 1.8 },
+      { kit: 'city_building_small_d', pos: [7.0, 0, -5.0], rotY: -0.12, scale: 1.8 },
+      { kit: 'city_road_straight_lightposts', pos: [0, 0, 0], rotY: 0, scale: 2.2 },
+    ],
+    props: [
+      { kit: 'car_taxi', pos: [-3.5, 0, -1.8], rotY: 1.57, scale: 1.0 },
+      { kit: 'city_pavement_fountain', pos: [4.2, 0, -2.5], rotY: 0, scale: 1.1 },
+    ],
+  },
+  castle: {
+    ground: '#78716c',
+    skyPreset: 'golden',
+    fogColor: 'horizon',
+    structures: [
+      { kit: 'castle_gate', pos: [0, 0, -7.5], rotY: 0, scale: 1.8 },
+      { kit: 'castle_tower_square_base', pos: [-6.5, 0, -6.5], rotY: 0, scale: 1.6 },
+      { kit: 'castle_tower_square_base', pos: [6.5, 0, -6.5], rotY: 0, scale: 1.6 },
+    ],
+    props: [
+      { kit: 'castle_flag_banner_long', pos: [-3.0, 0, -5.0], rotY: 0, scale: 1.2 },
+      { kit: 'castle_rocks_large', pos: [5.5, 0, 1.0], rotY: 0.4, scale: 1.2 },
+    ],
+  },
+  forest: {
+    ground: '#4d7c4f',
+    skyPreset: 'day',
+    fogColor: 'horizon',
+    structures: [
+      { kit: 'city_grass_trees_tall', pos: [-6.0, 0, -5.5], rotY: 0.3, scale: 1.8 },
+      { kit: 'city_grass_trees', pos: [6.2, 0, -5.0], rotY: -0.3, scale: 1.7 },
+    ],
+    props: [
+      { kit: 'castle_rocks_large', pos: [-3.5, 0, -2.0], rotY: 0.5, scale: 1.3 },
+      { kit: 'castle_bridge_straight', pos: [0, 0, -4.5], rotY: 0, scale: 1.4 },
+    ],
+  },
+};
+
+export function getBiomeSetSpec(themeKey = 'western', moodKey = 'day') {
+  const base = BIOME_SET_PRESETS[themeKey] || BIOME_SET_PRESETS.western;
+  const mood = String(moodKey || '').toLowerCase();
+  const skyPreset = /night|midnight|dark|moon/.test(mood)
+    ? 'night'
+    : /gold|sunset|dawn|warm|fire/.test(mood)
+    ? 'golden'
+    : base.skyPreset || 'day';
+  return {
+    ground: base.ground,
+    skyPreset,
+    fogColor: base.fogColor || 'horizon',
+    structures: base.structures.map((s) => ({ ...s, pos: [...s.pos] })),
+    props: base.props.map((p) => ({ ...p, pos: [...p.pos] })),
+  };
+}
+
+function instantiateKitObject(item, manifestById) {
+  const kitId = String(item?.kit || '').trim();
+  const tpl = glbTemplateCache.get(kitId);
+  let obj;
+  if (tpl) {
+    obj = tpl.clone(true);
+  } else {
+    const entry = manifestById.get(kitId);
+    const w = Array.isArray(entry?.footprintM) ? Number(entry.footprintM[0]) || 1.4 : 1.4;
+    const h = Number(entry?.heightM) || 1.6;
+    const d = Array.isArray(entry?.footprintM) ? Number(entry.footprintM[1]) || 1.4 : 1.4;
+    obj = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshToonMaterial({
+        color: muteToToonPalette(0x9ca3af, kitId),
+        gradientMap: getTwoStepToonGradient(),
+      })
+    );
+    obj.position.y = h * 0.5;
+  }
+  const pos = Array.isArray(item?.pos) ? item.pos : [0, 0, 0];
+  const sc = Number(item?.scale) > 0 ? Number(item.scale) : 1.0;
+  obj.position.set(Number(pos[0]) || 0, Number(pos[1]) || obj.position.y || 0, Number(pos[2]) || 0);
+  obj.rotation.y = Number(item?.rotY) || 0;
+  obj.scale.setScalar(sc);
+  obj.userData.kitId = kitId;
+  return obj;
+}
+
+export function buildSet(setSpec, options = {}) {
+  const spec = setSpec && typeof setSpec === 'object' ? setSpec : getBiomeSetSpec('western', 'day');
+  const manifest = Array.isArray(options.manifest) ? options.manifest : getModelManifestSync();
+  const manifestById = new Map(manifest.map((m) => [m.id, m]));
+
+  const group = new THREE.Group();
+  const groundMat = new THREE.MeshToonMaterial({
+    color: muteToToonPalette(spec.ground || '#9ca3af', 'ground'),
+    gradientMap: getTwoStepToonGradient(),
+  });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  ground.userData.isGround = true;
+  group.add(ground);
+
+  for (const item of Array.isArray(spec.structures) ? spec.structures : []) {
+    group.add(instantiateKitObject(item, manifestById));
+  }
+  for (const item of Array.isArray(spec.props) ? spec.props : []) {
+    group.add(instantiateKitObject(item, manifestById));
+  }
+
+  if (Array.isArray(options.cameraPos)) {
+    cullSightLineObstructions(group, options.cameraPos, options.targetPos || [0, 1.4, 0], options.minSightDistM ?? 2.0);
+  }
+
+  return {
+    group,
+    skyPreset: spec.skyPreset || 'day',
+    fogColor: spec.fogColor || 'horizon',
+    ground: spec.ground || '#9ca3af',
+  };
+}

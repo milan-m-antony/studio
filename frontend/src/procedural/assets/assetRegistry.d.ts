@@ -35,6 +35,7 @@ export interface StudioAsset {
   id: string;
   name: string;
   assetRole?: AssetRole;
+  genre?: string;
   category: string;
   subCategory: string;
   tags: string[];
@@ -47,6 +48,8 @@ export interface StudioAsset {
   transform: AssetTransform;
   createdAt?: number;
   isCustom: boolean;
+  assetType?: 'code' | 'imageCutout' | string;
+  imageDataUrl?: string;
   builtInKind?: string;
   drawCode?: string;
   drawCode3D?: string;

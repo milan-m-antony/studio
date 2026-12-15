@@ -7,6 +7,8 @@
  *  (d) screen-space caption safe-zone bounds (y < 1440 on 1080x1920 Shorts)
  */
 
+import { findNearestKitId, getModelManifestSync } from '../engine/setBuilder.js';
+
 export const NARRATION_WPS = 3.5;
 
 const EYE_CYCLE = ['normal', 'squint', 'happy', 'shock', 'aim'];
@@ -353,6 +355,40 @@ export function validateAndPatchStoryboard(rawState, options = {}) {
       if (measuredWps < 3.0 || measuredWps > 4.0) {
         warnings.push(`Measured narration pace is ${measuredWps.toFixed(2)} wps (target 3.0–4.0 wps).`);
       }
+    }
+  }
+
+  // 5. Data-driven 3D setSpec validation against _manifest.json (unknown kit id -> nearest by tag + warning)
+  const manifest = Array.isArray(options?.modelManifest)
+    ? options.modelManifest
+    : getModelManifestSync();
+  if (Array.isArray(manifest) && manifest.length > 0) {
+    const manifestIds = new Set(manifest.map((m) => m.id));
+    const validateOneSetSpec = (spec, label) => {
+      if (!spec || typeof spec !== 'object') return;
+      for (const bucket of ['structures', 'props']) {
+        if (!Array.isArray(spec[bucket])) continue;
+        for (let idx = 0; idx < spec[bucket].length; idx += 1) {
+          const item = spec[bucket][idx];
+          if (!item || typeof item !== 'object' || !item.kit) continue;
+          if (!manifestIds.has(item.kit)) {
+            const nearest = findNearestKitId(item.kit, manifest);
+            if (nearest) {
+              warnings.push(`Unknown setSpec kit "${item.kit}" in ${label}; repaired to nearest "${nearest}".`);
+              fixes.push(`${label}.setSpec.${bucket}[${idx}].kit: ${item.kit} -> ${nearest}`);
+              item.kit = nearest;
+            } else {
+              warnings.push(`Unknown setSpec kit "${item.kit}" in ${label} with no manifest match.`);
+            }
+          }
+        }
+      }
+    };
+    if (state.setSpec) validateOneSetSpec(state.setSpec, 'state');
+    if (Array.isArray(state.sceneShots)) {
+      state.sceneShots.forEach((sh, i) => {
+        if (sh && sh.setSpec) validateOneSetSpec(sh.setSpec, `scene ${sh.scene ?? i + 1}`);
+      });
     }
   }
 

@@ -99,11 +99,23 @@ import {
   LICENCE_STATUS,
 } from '../src/procedural/engine/audioLibrary.js';
 import {
+  buildClosedPuppetConfig,
+  executeResourcePlan,
+  forgeCutoutAsset,
   planProductionFromScript,
   manifestToScenePatch,
   applyIncrementalManifestEdit,
   inspectRenderedFramesQuality,
 } from '../src/procedural/director/productionPlanner.js';
+import { selectAssetsForStory } from '../src/procedural/director/assetSelector.js';
+import * as THREE from 'three';
+import {
+  buildSet,
+  cullSightLineObstructions,
+  findNearestKitId,
+  getBiomeSetSpec,
+  setModelManifest,
+} from '../src/procedural/engine/setBuilder.js';
 import {
   enforceBiomeWeather,
   evaluateScenePhysicsAt,
@@ -2424,6 +2436,265 @@ ctx.restore();`,
   const safeLvl = analyzeMixedAudioLevels(safeBuf);
   assert.ok(hotLvl.peakClipping && hotLvl.peakDbfs > -1, 'Hot audio peak > -1 dBFS must flag clipping');
   assert.ok(!safeLvl.peakClipping && safeLvl.rmsDbfs < safeLvl.peakDbfs, 'Safe audio must pass without clipping');
+}
+
+// Phase 0 Diagnostics: state.__renderDiag records exact 2D fallback reasons
+{
+  const diagStateA = createInitialSceneState({
+    use3DStage: true,
+    visualStyle: 'edutainment_cutout',
+    biome: 'western',
+    duration: 4,
+    sceneShots: [
+      { scene: 1, start: 0, end: 2, camera: 'wide', action: 'Idle' },
+      { scene: 2, start: 2, end: 4, camera: 'wide', action: 'Walk' },
+    ],
+  });
+  renderAt(createMockCtx(), 540, 960, 1.0, diagStateA, false, null, []);
+  assert.equal(diagStateA.__renderDiag?.mode, '2D');
+  assert.ok(diagStateA.__renderDiag?.reason, 'Node fallback must record a non-empty reason');
+
+  const diagStateB = createInitialSceneState({
+    use3DStage: false,
+    visualStyle: 'edutainment_cutout',
+    biome: 'western',
+    duration: 4,
+    sceneShots: [
+      { scene: 1, start: 0, end: 2, camera: 'wide', action: 'Idle' },
+      { scene: 2, start: 2, end: 4, camera: 'wide', action: 'Walk' },
+    ],
+  });
+  diagStateB.use3DStage = false;
+  renderAt(createMockCtx(), 540, 960, 1.0, diagStateB, false, null, []);
+  assert.deepEqual(diagStateB.__renderDiag, { mode: '2D', reason: 'use3DStage false' });
+}
+
+// Phase 1 Closed-Vocabulary Asset Selection: 1831 Broughton Bridge collapse
+{
+  const bridgeCatalog = [
+    {
+      id: 'prop_suspension_bridge',
+      name: 'Broughton Suspension Bridge',
+      assetRole: 'background',
+      genre: 'historical',
+      tags: ['bridge', 'suspension', 'river', '1831', 'span'],
+      description: 'Iron chain suspension bridge over a river',
+      supportedActions: ['Idle'],
+    },
+    {
+      id: 'char_marching_soldiers',
+      name: 'Marching Regiment Soldiers',
+      assetRole: 'character',
+      genre: 'historical',
+      tags: ['soldier', 'marching', 'infantry', 'troop', 'cadence'],
+      description: 'Soldiers marching in step across a bridge',
+      supportedActions: ['Idle', 'Walk', 'March'],
+    },
+    {
+      id: 'char_superman_unrelated',
+      name: 'Neon Superhero',
+      assetRole: 'character',
+      genre: 'superhero',
+      tags: ['superhero', 'cape', 'fly', 'laser'],
+      description: 'Flying superhero in neon suit',
+      supportedActions: ['Idle', 'Fly'],
+    },
+    {
+      id: 'prop_space_drone',
+      name: 'Cyber Space Drone',
+      assetRole: 'equipment',
+      genre: 'scifi',
+      tags: ['drone', 'laser', 'hover', 'sci-fi'],
+      description: 'Sci-fi hovering drone',
+      supportedActions: ['Idle'],
+    },
+  ];
+  const reqs = [
+    { canonicalKey: 'bg_bridge', assetRole: 'background', label: 'Suspension Bridge', promptHint: '1831 Broughton Bridge over river' },
+    { canonicalKey: 'char_soldiers', assetRole: 'character', label: 'Marching Soldiers', promptHint: 'soldiers marching in cadence' },
+    { canonicalKey: 'eq_unrelated', assetRole: 'equipment', label: 'Acoustic Resonance Gauge', promptHint: 'vibration meter' },
+  ];
+
+  let sawCompactLines = false;
+  const sel = await selectAssetsForStory({
+    requirements: reqs,
+    catalog: bridgeCatalog,
+    starredIds: ['char_marching_soldiers'],
+    storyContext: '1831 Broughton Bridge collapse as soldiers marched in step over the river',
+    llmFn: async ({ catalogLines }) => {
+      sawCompactLines = catalogLines.some((l) => l.startsWith('char_marching_soldiers|character|Marching Regiment Soldiers|'));
+      return {
+        bg_bridge: { assetId: 'prop_suspension_bridge', confidence: 0.94 },
+        char_soldiers: { assetId: 'char_marching_soldiers', confidence: 0.91 },
+        eq_unrelated: { assetId: 'prop_space_drone', confidence: 0.45 }, // < 0.6 must become null
+      };
+    },
+  });
+  assert.ok(sawCompactLines, 'selectAssetsForStory must pass compact id|role|name|tags lines to LLM');
+  assert.equal(sel.bg_bridge.assetId, 'prop_suspension_bridge');
+  assert.equal(sel.char_soldiers.assetId, 'char_marching_soldiers');
+  assert.equal(sel.eq_unrelated.assetId, null, 'Confidence < 0.6 must be rejected as null');
+
+  // Offline fallback (no llmFn) must also pick bridge/soldier and never pick unrelated scifi/superhero assets
+  const offlineSel = await selectAssetsForStory({
+    requirements: reqs,
+    catalog: bridgeCatalog,
+    starredIds: ['char_marching_soldiers'],
+    storyContext: '1831 Broughton Bridge collapse as soldiers marched in step over the river',
+  });
+  assert.equal(offlineSel.bg_bridge.assetId, 'prop_suspension_bridge');
+  assert.equal(offlineSel.char_soldiers.assetId, 'char_marching_soldiers');
+  assert.equal(offlineSel.eq_unrelated.assetId, null, 'Irrelevant asset must never be chosen');
+
+  // End-to-end planProductionFromScript with Broughton Bridge story & mock llmFn
+  const bridgeScript = {
+    title: '1831 Broughton Bridge Collapse',
+    biome: 'city',
+    duration: 24,
+    scenes: [
+      { scene: 1, start: 0, end: 8, camera: 'wide', visualCue: 'Marching soldiers step onto the suspension bridge over the river', narration: 'In 1831, soldiers marched onto the Broughton Bridge.' },
+      { scene: 2, start: 8, end: 16, camera: 'medium', visualCue: 'The soldiers keep marching in unison as the bridge sways', narration: 'Their synchronized steps matched the bridge frequency.' },
+      { scene: 3, start: 16, end: 24, camera: 'wide', visualCue: 'The suspension bridge collapses into the river', narration: 'Minutes later the bridge snapped, creating the break-step rule.' },
+    ],
+  };
+  const bridgeManifest = await planProductionFromScript(bridgeScript, {
+    duration: 24,
+    assetCatalog: bridgeCatalog,
+    executeGeneration: false,
+    llmFn: async () => ({
+      char_soldiers: { assetId: 'char_marching_soldiers', confidence: 0.92 },
+      bg_bridge: { assetId: 'prop_suspension_bridge', confidence: 0.90 },
+    }),
+  });
+  const pickedIds = Object.values(bridgeManifest.resourcePlan?.assignments || {})
+    .map((a) => a?.assetId)
+    .filter(Boolean);
+  assert.ok(!pickedIds.includes('char_superman_unrelated'), 'Irrelevant superhero asset must never be chosen');
+  assert.ok(!pickedIds.includes('prop_space_drone'), 'Irrelevant scifi drone must never be chosen');
+}
+
+// Phase 2 Data-Driven 3D Sets: _manifest.json, setBuilder, sight-line culler, and setSpec validation
+{
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const manifestPath = path.resolve(process.cwd(), 'public/models/_manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.ok(Array.isArray(manifest) && manifest.length >= 80, `Expected >= 80 CC0 GLB models, got ${manifest?.length}`);
+  assert.ok(manifest.every((m) => m.licence === 'CC0-1.0' && m.id && m.file), 'Every model manifest entry must record CC0-1.0 licence');
+  setModelManifest(manifest);
+
+  const manifestIds = new Set(manifest.map((m) => m.id));
+  for (const biome of ['western', 'city', 'castle', 'forest']) {
+    const spec = getBiomeSetSpec(biome, 'day');
+    for (const pl of [...spec.structures, ...spec.props]) {
+      assert.ok(manifestIds.has(pl.kit), `Biome preset "${biome}" kit "${pl.kit}" must exist in _manifest.json`);
+    }
+  }
+
+  const built = buildSet(getBiomeSetSpec('castle', 'golden'), { manifest });
+  assert.ok(built.group instanceof THREE.Group && built.group.children.length >= 4, 'buildSet must return populated THREE.Group');
+
+  // Sight-line culler test: prop at [0, 1.6, 5] is on ray from [0,2,10] -> [0,1.4,0]; prop at [6, 0, -2] is clear
+  const cullGroup = new THREE.Group();
+  const blockingProp = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+  blockingProp.position.set(0, 1.6, 5);
+  const sideProp = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+  sideProp.position.set(6, 0, -2);
+  cullGroup.add(blockingProp, sideProp);
+  const culledCount = cullSightLineObstructions(cullGroup, [0, 2, 10], [0, 1.4, 0], 2.0);
+  assert.equal(culledCount, 1, 'Sight-line culler must hide prop within 2m of camera ray');
+  assert.equal(blockingProp.visible, false);
+  assert.equal(sideProp.visible, true);
+
+  // Unknown setSpec kit ID -> nearest by tag + warning
+  const lintSpec = validateAndPatchStoryboard(
+    {
+      duration: 4,
+      sceneShots: [
+        {
+          scene: 1,
+          start: 0,
+          end: 4,
+          camera: 'wide_establishing',
+          action: 'Idle',
+          setSpec: {
+            ground: '#78716c',
+            skyPreset: 'day',
+            fogColor: 'horizon',
+            structures: [{ kit: 'unknown_bridge_crossing_xyz', pos: [0, 0, -4], rotY: 0, scale: 1 }],
+            props: [],
+          },
+        },
+      ],
+    },
+    { modelManifest: manifest, strictWordPacing: false }
+  );
+  const repairedKit = lintSpec.state.sceneShots[0].setSpec.structures[0].kit;
+  assert.ok(manifestIds.has(repairedKit), 'Repaired kit ID must exist in _manifest.json');
+  assert.ok(repairedKit.includes('bridge'), `Nearest kit for bridge query should be a bridge piece, got ${repairedKit}`);
+  assert.ok(
+    lintSpec.report.warnings.some((w) => w.includes('unknown_bridge_crossing_xyz')),
+    'validateAndPatchStoryboard must emit warning for unknown setSpec kit ID'
+  );
+}
+
+// Phase 3 Cutout Prop Generation & Closed Puppet Config (No LLM Draw Code)
+{
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public/models/_manifest.json'), 'utf8'));
+
+  let capturedReq = null;
+  const forgedCutout = await forgeCutoutAsset('Victorian Brass Compass', {
+    openAiApiKey: 'test-key-123',
+    catalog: [{ id: 'starred_ref', imageDataUrl: 'data:image/png;base64,REFDATA' }],
+    starredIds: ['starred_ref'],
+    fetchFn: async (url, init) => {
+      capturedReq = { url, body: JSON.parse(init.body) };
+      return {
+        ok: true,
+        json: async () => ({ imageDataUrl: 'data:image/png;base64,CUTOUTPNG' }),
+      };
+    },
+  });
+  assert.ok(forgedCutout && forgedCutout.assetType === 'imageCutout');
+  assert.equal(forgedCutout.imageDataUrl, 'data:image/png;base64,CUTOUTPNG');
+  assert.equal(capturedReq.body.background, 'transparent');
+  assert.equal(capturedReq.body.output_format, 'png');
+  assert.equal(capturedReq.body.reference_image_data_url, 'data:image/png;base64,REFDATA');
+  assert.ok(capturedReq.body.prompt.includes('flat cartoon cutout, bold #1c1917 outline'));
+
+  // Offline / no-API-key fallback: missing prop -> nearest CC0 kit prop (no drawCode), character -> closed puppetConfig (no drawCode)
+  const execRes = await executeResourcePlan(
+    {
+      visualItems: [
+        {
+          canonicalKey: 'eq_brass_bridge_plaque',
+          disposition: 'GENERATE',
+          assetName: 'Stone Bridge Signpost',
+          assetRole: 'equipment',
+          requirement: { canonicalKey: 'eq_brass_bridge_plaque', assetRole: 'equipment', label: 'Bridge', promptHint: 'stone bridge arch' },
+        },
+        {
+          canonicalKey: 'char_colonel',
+          disposition: 'GENERATE',
+          assetName: 'Colonel Inspector',
+          assetRole: 'character',
+          requirement: { canonicalKey: 'char_colonel', assetRole: 'character', label: 'Colonel', promptHint: 'stern colonel with mustache and top hat' },
+        },
+      ],
+    },
+    {},
+    { catalog: [], starredSet: new Set(), visualMatches: {} },
+    { allowAiSynthesis: false, modelManifest: manifest }
+  );
+  const propRes = execRes.resolvedByKey.eq_brass_bridge_plaque;
+  assert.equal(propRes.disposition, 'KIT_FALLBACK');
+  assert.ok(propRes.kitId && manifest.some((m) => m.id === propRes.kitId), 'Offline missing prop must fall back to nearest _manifest.json kit prop');
+  const charRes = execRes.resolvedByKey.char_colonel;
+  assert.equal(charRes.disposition, 'GENERATE');
+  assert.ok(charRes.puppetConfig && charRes.puppetConfig.hat && charRes.puppetConfig.outfit, 'Generated character must emit closed puppetConfig');
+  assert.ok(execRes.generatedBlueprints.every((bp) => !bp.drawCode), 'Phase 3 must emit zero LLM/fallback drawCode');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

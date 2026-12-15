@@ -8,6 +8,7 @@ import {
   computeNarrationWeightedTimings,
   getBeatsForTemplate,
 } from '../state/sceneState.js';
+import { getBiomeSetSpec } from '../engine/setBuilder.js';
 
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1192,6 +1193,7 @@ export function buildScriptFromProposalLocally(proposal) {
       camera: dir.camera,
       action: dir.action,
       bgTheme: perSceneTheme,
+      setSpec: getBiomeSetSpec(perSceneTheme === 'city_street' ? 'city' : perSceneTheme, proposal?.mood || 'day'),
       visualCue: cue.text,
       captionText: cue.text,
       zoomStart: dir.zoomStart,

@@ -1,0 +1,5315 @@
+[
+  {
+    "id": "castle_bridge_draw",
+    "file": "/models/castle/bridge-draw.glb",
+    "tags": [
+      "castle",
+      "bridge",
+      "draw",
+      "crossing",
+      "span",
+      "river"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_bridge_straight_pillar",
+    "file": "/models/castle/bridge-straight-pillar.glb",
+    "tags": [
+      "castle",
+      "bridge",
+      "straight",
+      "pillar",
+      "crossing",
+      "span",
+      "river"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_bridge_straight",
+    "file": "/models/castle/bridge-straight.glb",
+    "tags": [
+      "castle",
+      "bridge",
+      "straight",
+      "crossing",
+      "span",
+      "river"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_door",
+    "file": "/models/castle/door.glb",
+    "tags": [
+      "castle",
+      "door"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_flag_banner_long",
+    "file": "/models/castle/flag-banner-long.glb",
+    "tags": [
+      "castle",
+      "flag",
+      "banner",
+      "long"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_flag_banner_short",
+    "file": "/models/castle/flag-banner-short.glb",
+    "tags": [
+      "castle",
+      "flag",
+      "banner",
+      "short"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_flag_pennant",
+    "file": "/models/castle/flag-pennant.glb",
+    "tags": [
+      "castle",
+      "flag",
+      "pennant"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_flag_wide",
+    "file": "/models/castle/flag-wide.glb",
+    "tags": [
+      "castle",
+      "flag",
+      "wide"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_flag",
+    "file": "/models/castle/flag.glb",
+    "tags": [
+      "castle",
+      "flag"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_gate",
+    "file": "/models/castle/gate.glb",
+    "tags": [
+      "castle",
+      "gate"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_ground_hills",
+    "file": "/models/castle/ground-hills.glb",
+    "tags": [
+      "castle",
+      "ground",
+      "hills"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_ground",
+    "file": "/models/castle/ground.glb",
+    "tags": [
+      "castle",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_metal_gate",
+    "file": "/models/castle/metal-gate.glb",
+    "tags": [
+      "castle",
+      "metal",
+      "gate"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_rocks_large",
+    "file": "/models/castle/rocks-large.glb",
+    "tags": [
+      "castle",
+      "rocks",
+      "large",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "castle_rocks_small",
+    "file": "/models/castle/rocks-small.glb",
+    "tags": [
+      "castle",
+      "rocks",
+      "small",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_siege_ballista_demolished",
+    "file": "/models/castle/siege-ballista-demolished.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "ballista",
+      "demolished"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_ballista",
+    "file": "/models/castle/siege-ballista.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "ballista"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_catapult_demolished",
+    "file": "/models/castle/siege-catapult-demolished.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "catapult",
+      "demolished"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_catapult",
+    "file": "/models/castle/siege-catapult.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "catapult"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_ram_demolished",
+    "file": "/models/castle/siege-ram-demolished.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "ram",
+      "demolished"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_ram",
+    "file": "/models/castle/siege-ram.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "ram"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_tower_demolished",
+    "file": "/models/castle/siege-tower-demolished.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "tower",
+      "demolished",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_tower",
+    "file": "/models/castle/siege-tower.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "tower",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_trebuchet_demolished",
+    "file": "/models/castle/siege-trebuchet-demolished.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "trebuchet",
+      "demolished"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_siege_trebuchet",
+    "file": "/models/castle/siege-trebuchet.glb",
+    "tags": [
+      "castle",
+      "siege",
+      "trebuchet"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_stairs_stone_square",
+    "file": "/models/castle/stairs-stone-square.glb",
+    "tags": [
+      "castle",
+      "stairs",
+      "stone",
+      "square"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_stairs_stone",
+    "file": "/models/castle/stairs-stone.glb",
+    "tags": [
+      "castle",
+      "stairs",
+      "stone"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_tower_base",
+    "file": "/models/castle/tower-base.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "base",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_hexagon_base",
+    "file": "/models/castle/tower-hexagon-base.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "hexagon",
+      "base",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_hexagon_mid",
+    "file": "/models/castle/tower-hexagon-mid.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "hexagon",
+      "mid",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_hexagon_roof_secondary",
+    "file": "/models/castle/tower-hexagon-roof-secondary.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "hexagon",
+      "roof",
+      "secondary",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_hexagon_roof",
+    "file": "/models/castle/tower-hexagon-roof.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "hexagon",
+      "roof",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_hexagon_top_wood",
+    "file": "/models/castle/tower-hexagon-top-wood.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "hexagon",
+      "top",
+      "wood",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_hexagon_top",
+    "file": "/models/castle/tower-hexagon-top.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "hexagon",
+      "top",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_slant_roof",
+    "file": "/models/castle/tower-slant-roof.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "slant",
+      "roof",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_arch",
+    "file": "/models/castle/tower-square-arch.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "arch",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_base_border",
+    "file": "/models/castle/tower-square-base-border.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "base",
+      "border",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_base_color",
+    "file": "/models/castle/tower-square-base-color.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "base",
+      "color",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_base",
+    "file": "/models/castle/tower-square-base.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "base",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_mid_color",
+    "file": "/models/castle/tower-square-mid-color.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "mid",
+      "color",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_mid_door",
+    "file": "/models/castle/tower-square-mid-door.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "mid",
+      "door",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_mid_open_simple",
+    "file": "/models/castle/tower-square-mid-open-simple.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "mid",
+      "open",
+      "simple",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_mid_open",
+    "file": "/models/castle/tower-square-mid-open.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "mid",
+      "open",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_mid_windows",
+    "file": "/models/castle/tower-square-mid-windows.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "mid",
+      "windows",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_mid",
+    "file": "/models/castle/tower-square-mid.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "mid",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_roof",
+    "file": "/models/castle/tower-square-roof.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "roof",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_top_color",
+    "file": "/models/castle/tower-square-top-color.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "top",
+      "color",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_top_roof_high_windows",
+    "file": "/models/castle/tower-square-top-roof-high-windows.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "top",
+      "roof",
+      "high",
+      "windows",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_top_roof_high",
+    "file": "/models/castle/tower-square-top-roof-high.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "top",
+      "roof",
+      "high",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_top_roof_rounded",
+    "file": "/models/castle/tower-square-top-roof-rounded.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "top",
+      "roof",
+      "rounded",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_top_roof",
+    "file": "/models/castle/tower-square-top-roof.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "top",
+      "roof",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square_top",
+    "file": "/models/castle/tower-square-top.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "top",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_square",
+    "file": "/models/castle/tower-square.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "square",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tower_top",
+    "file": "/models/castle/tower-top.glb",
+    "tags": [
+      "castle",
+      "tower",
+      "top",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_tree_large",
+    "file": "/models/castle/tree-large.glb",
+    "tags": [
+      "castle",
+      "tree",
+      "large",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_tree_log",
+    "file": "/models/castle/tree-log.glb",
+    "tags": [
+      "castle",
+      "tree",
+      "log",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_tree_small",
+    "file": "/models/castle/tree-small.glb",
+    "tags": [
+      "castle",
+      "tree",
+      "small",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_tree_trunk",
+    "file": "/models/castle/tree-trunk.glb",
+    "tags": [
+      "castle",
+      "tree",
+      "trunk",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "castle_wall_corner_half_tower",
+    "file": "/models/castle/wall-corner-half-tower.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "corner",
+      "half",
+      "tower",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_corner_half",
+    "file": "/models/castle/wall-corner-half.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "corner",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_corner_slant",
+    "file": "/models/castle/wall-corner-slant.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "corner",
+      "slant",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_corner",
+    "file": "/models/castle/wall-corner.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "corner",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_doorway",
+    "file": "/models/castle/wall-doorway.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "doorway",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_half_modular",
+    "file": "/models/castle/wall-half-modular.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "half",
+      "modular",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_half",
+    "file": "/models/castle/wall-half.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_narrow_corner",
+    "file": "/models/castle/wall-narrow-corner.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "narrow",
+      "corner",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_narrow_gate",
+    "file": "/models/castle/wall-narrow-gate.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "narrow",
+      "gate",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_narrow_stairs_rail",
+    "file": "/models/castle/wall-narrow-stairs-rail.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "narrow",
+      "stairs",
+      "rail",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_narrow_stairs",
+    "file": "/models/castle/wall-narrow-stairs.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "narrow",
+      "stairs",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_narrow_wood_fence",
+    "file": "/models/castle/wall-narrow-wood-fence.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "narrow",
+      "wood",
+      "fence",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_narrow_wood",
+    "file": "/models/castle/wall-narrow-wood.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "narrow",
+      "wood",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_narrow",
+    "file": "/models/castle/wall-narrow.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "narrow",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_pillar",
+    "file": "/models/castle/wall-pillar.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "pillar",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_stud",
+    "file": "/models/castle/wall-stud.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "stud",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall_to_narrow",
+    "file": "/models/castle/wall-to-narrow.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "to",
+      "narrow",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "castle_wall",
+    "file": "/models/castle/wall.glb",
+    "tags": [
+      "castle",
+      "wall",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Castle Kit (2.0)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_building_garage",
+    "file": "/models/city/building-garage.glb",
+    "tags": [
+      "city",
+      "building",
+      "garage",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_building_small_a",
+    "file": "/models/city/building-small-a.glb",
+    "tags": [
+      "city",
+      "building",
+      "small",
+      "a",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_building_small_b",
+    "file": "/models/city/building-small-b.glb",
+    "tags": [
+      "city",
+      "building",
+      "small",
+      "b",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_building_small_c",
+    "file": "/models/city/building-small-c.glb",
+    "tags": [
+      "city",
+      "building",
+      "small",
+      "c",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_building_small_d",
+    "file": "/models/city/building-small-d.glb",
+    "tags": [
+      "city",
+      "building",
+      "small",
+      "d",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_grass_trees_tall",
+    "file": "/models/city/grass-trees-tall.glb",
+    "tags": [
+      "city",
+      "grass",
+      "trees",
+      "tall",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "city_grass_trees",
+    "file": "/models/city/grass-trees.glb",
+    "tags": [
+      "city",
+      "grass",
+      "trees",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "city_grass",
+    "file": "/models/city/grass.glb",
+    "tags": [
+      "city",
+      "grass",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "city_pavement_fountain",
+    "file": "/models/city/pavement-fountain.glb",
+    "tags": [
+      "city",
+      "pavement",
+      "fountain",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_pavement",
+    "file": "/models/city/pavement.glb",
+    "tags": [
+      "city",
+      "pavement",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "city_road_corner",
+    "file": "/models/city/road-corner.glb",
+    "tags": [
+      "city",
+      "road",
+      "corner",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_road_intersection",
+    "file": "/models/city/road-intersection.glb",
+    "tags": [
+      "city",
+      "road",
+      "intersection",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_road_split",
+    "file": "/models/city/road-split.glb",
+    "tags": [
+      "city",
+      "road",
+      "split",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_road_straight_lightposts",
+    "file": "/models/city/road-straight-lightposts.glb",
+    "tags": [
+      "city",
+      "road",
+      "straight",
+      "lightposts",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "city_road_straight",
+    "file": "/models/city/road-straight.glb",
+    "tags": [
+      "city",
+      "road",
+      "straight",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl City Builder Starter Kit (CC0 models)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_ambulance",
+    "file": "/models/car/ambulance.glb",
+    "tags": [
+      "car",
+      "ambulance"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_balcony_wall_fence",
+    "file": "/models/car/balcony-wall-fence.glb",
+    "tags": [
+      "car",
+      "balcony",
+      "wall",
+      "fence",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_balcony_wall",
+    "file": "/models/car/balcony-wall.glb",
+    "tags": [
+      "car",
+      "balcony",
+      "wall",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_banner_green",
+    "file": "/models/car/banner-green.glb",
+    "tags": [
+      "car",
+      "banner",
+      "green"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_banner_red",
+    "file": "/models/car/banner-red.glb",
+    "tags": [
+      "car",
+      "banner",
+      "red"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_blade",
+    "file": "/models/car/blade.glb",
+    "tags": [
+      "car",
+      "blade"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_box",
+    "file": "/models/car/box.glb",
+    "tags": [
+      "car",
+      "box"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_building_type_a",
+    "file": "/models/car/building-type-a.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "a",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_b",
+    "file": "/models/car/building-type-b.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "b",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_c",
+    "file": "/models/car/building-type-c.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "c",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_d",
+    "file": "/models/car/building-type-d.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "d",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_e",
+    "file": "/models/car/building-type-e.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "e",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_f",
+    "file": "/models/car/building-type-f.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "f",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_g",
+    "file": "/models/car/building-type-g.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "g",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_h",
+    "file": "/models/car/building-type-h.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "h",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_i",
+    "file": "/models/car/building-type-i.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "i",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_j",
+    "file": "/models/car/building-type-j.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "j",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_k",
+    "file": "/models/car/building-type-k.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "k",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_l",
+    "file": "/models/car/building-type-l.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "l",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_m",
+    "file": "/models/car/building-type-m.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "m",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_n",
+    "file": "/models/car/building-type-n.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "n",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_o",
+    "file": "/models/car/building-type-o.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "o",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_p",
+    "file": "/models/car/building-type-p.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "p",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_q",
+    "file": "/models/car/building-type-q.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "q",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_r",
+    "file": "/models/car/building-type-r.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "r",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_s",
+    "file": "/models/car/building-type-s.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "s",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_t",
+    "file": "/models/car/building-type-t.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "t",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_building_type_u",
+    "file": "/models/car/building-type-u.glb",
+    "tags": [
+      "car",
+      "building",
+      "type",
+      "u",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_cart_high",
+    "file": "/models/car/cart-high.glb",
+    "tags": [
+      "car",
+      "cart",
+      "high"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_cart",
+    "file": "/models/car/cart.glb",
+    "tags": [
+      "car",
+      "cart"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_chimney_base",
+    "file": "/models/car/chimney-base.glb",
+    "tags": [
+      "car",
+      "chimney",
+      "base"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_chimney_top",
+    "file": "/models/car/chimney-top.glb",
+    "tags": [
+      "car",
+      "chimney",
+      "top"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_chimney",
+    "file": "/models/car/chimney.glb",
+    "tags": [
+      "car",
+      "chimney"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_cone_flat",
+    "file": "/models/car/cone-flat.glb",
+    "tags": [
+      "car",
+      "cone",
+      "flat"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_cone",
+    "file": "/models/car/cone.glb",
+    "tags": [
+      "car",
+      "cone"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_delivery_flat",
+    "file": "/models/car/delivery-flat.glb",
+    "tags": [
+      "car",
+      "delivery",
+      "flat"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_delivery",
+    "file": "/models/car/delivery.glb",
+    "tags": [
+      "car",
+      "delivery"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_driveway_long",
+    "file": "/models/car/driveway-long.glb",
+    "tags": [
+      "car",
+      "driveway",
+      "long"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_driveway_short",
+    "file": "/models/car/driveway-short.glb",
+    "tags": [
+      "car",
+      "driveway",
+      "short"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_1x2",
+    "file": "/models/car/fence-1x2.glb",
+    "tags": [
+      "car",
+      "fence",
+      "1x2"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_1x3",
+    "file": "/models/car/fence-1x3.glb",
+    "tags": [
+      "car",
+      "fence",
+      "1x3"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_1x4",
+    "file": "/models/car/fence-1x4.glb",
+    "tags": [
+      "car",
+      "fence",
+      "1x4"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_2x2",
+    "file": "/models/car/fence-2x2.glb",
+    "tags": [
+      "car",
+      "fence",
+      "2x2"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_2x3",
+    "file": "/models/car/fence-2x3.glb",
+    "tags": [
+      "car",
+      "fence",
+      "2x3"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_3x2",
+    "file": "/models/car/fence-3x2.glb",
+    "tags": [
+      "car",
+      "fence",
+      "3x2"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_3x3",
+    "file": "/models/car/fence-3x3.glb",
+    "tags": [
+      "car",
+      "fence",
+      "3x3"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_broken",
+    "file": "/models/car/fence-broken.glb",
+    "tags": [
+      "car",
+      "fence",
+      "broken"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_curved",
+    "file": "/models/car/fence-curved.glb",
+    "tags": [
+      "car",
+      "fence",
+      "curved"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence_gate",
+    "file": "/models/car/fence-gate.glb",
+    "tags": [
+      "car",
+      "fence",
+      "gate"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fence_low",
+    "file": "/models/car/fence-low.glb",
+    "tags": [
+      "car",
+      "fence",
+      "low"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_fence",
+    "file": "/models/car/fence.glb",
+    "tags": [
+      "car",
+      "fence"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_firetruck",
+    "file": "/models/car/firetruck.glb",
+    "tags": [
+      "car",
+      "firetruck"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_fountain_center",
+    "file": "/models/car/fountain-center.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "center"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_corner_inner_square",
+    "file": "/models/car/fountain-corner-inner-square.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "corner",
+      "inner",
+      "square"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_corner_inner",
+    "file": "/models/car/fountain-corner-inner.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "corner",
+      "inner"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_corner",
+    "file": "/models/car/fountain-corner.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "corner"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_curved",
+    "file": "/models/car/fountain-curved.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "curved"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_edge",
+    "file": "/models/car/fountain-edge.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "edge"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_round_detail",
+    "file": "/models/car/fountain-round-detail.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "round",
+      "detail"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_round",
+    "file": "/models/car/fountain-round.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "round"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_square_detail",
+    "file": "/models/car/fountain-square-detail.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "square",
+      "detail"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_fountain_square",
+    "file": "/models/car/fountain-square.glb",
+    "tags": [
+      "car",
+      "fountain",
+      "square"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_garbage_truck",
+    "file": "/models/car/garbage-truck.glb",
+    "tags": [
+      "car",
+      "garbage",
+      "truck"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_hatchback_sports",
+    "file": "/models/car/hatchback-sports.glb",
+    "tags": [
+      "car",
+      "hatchback",
+      "sports"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_hedge_curved",
+    "file": "/models/car/hedge-curved.glb",
+    "tags": [
+      "car",
+      "hedge",
+      "curved"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_hedge_gate",
+    "file": "/models/car/hedge-gate.glb",
+    "tags": [
+      "car",
+      "hedge",
+      "gate"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_hedge_large_curved",
+    "file": "/models/car/hedge-large-curved.glb",
+    "tags": [
+      "car",
+      "hedge",
+      "large",
+      "curved"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_hedge_large_gate",
+    "file": "/models/car/hedge-large-gate.glb",
+    "tags": [
+      "car",
+      "hedge",
+      "large",
+      "gate"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_hedge_large",
+    "file": "/models/car/hedge-large.glb",
+    "tags": [
+      "car",
+      "hedge",
+      "large"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_hedge",
+    "file": "/models/car/hedge.glb",
+    "tags": [
+      "car",
+      "hedge"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_kart_oobi",
+    "file": "/models/car/kart-oobi.glb",
+    "tags": [
+      "car",
+      "kart",
+      "oobi"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_kart_oodi",
+    "file": "/models/car/kart-oodi.glb",
+    "tags": [
+      "car",
+      "kart",
+      "oodi"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_kart_ooli",
+    "file": "/models/car/kart-ooli.glb",
+    "tags": [
+      "car",
+      "kart",
+      "ooli"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_kart_oopi",
+    "file": "/models/car/kart-oopi.glb",
+    "tags": [
+      "car",
+      "kart",
+      "oopi"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_kart_oozi",
+    "file": "/models/car/kart-oozi.glb",
+    "tags": [
+      "car",
+      "kart",
+      "oozi"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_lantern",
+    "file": "/models/car/lantern.glb",
+    "tags": [
+      "car",
+      "lantern"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_overhang",
+    "file": "/models/car/overhang.glb",
+    "tags": [
+      "car",
+      "overhang"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_path_long",
+    "file": "/models/car/path-long.glb",
+    "tags": [
+      "car",
+      "path",
+      "long"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_path_short",
+    "file": "/models/car/path-short.glb",
+    "tags": [
+      "car",
+      "path",
+      "short"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_path_stones_long",
+    "file": "/models/car/path-stones-long.glb",
+    "tags": [
+      "car",
+      "path",
+      "stones",
+      "long"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_path_stones_messy",
+    "file": "/models/car/path-stones-messy.glb",
+    "tags": [
+      "car",
+      "path",
+      "stones",
+      "messy"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_path_stones_short",
+    "file": "/models/car/path-stones-short.glb",
+    "tags": [
+      "car",
+      "path",
+      "stones",
+      "short"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_pillar_stone",
+    "file": "/models/car/pillar-stone.glb",
+    "tags": [
+      "car",
+      "pillar",
+      "stone"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_pillar_wood",
+    "file": "/models/car/pillar-wood.glb",
+    "tags": [
+      "car",
+      "pillar",
+      "wood"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_planks_half",
+    "file": "/models/car/planks-half.glb",
+    "tags": [
+      "car",
+      "planks",
+      "half"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_planks_opening",
+    "file": "/models/car/planks-opening.glb",
+    "tags": [
+      "car",
+      "planks",
+      "opening"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_planks",
+    "file": "/models/car/planks.glb",
+    "tags": [
+      "car",
+      "planks"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_planter",
+    "file": "/models/car/planter.glb",
+    "tags": [
+      "car",
+      "planter"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_poles_horizontal",
+    "file": "/models/car/poles-horizontal.glb",
+    "tags": [
+      "car",
+      "poles",
+      "horizontal"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_poles",
+    "file": "/models/car/poles.glb",
+    "tags": [
+      "car",
+      "poles"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_police",
+    "file": "/models/car/police.glb",
+    "tags": [
+      "car",
+      "police"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_race_future",
+    "file": "/models/car/race-future.glb",
+    "tags": [
+      "car",
+      "race",
+      "future"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_race",
+    "file": "/models/car/race.glb",
+    "tags": [
+      "car",
+      "race"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_road_bend",
+    "file": "/models/car/road-bend.glb",
+    "tags": [
+      "car",
+      "road",
+      "bend",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road_corner_inner",
+    "file": "/models/car/road-corner-inner.glb",
+    "tags": [
+      "car",
+      "road",
+      "corner",
+      "inner",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road_corner",
+    "file": "/models/car/road-corner.glb",
+    "tags": [
+      "car",
+      "road",
+      "corner",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road_curb_end",
+    "file": "/models/car/road-curb-end.glb",
+    "tags": [
+      "car",
+      "road",
+      "curb",
+      "end",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road_curb",
+    "file": "/models/car/road-curb.glb",
+    "tags": [
+      "car",
+      "road",
+      "curb",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road_edge_slope",
+    "file": "/models/car/road-edge-slope.glb",
+    "tags": [
+      "car",
+      "road",
+      "edge",
+      "slope",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road_edge",
+    "file": "/models/car/road-edge.glb",
+    "tags": [
+      "car",
+      "road",
+      "edge",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road_slope",
+    "file": "/models/car/road-slope.glb",
+    "tags": [
+      "car",
+      "road",
+      "slope",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_road",
+    "file": "/models/car/road.glb",
+    "tags": [
+      "car",
+      "road",
+      "street",
+      "ground"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_rock_large",
+    "file": "/models/car/rock-large.glb",
+    "tags": [
+      "car",
+      "rock",
+      "large"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_rock_small",
+    "file": "/models/car/rock-small.glb",
+    "tags": [
+      "car",
+      "rock",
+      "small"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_rock_wide",
+    "file": "/models/car/rock-wide.glb",
+    "tags": [
+      "car",
+      "rock",
+      "wide"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_roof",
+    "file": "/models/car/roof.glb",
+    "tags": [
+      "car",
+      "roof"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_sedan_sports",
+    "file": "/models/car/sedan-sports.glb",
+    "tags": [
+      "car",
+      "sedan",
+      "sports"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_sedan",
+    "file": "/models/car/sedan.glb",
+    "tags": [
+      "car",
+      "sedan"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_stairs_full_corner_inner",
+    "file": "/models/car/stairs-full-corner-inner.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "full",
+      "corner",
+      "inner"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_full_corner_outer",
+    "file": "/models/car/stairs-full-corner-outer.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "full",
+      "corner",
+      "outer"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_full",
+    "file": "/models/car/stairs-full.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "full"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_stone_corner",
+    "file": "/models/car/stairs-stone-corner.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "stone",
+      "corner"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_stone_handrail",
+    "file": "/models/car/stairs-stone-handrail.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "stone",
+      "handrail"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_stone_round",
+    "file": "/models/car/stairs-stone-round.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "stone",
+      "round"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_stone",
+    "file": "/models/car/stairs-stone.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "stone"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_wide_stone_handrail",
+    "file": "/models/car/stairs-wide-stone-handrail.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "wide",
+      "stone",
+      "handrail"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_wide_stone",
+    "file": "/models/car/stairs-wide-stone.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "wide",
+      "stone"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_wide_wood_handrail",
+    "file": "/models/car/stairs-wide-wood-handrail.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "wide",
+      "wood",
+      "handrail"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_wide_wood",
+    "file": "/models/car/stairs-wide-wood.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "wide",
+      "wood"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_wood_handrail",
+    "file": "/models/car/stairs-wood-handrail.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "wood",
+      "handrail"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stairs_wood",
+    "file": "/models/car/stairs-wood.glb",
+    "tags": [
+      "car",
+      "stairs",
+      "wood"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stall_bench",
+    "file": "/models/car/stall-bench.glb",
+    "tags": [
+      "car",
+      "stall",
+      "bench"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stall_green",
+    "file": "/models/car/stall-green.glb",
+    "tags": [
+      "car",
+      "stall",
+      "green"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stall_red",
+    "file": "/models/car/stall-red.glb",
+    "tags": [
+      "car",
+      "stall",
+      "red"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stall_stool",
+    "file": "/models/car/stall-stool.glb",
+    "tags": [
+      "car",
+      "stall",
+      "stool"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_stall",
+    "file": "/models/car/stall.glb",
+    "tags": [
+      "car",
+      "stall"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_suv_luxury",
+    "file": "/models/car/suv-luxury.glb",
+    "tags": [
+      "car",
+      "suv",
+      "luxury"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_suv",
+    "file": "/models/car/suv.glb",
+    "tags": [
+      "car",
+      "suv"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_taxi",
+    "file": "/models/car/taxi.glb",
+    "tags": [
+      "car",
+      "taxi"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_tractor_police",
+    "file": "/models/car/tractor-police.glb",
+    "tags": [
+      "car",
+      "tractor",
+      "police"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_tractor_shovel",
+    "file": "/models/car/tractor-shovel.glb",
+    "tags": [
+      "car",
+      "tractor",
+      "shovel"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_tractor",
+    "file": "/models/car/tractor.glb",
+    "tags": [
+      "car",
+      "tractor"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_tree_crooked",
+    "file": "/models/car/tree-crooked.glb",
+    "tags": [
+      "car",
+      "tree",
+      "crooked",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_tree_high_crooked",
+    "file": "/models/car/tree-high-crooked.glb",
+    "tags": [
+      "car",
+      "tree",
+      "high",
+      "crooked",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_tree_high_round",
+    "file": "/models/car/tree-high-round.glb",
+    "tags": [
+      "car",
+      "tree",
+      "high",
+      "round",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_tree_high",
+    "file": "/models/car/tree-high.glb",
+    "tags": [
+      "car",
+      "tree",
+      "high",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_tree_large",
+    "file": "/models/car/tree-large.glb",
+    "tags": [
+      "car",
+      "tree",
+      "large",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_tree_small",
+    "file": "/models/car/tree-small.glb",
+    "tags": [
+      "car",
+      "tree",
+      "small",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_tree",
+    "file": "/models/car/tree.glb",
+    "tags": [
+      "car",
+      "tree",
+      "nature",
+      "terrain"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_truck_flat",
+    "file": "/models/car/truck-flat.glb",
+    "tags": [
+      "car",
+      "truck",
+      "flat"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_truck",
+    "file": "/models/car/truck.glb",
+    "tags": [
+      "car",
+      "truck"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_van",
+    "file": "/models/car/van.glb",
+    "tags": [
+      "car",
+      "van"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      2.4,
+      3.6
+    ],
+    "heightM": 2.2
+  },
+  {
+    "id": "car_wall_arch_top_detail",
+    "file": "/models/car/wall-arch-top-detail.glb",
+    "tags": [
+      "car",
+      "wall",
+      "arch",
+      "top",
+      "detail",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_arch_top",
+    "file": "/models/car/wall-arch-top.glb",
+    "tags": [
+      "car",
+      "wall",
+      "arch",
+      "top",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_arch",
+    "file": "/models/car/wall-arch.glb",
+    "tags": [
+      "car",
+      "wall",
+      "arch",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_block_half",
+    "file": "/models/car/wall-block-half.glb",
+    "tags": [
+      "car",
+      "wall",
+      "block",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_block",
+    "file": "/models/car/wall-block.glb",
+    "tags": [
+      "car",
+      "wall",
+      "block",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_broken",
+    "file": "/models/car/wall-broken.glb",
+    "tags": [
+      "car",
+      "wall",
+      "broken",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_corner_detail",
+    "file": "/models/car/wall-corner-detail.glb",
+    "tags": [
+      "car",
+      "wall",
+      "corner",
+      "detail",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_corner_diagonal_half",
+    "file": "/models/car/wall-corner-diagonal-half.glb",
+    "tags": [
+      "car",
+      "wall",
+      "corner",
+      "diagonal",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_corner_diagonal",
+    "file": "/models/car/wall-corner-diagonal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "corner",
+      "diagonal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_corner_edge",
+    "file": "/models/car/wall-corner-edge.glb",
+    "tags": [
+      "car",
+      "wall",
+      "corner",
+      "edge",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_corner",
+    "file": "/models/car/wall-corner.glb",
+    "tags": [
+      "car",
+      "wall",
+      "corner",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_curved",
+    "file": "/models/car/wall-curved.glb",
+    "tags": [
+      "car",
+      "wall",
+      "curved",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_detail_cross",
+    "file": "/models/car/wall-detail-cross.glb",
+    "tags": [
+      "car",
+      "wall",
+      "detail",
+      "cross",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_detail_diagonal",
+    "file": "/models/car/wall-detail-diagonal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "detail",
+      "diagonal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_detail_horizontal",
+    "file": "/models/car/wall-detail-horizontal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "detail",
+      "horizontal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_diagonal",
+    "file": "/models/car/wall-diagonal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "diagonal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_door",
+    "file": "/models/car/wall-door.glb",
+    "tags": [
+      "car",
+      "wall",
+      "door",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_doorway_base",
+    "file": "/models/car/wall-doorway-base.glb",
+    "tags": [
+      "car",
+      "wall",
+      "doorway",
+      "base",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_doorway_round",
+    "file": "/models/car/wall-doorway-round.glb",
+    "tags": [
+      "car",
+      "wall",
+      "doorway",
+      "round",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_doorway_square_wide_curved",
+    "file": "/models/car/wall-doorway-square-wide-curved.glb",
+    "tags": [
+      "car",
+      "wall",
+      "doorway",
+      "square",
+      "wide",
+      "curved",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_doorway_square_wide",
+    "file": "/models/car/wall-doorway-square-wide.glb",
+    "tags": [
+      "car",
+      "wall",
+      "doorway",
+      "square",
+      "wide",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_doorway_square",
+    "file": "/models/car/wall-doorway-square.glb",
+    "tags": [
+      "car",
+      "wall",
+      "doorway",
+      "square",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_half",
+    "file": "/models/car/wall-half.glb",
+    "tags": [
+      "car",
+      "wall",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_rounded",
+    "file": "/models/car/wall-rounded.glb",
+    "tags": [
+      "car",
+      "wall",
+      "rounded",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_side",
+    "file": "/models/car/wall-side.glb",
+    "tags": [
+      "car",
+      "wall",
+      "side",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_slope",
+    "file": "/models/car/wall-slope.glb",
+    "tags": [
+      "car",
+      "wall",
+      "slope",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_window_glass",
+    "file": "/models/car/wall-window-glass.glb",
+    "tags": [
+      "car",
+      "wall",
+      "window",
+      "glass",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_window_round",
+    "file": "/models/car/wall-window-round.glb",
+    "tags": [
+      "car",
+      "wall",
+      "window",
+      "round",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_window_shutters",
+    "file": "/models/car/wall-window-shutters.glb",
+    "tags": [
+      "car",
+      "wall",
+      "window",
+      "shutters",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_window_small",
+    "file": "/models/car/wall-window-small.glb",
+    "tags": [
+      "car",
+      "wall",
+      "window",
+      "small",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_window_stone",
+    "file": "/models/car/wall-window-stone.glb",
+    "tags": [
+      "car",
+      "wall",
+      "window",
+      "stone",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_arch_top_detail",
+    "file": "/models/car/wall-wood-arch-top-detail.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "arch",
+      "top",
+      "detail",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_arch_top",
+    "file": "/models/car/wall-wood-arch-top.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "arch",
+      "top",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_arch",
+    "file": "/models/car/wall-wood-arch.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "arch",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_block_half",
+    "file": "/models/car/wall-wood-block-half.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "block",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_block",
+    "file": "/models/car/wall-wood-block.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "block",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_broken",
+    "file": "/models/car/wall-wood-broken.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "broken",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_corner_diagonal_half",
+    "file": "/models/car/wall-wood-corner-diagonal-half.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "corner",
+      "diagonal",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_corner_diagonal",
+    "file": "/models/car/wall-wood-corner-diagonal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "corner",
+      "diagonal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_corner_edge",
+    "file": "/models/car/wall-wood-corner-edge.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "corner",
+      "edge",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_corner",
+    "file": "/models/car/wall-wood-corner.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "corner",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_curved",
+    "file": "/models/car/wall-wood-curved.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "curved",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_detail_cross",
+    "file": "/models/car/wall-wood-detail-cross.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "detail",
+      "cross",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_detail_diagonal",
+    "file": "/models/car/wall-wood-detail-diagonal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "detail",
+      "diagonal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_detail_horizontal",
+    "file": "/models/car/wall-wood-detail-horizontal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "detail",
+      "horizontal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_diagonal",
+    "file": "/models/car/wall-wood-diagonal.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "diagonal",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_door",
+    "file": "/models/car/wall-wood-door.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "door",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_doorway_base",
+    "file": "/models/car/wall-wood-doorway-base.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "doorway",
+      "base",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_doorway_round",
+    "file": "/models/car/wall-wood-doorway-round.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "doorway",
+      "round",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_doorway_square_wide_curved",
+    "file": "/models/car/wall-wood-doorway-square-wide-curved.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "doorway",
+      "square",
+      "wide",
+      "curved",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_doorway_square_wide",
+    "file": "/models/car/wall-wood-doorway-square-wide.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "doorway",
+      "square",
+      "wide",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_doorway_square",
+    "file": "/models/car/wall-wood-doorway-square.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "doorway",
+      "square",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_half",
+    "file": "/models/car/wall-wood-half.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "half",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_rounded",
+    "file": "/models/car/wall-wood-rounded.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "rounded",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_side",
+    "file": "/models/car/wall-wood-side.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "side",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_slope",
+    "file": "/models/car/wall-wood-slope.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "slope",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_window_glass",
+    "file": "/models/car/wall-wood-window-glass.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "window",
+      "glass",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_window_round",
+    "file": "/models/car/wall-wood-window-round.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "window",
+      "round",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_window_shutters",
+    "file": "/models/car/wall-wood-window-shutters.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "window",
+      "shutters",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_window_small",
+    "file": "/models/car/wall-wood-window-small.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "window",
+      "small",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood_window_stone",
+    "file": "/models/car/wall-wood-window-stone.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "window",
+      "stone",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall_wood",
+    "file": "/models/car/wall-wood.glb",
+    "tags": [
+      "car",
+      "wall",
+      "wood",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_wall",
+    "file": "/models/car/wall.glb",
+    "tags": [
+      "car",
+      "wall",
+      "structure",
+      "architecture"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      4,
+      4
+    ],
+    "heightM": 4.5
+  },
+  {
+    "id": "car_watermill_wide",
+    "file": "/models/car/watermill-wide.glb",
+    "tags": [
+      "car",
+      "watermill",
+      "wide"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_watermill",
+    "file": "/models/car/watermill.glb",
+    "tags": [
+      "car",
+      "watermill"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_wheel",
+    "file": "/models/car/wheel.glb",
+    "tags": [
+      "car",
+      "wheel"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  },
+  {
+    "id": "car_windmill",
+    "file": "/models/car/windmill.glb",
+    "tags": [
+      "car",
+      "windmill"
+    ],
+    "licence": "CC0-1.0",
+    "source": "Kenney.nl Car Kit (3.1)",
+    "footprintM": [
+      1.2,
+      1.2
+    ],
+    "heightM": 1.2
+  }
+]

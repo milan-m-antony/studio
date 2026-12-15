@@ -3,6 +3,7 @@ import { validateAndPatchStoryboard } from '../director/validateStoryboard.js';
 import { renderMixedSceneAudio } from '../engine/audioMixer.js';
 import { resolveStoryboardSfx } from '../engine/sfxResolver.js';
 import { getStageMetrics, preloadHybridSceneAssets, renderAt } from '../engine/timeline.js';
+import { getBiomeSetSpec, loadModelManifest, preloadSetModels } from '../engine/setBuilder.js';
 import { clampNumber, syncShotLocksAndHashes } from '../state/sceneState.js';
 
 const AVC_CANDIDATES = ['avc1.4d002a', 'avc1.42001f', 'avc1.640028', 'avc1.42E01E'];
@@ -296,9 +297,16 @@ export async function exportProceduralMp4({
     height,
     stage: 'Preparing Lit 3D Cutout layers & audio...',
   });
+  const setSpecsToPreload = [
+    state.setSpec || getBiomeSetSpec(state.sceneTheme || state.biome || 'western', state.mood || 'day'),
+    ...(Array.isArray(state.sceneShots) ? state.sceneShots.map((s) => s?.setSpec).filter(Boolean) : []),
+  ];
   await Promise.race([
-    preloadHybridSceneAssets(state),
-    new Promise((resolve) => setTimeout(resolve, 4000)),
+    Promise.all([
+      preloadHybridSceneAssets(state),
+      loadModelManifest().then(() => preloadSetModels(setSpecsToPreload)),
+    ]),
+    new Promise((resolve) => setTimeout(resolve, 6000)),
   ]);
 
   let mixedAudioBuffer = preMixedAudioBuffer || ttsAudioBuffer;

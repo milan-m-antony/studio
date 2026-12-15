@@ -1,0 +1,59 @@
+import type * as THREE from 'three';
+
+export interface ModelManifestEntry {
+  id: string;
+  file: string;
+  tags: string[];
+  licence: string;
+  source: string;
+  footprintM: [number, number];
+  heightM: number;
+}
+
+export interface SetSpecPlacement {
+  kit: string;
+  pos: [number, number, number];
+  rotY?: number;
+  scale?: number;
+}
+
+export interface SetSpec {
+  ground: string;
+  skyPreset: 'day' | 'golden' | 'night';
+  fogColor: string;
+  structures: SetSpecPlacement[];
+  props: SetSpecPlacement[];
+}
+
+export function muteToToonPalette(colorLike: THREE.ColorRepresentation, matName?: string): THREE.Color;
+export function applyMutedToonMaterials<T extends THREE.Object3D>(rootObj: T): T;
+export function setModelManifest(entries: ModelManifestEntry[]): ModelManifestEntry[];
+export function getModelManifestSync(): ModelManifestEntry[];
+export function loadModelManifest(explicitEntries?: ModelManifestEntry[] | null): Promise<ModelManifestEntry[]>;
+export function extractKitIdsFromSetSpec(setSpec: Partial<SetSpec> | null | undefined): string[];
+export function preloadSetModels(
+  setSpecsOrIds: SetSpec | Array<SetSpec | string>,
+  manifestOverride?: ModelManifestEntry[] | null
+): Promise<number>;
+export function findNearestKitId(unknownIdOrQuery: string, manifest?: ModelManifestEntry[]): string | null;
+export function cullSightLineObstructions(
+  group: THREE.Object3D,
+  cameraPos: [number, number, number],
+  targetPos?: [number, number, number],
+  minDistM?: number
+): number;
+export function getBiomeSetSpec(themeKey?: string, moodKey?: string): SetSpec;
+export function buildSet(
+  setSpec: Partial<SetSpec> | null | undefined,
+  options?: {
+    manifest?: ModelManifestEntry[];
+    cameraPos?: [number, number, number];
+    targetPos?: [number, number, number];
+    minSightDistM?: number;
+  }
+): {
+  group: THREE.Group;
+  skyPreset: 'day' | 'golden' | 'night';
+  fogColor: string;
+  ground: string;
+};

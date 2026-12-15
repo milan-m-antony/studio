@@ -28,6 +28,7 @@ import {
   STORY_TEMPLATES,
 } from '../state/sceneState.js';
 import { resolveMusicStyleForAnimation } from '../engine/audioMixer.js';
+import { getModelManifestSync } from '../engine/setBuilder.js';
 import { NARRATION_WPS } from './validateStoryboard.js';
 import {
   buildEquipmentBlueprintLocally,
@@ -2253,11 +2254,20 @@ export async function buildScriptWithAI(proposal, options = {}) {
       composedCharsList.length ? `Saved Composed Characters: ${composedCharsList.join('; ')}` : '',
     ].filter(Boolean).join('\n');
 
+    const kitCatalog = getModelManifestSync();
+    const kitPromptLines = kitCatalog
+      .slice(0, 60)
+      .map((k) => `${k.id}|${Array.isArray(k.tags) ? k.tags.slice(0, 5).join(',') : ''}`)
+      .join('\n');
+
     const scriptSysPrompt = [
       `Direct a high-retention ${cueTarget}-scene Animated Edutainment Short in "2D Characters in a Colourful 3D World" style spanning 0 to ${dur}s (~${totalWordBudget} words total at ${NARRATION_WPS} words/sec).`,
       'MANDATORY BEAT ORDER: HOOK (<=14 words, one absurd true fact, no greeting) -> SETTING (year, place, <=2 sentences) -> ACTION (3-4 escalating beats linked by "but/until/so") -> SNAP -> DEADPAN (one "Luckily ... Unluckily ..." pair) -> EXPLANATION (one idea via one everyday analogy, never narrate what is visible; Blueprint X-ray is an optional visual ONLY for EXPLANATION) -> CONSEQUENCE (the rule/result it created) -> CALLBACK TWIST (last line echoes the hook, loop-friendly, no outro).',
       'FACT & ANALOGY GROUNDING: Output JSON with `facts: [{ claim, source }]` and `analogy` BEFORE `scenes`; every joke and deadpan beat must derive directly from `facts`.',
       '- Continuous Camera + 5-Frame Whip-Pan: Alternate shot cameras across (' + validCams.join(', ') + ') every 1.8s–4.5s with gliding push-in/creep across holds, and per-scene bgTheme switches (city_street, ocean_ship, military_camp, classroom_hall, factory_lab, elevator_lobby, airplane_cabin, office_courtroom, western, workshop).',
+      kitPromptLines
+        ? `- Data-Driven 3D Sets: Output optional "setSpec": { "ground": "#hex", "skyPreset": "day"|"golden"|"night", "fogColor": "horizon", "structures": [{ "kit": "<id>", "pos": [x,y,z], "rotY": rad, "scale": 1 }], "props": [...] } per scene using ONLY kit ids from:\n${kitPromptLines}`
+        : '',
       `- Fast Narration Budget: Write ${targetWordsPerScene} per scene (~${totalWordBudget} words total, clamped 170–260 for standard Shorts) at ${NARRATION_WPS} wps so Kokoro-82M speech fills the ${dur}s timeline cleanly without trailing silence. Keep stage cues strictly in "visualCue", never inside "narration".`,
       '- Multi-Angle Auto-Dressing & Unified Action Library: Auto-dress characters per scene inside optional `puppetConfig` (picking matching `outfit`, `hat`, `hair`, `beard`, `eyeStyle`, `browStyle`, `viewAngle`, `equipment`, OR matching `customHeadAssetId` / `customTorsoAssetId` / `customHipAssetId` / `customHandAssetId` from Saved Library Equipment below) and pick concrete storytelling gestures (`Point`, `Wave`, `Shrug`, `Facepalm`, `Think`, `CrossArms`, `Clap`, `Laugh`, `Shock`, `Cry`, `Sit`, `Crouch`, `Kneel`, `LieDown`, `Aim`, `Shoot`, `Slash`, `Throw`) for `action`:',
       wardrobeInventory,

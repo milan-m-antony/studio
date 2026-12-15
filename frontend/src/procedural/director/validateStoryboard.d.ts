@@ -25,7 +25,7 @@ export function ensureExpressiveFacialCadence(shot: SceneShot & Record<string, u
 };
 export function validateAndPatchStoryboard(
   rawState: Partial<ProceduralSceneState> | Record<string, unknown>,
-  options?: { strictWordPacing?: boolean }
+  options?: { strictWordPacing?: boolean; modelManifest?: Array<Record<string, unknown>> }
 ): {
   state: ProceduralSceneState;
   report: StoryboardLintReport;

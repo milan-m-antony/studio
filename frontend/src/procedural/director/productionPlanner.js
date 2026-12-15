@@ -5,8 +5,18 @@ import {
   getAssetCatalog,
   getRagReferenceAssetIds,
   inspectAssetCapabilities,
+  PUPPET_BEARD_PRESETS,
+  PUPPET_BROW_PRESETS,
+  PUPPET_EYE_PRESETS,
+  PUPPET_HAIR_STYLES,
+  PUPPET_HATS,
+  PUPPET_OUTFITS,
   resolveEquipmentPuppetSlot,
 } from '../assets/assetRegistry.js';
+import {
+  findNearestKitId,
+  getModelManifestSync,
+} from '../engine/setBuilder.js';
 import {
   buildProductionLicenceManifest,
   DEFAULT_VOICE_PROFILES,
@@ -19,6 +29,11 @@ import {
 import {
   computeNarrationWeightedTimings,
 } from '../state/sceneState.js';
+import {
+  inferAssetGenre,
+  inferStoryGenres,
+  selectAssetsForStory,
+} from './assetSelector.js';
 import {
   indexCreativeMemoryFromCatalog,
   recordAudioMemory,
@@ -526,12 +541,29 @@ export function analyzeScript(scriptPlan, options = {}) {
 /**
  * Step 2: Inspect AssetRegistry + Creative Memory + AudioLibrary (with Licence validation).
  */
-export function inspectAvailableResources(analysis, options = {}) {
+export async function inspectAvailableResources(analysis, options = {}) {
   const catalog = Array.isArray(options.assetCatalog) ? options.assetCatalog : getAssetCatalog();
   const starredSet = new Set(options.starredIds || getRagReferenceAssetIds());
   const audioLibrary = Array.isArray(options.audioLibrary) ? options.audioLibrary : getAudioLibrary();
 
   indexCreativeMemoryFromCatalog(catalog);
+
+  const storyBlob = `${analysis.title || ''} ${analysis.sceneTheme || ''} ${analysis.scenes.map((s) => s.visualCue).join(' ')}`.toLowerCase();
+  const storyGenres = inferStoryGenres(storyBlob);
+
+  let closedSelections = {};
+  try {
+    closedSelections = await selectAssetsForStory({
+      requirements: analysis.uniqueRequirements,
+      catalog,
+      starredIds: Array.from(starredSet),
+      cloudAi: options.cloudAi || null,
+      llmFn: options.llmFn || null,
+      storyContext: storyBlob,
+    });
+  } catch {
+    closedSelections = {};
+  }
 
   const visualMatches = {};
   for (const req of analysis.uniqueRequirements) {
@@ -543,62 +575,58 @@ export function inspectAvailableResources(analysis, options = {}) {
       limit: 6,
     });
 
-    // Direct catalog scoring with explicit Starred priority & strict genre/word-boundary guards
-    let bestCatalogMatch = null;
-    let bestScore = 0;
-    const reqStopTokens = new Set(['man', 'boy', 'girl', 'hero', 'leader', 'person', 'lone', 'figure', 'town', 'evil', 'dark', 'old', 'new', 'big']);
-    const reqTokens = req.label
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 3 && !reqStopTokens.has(w));
-    const storyBlob = `${analysis.title || ''} ${analysis.sceneTheme || ''} ${analysis.scenes.map((s) => s.visualCue).join(' ')}`.toLowerCase();
-    const isSuperheroStory = /\b(superman|superhero|clark\s+kent|man\s+of\s+steel|metropolis|krypton|heat\s+vision)\b/.test(storyBlob);
-    const isHalloweenStory = /\b(halloween|pumpkin|jack[- ]o[- ]lantern|trick\s+or\s+treat)\b/.test(storyBlob);
-    const isSciFiStory = /\b(sci[- ]?fi|cyber|neon|foundry|hologram|alien|space|galaxy|cosmos|robot|mech|drone|hover|jetpack)\b/.test(storyBlob);
-    const isMagicStory = /\b(arcane|sorcerer|wizard|mage|spell|wand|staff|magic|fantasy|fairy|dragon)\b/.test(storyBlob);
+    const closedHit = closedSelections[req.canonicalKey];
+    let bestCatalogMatch = closedHit?.asset || null;
+    let bestScore = closedHit?.asset ? Math.max(3.0, Number(closedHit.score || 3.5)) : 0;
 
-    for (const asset of catalog) {
-      const isHorseReq = req.canonicalKey === 'char_horse';
-      const isMountAsset =
-        asset.gripType === 'mount' ||
-        asset.category === 'Mounts' ||
-        asset.subCategory === 'Mounts' ||
-        /\b(horse|mount|stallion|steed|pony)\b/i.test(asset.name || '');
-      const roleMatch = isHorseReq
-        ? isMountAsset || asset.assetRole === 'companion'
-        : asset.assetRole === req.assetRole ||
-          (req.assetRole === 'opponent' && asset.assetRole === 'character');
-      if (!roleMatch) continue;
+    if (!bestCatalogMatch) {
+      // Fallback regex scoring with explicit Starred priority & -4 asset.genre penalty
+      const reqStopTokens = new Set(['man', 'boy', 'girl', 'hero', 'leader', 'person', 'lone', 'figure', 'town', 'evil', 'dark', 'old', 'new', 'big']);
+      const reqTokens = req.label
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3 && !reqStopTokens.has(w));
+      const isWesternStory = storyGenres.has('western');
 
-      const hay = `${asset.name || ''} ${(asset.tags || []).join(' ')} ${asset.description || ''}`.toLowerCase();
-      if (!isSuperheroStory && /\b(superman|clark\s+kent|man\s+of\s+steel|krypton|superhero)\b/.test(hay)) continue;
-      if (!isHalloweenStory && /\b(halloween|pumpkin|jack[- ]o[- ]lantern)\b/.test(hay)) continue;
-      if (!isSciFiStory && /\b(sci[- ]?fi|cybernetic|foundry|hover\s+jet|jet\s+pack|phantom)\b/.test(hay)) continue;
-      if (!isMagicStory && /\b(arcane|sorcerer|crystal\s+staff|wizard)\b/.test(hay)) continue;
+      for (const asset of catalog) {
+        const isHorseReq = req.canonicalKey === 'char_horse';
+        const isMountAsset =
+          asset.gripType === 'mount' ||
+          asset.category === 'Mounts' ||
+          asset.subCategory === 'Mounts' ||
+          /\b(horse|mount|stallion|steed|pony)\b/i.test(asset.name || '');
+        const roleMatch = isHorseReq
+          ? isMountAsset || asset.assetRole === 'companion'
+          : asset.assetRole === req.assetRole ||
+            (req.assetRole === 'opponent' && asset.assetRole === 'character');
+        if (!roleMatch) continue;
 
-      let semanticScore = 0;
-      for (const tok of reqTokens) {
-        const re = new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-        if (re.test(hay)) semanticScore += 3.0;
-      }
-      const isWesternStory = /\b(cowboy|western|outlaw|saloon|frontier|gunslinger|horseback|saddle|rides?|riding)\b/.test(storyBlob);
-      if (!isWesternStory && /\b(western|riding)\b/i.test(hay)) continue;
-      if (isHorseReq && isMountAsset) {
-        semanticScore += 4.0;
-        if (asset.isCustom) semanticScore += 8.0;
-        if (isWesternStory && /\bwestern\b/.test(hay)) semanticScore += 8.0;
-      }
-      // Require genuine semantic match before applying Starred / RAG preference boosts
-      if (semanticScore < 3.0) continue;
+        const hay = `${asset.name || ''} ${(asset.tags || []).join(' ')} ${asset.description || ''}`.toLowerCase();
+        const assetGenre = inferAssetGenre(asset);
+        const genrePenalty = assetGenre && storyGenres.size > 0 && !storyGenres.has(assetGenre) ? -4.0 : 0;
 
-      let score = semanticScore;
-      if (starredSet.has(asset.id)) score += 1.25;
-      const memHit = ragHits.find((h) => h.entry.refId === asset.id);
-      if (memHit) score += memHit.score * 0.4;
+        let semanticScore = 0;
+        for (const tok of reqTokens) {
+          const re = new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+          if (re.test(hay)) semanticScore += 3.0;
+        }
+        if (isHorseReq && isMountAsset) {
+          semanticScore += 4.0;
+          if (asset.isCustom) semanticScore += 8.0;
+          if (isWesternStory && /\bwestern\b/.test(hay)) semanticScore += 8.0;
+        }
+        // Require genuine semantic match before applying Starred / RAG preference boosts
+        if (semanticScore < 3.0) continue;
 
-      if (score > bestScore) {
-        bestScore = score;
-        bestCatalogMatch = asset;
+        let score = semanticScore + genrePenalty;
+        if (starredSet.has(asset.id)) score += 1.25;
+        const memHit = ragHits.find((h) => h.entry.refId === asset.id);
+        if (memHit) score += memHit.score * 0.4;
+
+        if (score >= 3.0 && score > bestScore) {
+          bestScore = score;
+          bestCatalogMatch = asset;
+        }
       }
     }
 
@@ -768,8 +796,88 @@ export function createResourcePlan(analysis, inspection, options = {}) {
   };
 }
 
+const CUTOUT_STYLE_BIBLE_SUFFIX =
+  'flat cartoon cutout, bold #1c1917 outline, muted saturated palette, no text, centered, full object';
+
+function pickVocabularyMatch(hint, presets, fallbackId) {
+  const low = String(hint || '').toLowerCase();
+  for (const item of presets || []) {
+    const id = typeof item === 'string' ? item : item?.id;
+    const label = typeof item === 'string' ? item : item?.label || id;
+    if (!id) continue;
+    const toks = `${id} ${label}`.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    if (toks.some((t) => low.includes(t))) return id;
+  }
+  return fallbackId;
+}
+
+export function buildClosedPuppetConfig(item) {
+  const hint = `${item?.assetName || ''} ${item?.requirement?.label || ''} ${item?.requirement?.promptHint || ''}`;
+  const isOpponent = item?.assetRole === 'opponent';
+  return {
+    eyeStyle: pickVocabularyMatch(hint, PUPPET_EYE_PRESETS, isOpponent ? 'squint' : 'normal'),
+    browStyle: pickVocabularyMatch(hint, PUPPET_BROW_PRESETS, isOpponent ? 'furrowed' : 'neutral'),
+    hair: pickVocabularyMatch(hint, PUPPET_HAIR_STYLES, 'short'),
+    hat: pickVocabularyMatch(hint, PUPPET_HATS, 'none'),
+    outfit: pickVocabularyMatch(hint, PUPPET_OUTFITS, 'default'),
+    beard: pickVocabularyMatch(hint, PUPPET_BEARD_PRESETS, 'none'),
+  };
+}
+
 /**
- * Step 4: Execute the Resource Plan cleanly (reuse existing + forge missing ONCE per canonical key).
+ * Generates a transparent PNG cutout prop via /api/images/generate (gpt-image-1),
+ * appending the fixed cutout style-bible suffix and an optional starred reference image.
+ */
+export async function forgeCutoutAsset(prompt, options = {}) {
+  const apiKey = String(options.openAiApiKey || options.cloudAi?.openAiApiKey || options.cloudAi?.apiKey || '').trim();
+  const basePrompt = String(prompt || '').trim();
+  if (!apiKey || !basePrompt) return null;
+
+  const fetchImpl = typeof options.fetchFn === 'function' ? options.fetchFn : typeof fetch === 'function' ? fetch : null;
+  if (!fetchImpl) return null;
+
+  const fullPrompt = `${basePrompt}, ${CUTOUT_STYLE_BIBLE_SUFFIX}`;
+  let refDataUrl = String(options.referenceImageDataUrl || '').trim();
+  if (!refDataUrl && Array.isArray(options.catalog)) {
+    const starredSet = new Set(options.starredIds || []);
+    const refAsset = options.catalog.find((a) => a && a.imageDataUrl && starredSet.has(a.id))
+      || options.catalog.find((a) => a && a.imageDataUrl);
+    if (refAsset?.imageDataUrl) refDataUrl = String(refAsset.imageDataUrl);
+  }
+
+  try {
+    const baseUrl = String(options.apiBase || '').replace(/\/+$/, '');
+    const res = await fetchImpl(`${baseUrl}/api/images/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: fullPrompt,
+        api_key: apiKey,
+        model: 'gpt-image-1',
+        size: '1024x1024',
+        background: 'transparent',
+        output_format: 'png',
+        ...(refDataUrl ? { reference_image_data_url: refDataUrl } : {}),
+      }),
+    });
+    if (!res || !res.ok) return null;
+    const data = await res.json();
+    const imageDataUrl = String(data?.imageDataUrl || data?.data_url || '').trim();
+    if (!imageDataUrl) return null;
+    return {
+      assetType: 'imageCutout',
+      imageDataUrl,
+      name: options.name || basePrompt.slice(0, 40),
+      assetRole: options.assetRole || 'equipment',
+      tags: Array.isArray(options.tags) ? options.tags : ['cutout', 'prop'],
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Step 4: Execute the Resource Plan cleanly (reuse existing + closed puppetConfig for characters + imageCutout / nearest kit prop for missing props).
  */
 export async function executeResourcePlan(resourcePlan, analysis, inspection, options = {}) {
   const executeGeneration = options.executeGeneration !== false;
@@ -800,61 +908,36 @@ export async function executeResourcePlan(resourcePlan, analysis, inspection, op
         continue;
       }
 
-      let bp = null;
-      if (options.allowAiSynthesis !== false && (options.cloudAi?.apiKey || options.baseUrl)) {
-        try {
-          const forged = await forgeEquipmentWithAI(item.requirement.promptHint, {
-            assetRole: item.assetRole === 'opponent' ? 'character' : item.assetRole,
-            baseUrl: options.baseUrl,
-            model: options.model,
-            cloudAi: options.cloudAi,
-            packAssetIds: options.packAssetIds,
-            ragReferenceIds: inspection.visualMatches[item.canonicalKey]?.ragReferences?.map((r) => r.entry.refId),
-            timeoutMs: options.timeoutMs || 38000,
-          });
-          if (forged && !forged.error && !forged.compileError && forged.drawCode) {
-            bp = forged;
-          }
-        } catch {
-          // Fall back cleanly below
-        }
-      }
-
-      if (!bp) {
-        bp = buildEquipmentBlueprintLocally(item.requirement.promptHint, {
-          assetRole: item.assetRole === 'opponent' ? 'character' : item.assetRole,
+      const isCharacterRole = item.assetRole === 'character' || item.assetRole === 'opponent';
+      if (isCharacterRole) {
+        // Characters emit ONLY puppetConfig from closed vocabularies in characters.js/assetRegistry.js (no drawCode)
+        const puppetConfig = buildClosedPuppetConfig(item);
+        const charBp = {
           name: item.assetName,
-        });
-      }
-
-      const compiledCheck = compileCustomDrawCode(bp.drawCode || '');
-      const validation = { ok: Boolean(compiledCheck && !compiledCheck.error && typeof compiledCheck.fn === 'function') };
-      if (validation.ok && bp.drawCode) {
-        const finalBp = {
-          ...bp,
-          name: bp.name || item.assetName,
-          assetRole: item.assetRole === 'opponent' ? 'opponent' : (bp.assetRole || item.assetRole),
+          assetRole: item.assetRole,
           canonicalKey: item.canonicalKey,
-          supportedActions: bp.supportedActions || extractActionsFromDrawCode(bp.drawCode),
+          puppetConfig,
+          supportedActions: ['Idle', 'Walk', 'Run', 'Aim', 'Shoot', 'Laugh', 'Shock'],
         };
-        generatedBlueprints.push(finalBp);
+        generatedBlueprints.push(charBp);
 
         let finalAssetId = `gen_${item.canonicalKey}`;
         if (typeof options.onSaveCustomAsset === 'function') {
           try {
             const saved = options.onSaveCustomAsset({
               isCustom: true,
-              name: finalBp.name,
-              assetRole: finalBp.assetRole === 'opponent' ? 'character' : finalBp.assetRole,
-              category: finalBp.category || (finalBp.assetRole === 'background' ? 'Backgrounds' : ASSET_CATEGORIES?.[0] || 'Characters'),
+              name: item.assetName,
+              assetRole: 'character',
+              category: ASSET_CATEGORIES?.[0] || 'Characters',
               subCategory: 'AI Planned',
-              tags: finalBp.tags || [item.canonicalKey],
-              gripType: finalBp.gripType || (finalBp.assetRole === 'background' ? 'background_layer' : 'character'),
-              anchor: finalBp.anchor || 'groundWorld',
-              supportedActions: finalBp.supportedActions,
-              description: finalBp.description || item.requirement.promptHint,
+              tags: [item.canonicalKey, 'puppet'],
+              gripType: 'character',
+              anchor: 'groundWorld',
+              supportedActions: charBp.supportedActions,
+              description: item.requirement.promptHint,
               transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-              drawCode: finalBp.drawCode,
+              puppetConfig,
+              drawCode: '',
             });
             if (saved?.id) finalAssetId = saved.id;
           } catch {
@@ -865,17 +948,84 @@ export async function executeResourcePlan(resourcePlan, analysis, inspection, op
         resolvedByKey[item.canonicalKey] = {
           canonicalKey: item.canonicalKey,
           assetId: finalAssetId,
-          assetName: finalBp.name,
+          assetName: item.assetName,
           assetRole: item.assetRole,
+          puppetConfig,
+          disposition: 'GENERATE',
+        };
+        continue;
+      }
+
+      // Missing non-character prop/asset: forgeCutoutAsset (transparent PNG) -> fallback to nearest CC0 kit prop (never fallback drawCode)
+      let cutout = null;
+      if (options.allowAiSynthesis !== false) {
+        cutout = await forgeCutoutAsset(item.requirement.promptHint, {
+          name: item.assetName,
+          assetRole: item.assetRole,
+          tags: [item.canonicalKey],
+          openAiApiKey: options.openAiApiKey,
+          cloudAi: options.cloudAi,
+          catalog: inspection?.catalog,
+          starredIds: Array.from(inspection?.starredSet || []),
+          referenceImageDataUrl: options.referenceImageDataUrl,
+          fetchFn: options.fetchFn,
+          apiBase: options.apiBase,
+        });
+      }
+
+      if (cutout && cutout.imageDataUrl) {
+        generatedBlueprints.push({
+          ...cutout,
+          canonicalKey: item.canonicalKey,
+          supportedActions: ['Idle'],
+        });
+        let finalAssetId = `cutout_${item.canonicalKey}`;
+        if (typeof options.onSaveCustomAsset === 'function') {
+          try {
+            const saved = options.onSaveCustomAsset({
+              isCustom: true,
+              assetType: 'imageCutout',
+              imageDataUrl: cutout.imageDataUrl,
+              name: item.assetName,
+              assetRole: item.assetRole === 'background' ? 'background' : 'equipment',
+              category: item.assetRole === 'background' ? 'Backgrounds' : 'Props',
+              subCategory: 'AI Cutouts',
+              tags: [item.canonicalKey, 'cutout'],
+              gripType: item.assetRole === 'background' ? 'background_layer' : 'ground_prop',
+              anchor: item.assetRole === 'background' ? 'groundWorld' : 'primaryGrip',
+              supportedActions: ['Idle'],
+              description: item.requirement.promptHint,
+              transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+              drawCode: '',
+            });
+            if (saved?.id) finalAssetId = saved.id;
+          } catch {
+            // Keep generated ID
+          }
+        }
+        resolvedByKey[item.canonicalKey] = {
+          canonicalKey: item.canonicalKey,
+          assetId: finalAssetId,
+          assetName: item.assetName,
+          assetRole: item.assetRole,
+          assetType: 'imageCutout',
           disposition: 'GENERATE',
         };
       } else {
+        const kitManifest = Array.isArray(options.modelManifest)
+          ? options.modelManifest
+          : getModelManifestSync();
+        const nearestKitId = findNearestKitId(
+          `${item.assetName || ''} ${item.requirement?.promptHint || ''}`,
+          kitManifest
+        );
         resolvedByKey[item.canonicalKey] = {
           canonicalKey: item.canonicalKey,
-          assetId: item.requirement.isHero ? '__hero__' : `fallback_${item.canonicalKey}`,
-          assetName: item.assetName,
+          assetId: nearestKitId || (item.requirement.isHero ? '__hero__' : `kit_fallback_${item.canonicalKey}`),
+          assetName: nearestKitId || item.assetName,
           assetRole: item.assetRole,
-          disposition: 'FALLBACK',
+          kitId: nearestKitId || null,
+          disposition: nearestKitId ? 'KIT_FALLBACK' : 'FALLBACK',
         };
       }
     }
@@ -1373,7 +1523,7 @@ function buildRequirementManifest(analysis, resourcePlan, execution, bindings, a
  */
 export async function planProductionFromScript(scriptPlan, options = {}) {
   const analysis = analyzeScript(scriptPlan, options);
-  const inspection = inspectAvailableResources(analysis, options);
+  const inspection = await inspectAvailableResources(analysis, options);
   const resourcePlan = createResourcePlan(analysis, inspection, options);
   const execution = await executeResourcePlan(resourcePlan, analysis, inspection, options);
   const bindings = buildSceneBindings(analysis, execution);
@@ -1525,8 +1675,12 @@ function buildSelectionReport(resourcePlan, execution, catalog, starredSet) {
       : 'AVAILABLE';
     return {
       requiredAsset: item.assetName || item.canonicalKey,
+      canonicalKey: item.canonicalKey,
       category: item.assetRole || 'character',
+      disposition: resolved?.disposition || item.disposition || status,
       selectedAssetId: selectedId,
+      matchedAssetName: asset?.name || selectedId || 'None',
+      score: Number.isFinite(Number(item.matchScore)) ? Number(item.matchScore) : 0,
       selectionReason: item.reason,
       starred: Boolean(cap?.starred),
       supportedActions: cap?.supportedActions || [],

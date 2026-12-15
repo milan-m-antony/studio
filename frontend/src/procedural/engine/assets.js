@@ -1,4 +1,27 @@
 import { compileCustomDrawCode } from '../assets/assetRegistry.js';
+
+const cutoutImageCache = new Map();
+function getCachedCutoutImage(dataUrl) {
+  const url = String(dataUrl || '').trim();
+  if (!url || typeof Image === 'undefined') return null;
+  if (cutoutImageCache.has(url)) {
+    const entry = cutoutImageCache.get(url);
+    return entry?.complete && entry?.naturalWidth > 0 ? entry : null;
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = url;
+  cutoutImageCache.set(url, img);
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+function drawCutoutImageBillboard(ctx, img, w, h, anchorYFactor = 0.5) {
+  if (!ctx || !img) return;
+  const aspect = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 1;
+  const drawH = h;
+  const drawW = drawH * aspect;
+  ctx.drawImage(img, -drawW * 0.5, -drawH * anchorYFactor, drawW, drawH);
+}
 import { lerp } from './environment.js';
 import { drawRimLight, noise1D, spring, tween } from './motionHelpers.js';
 
@@ -654,7 +677,24 @@ function withSaveGuard(targetCtx, fn) {
 }
 
 export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
-  if (!ctx || !asset || !asset.drawCode) return { error: '' };
+  if (!ctx || !asset) return { error: '' };
+  if (asset.assetType === 'imageCutout' || asset.imageDataUrl) {
+    const safeAnchors = anchors && typeof anchors === 'object' ? anchors : {};
+    const safeEnv = env && typeof env === 'object' ? env : {};
+    const pt = safeAnchors[asset.anchor || 'primaryGrip'] || safeAnchors.groundWorld || { x: 0, y: 0, angle: 0 };
+    const img = getCachedCutoutImage(asset.imageDataUrl);
+    if (img) {
+      const s = Number(safeEnv.scale) > 0 ? Number(safeEnv.scale) : 1;
+      const tfScale = Number(asset.transform?.scale) > 0 ? Number(asset.transform.scale) : 1;
+      ctx.save();
+      ctx.translate(pt.x + (Number(asset.transform?.offsetX) || 0) * s, pt.y + (Number(asset.transform?.offsetY) || 0) * s);
+      if (pt.angle) ctx.rotate(pt.angle);
+      drawCutoutImageBillboard(ctx, img, 90 * s * tfScale, 90 * s * tfScale, 0.5);
+      ctx.restore();
+    }
+    return { error: '' };
+  }
+  if (!asset.drawCode) return { error: '' };
   const compiled = compileCustomDrawCode(asset.drawCode);
   if (compiled.error || !compiled.fn) {
     return { error: compiled.error || 'Failed to compile draw code.' };
@@ -847,7 +887,24 @@ export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
  * Safely renders full-stage custom Background, Overlay, or Ground-Anchored Character code.
  */
 export function renderCustomSceneLayer(ctx, asset, env) {
-  if (!ctx || !asset || !asset.drawCode) return { error: '' };
+  if (!ctx || !asset) return { error: '' };
+  if (asset.assetType === 'imageCutout' || asset.imageDataUrl) {
+    const safeEnv = env && typeof env === 'object' ? env : {};
+    const img = getCachedCutoutImage(asset.imageDataUrl);
+    if (img) {
+      const s = Number(safeEnv.scale) > 0 ? Number(safeEnv.scale) : 1;
+      const tfScale = Number(asset.transform?.scale) > 0 ? Number(asset.transform.scale) : 1;
+      const x = Number.isFinite(Number(safeEnv.x)) ? Number(safeEnv.x) : 0;
+      const y = Number.isFinite(Number(safeEnv.groundY)) ? Number(safeEnv.groundY) : Number(safeEnv.y) || 0;
+      ctx.save();
+      ctx.translate(x + (Number(asset.transform?.offsetX) || 0) * s, y + (Number(asset.transform?.offsetY) || 0) * s);
+      if (safeEnv.flipX) ctx.scale(-1, 1);
+      drawCutoutImageBillboard(ctx, img, 150 * s * tfScale, 150 * s * tfScale, 1.0);
+      ctx.restore();
+    }
+    return { error: '' };
+  }
+  if (!asset.drawCode) return { error: '' };
   const compiled = compileCustomDrawCode(asset.drawCode);
   if (compiled.error || !compiled.fn) {
     return { error: compiled.error || 'Failed to compile draw code.' };

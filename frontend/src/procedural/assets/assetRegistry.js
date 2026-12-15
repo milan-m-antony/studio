@@ -2392,13 +2392,15 @@ export function saveCustomAsset(assetInput) {
   const isBuiltinOverride = Boolean(
     assetInput?.id && BUILTIN_ASSETS.some((b) => b.id === assetInput.id)
   );
+  const isImageCutout = assetInput?.assetType === 'imageCutout' && Boolean(String(assetInput?.imageDataUrl || '').trim());
+  const isPuppetOnly = Boolean(assetInput?.puppetConfig && typeof assetInput.puppetConfig === 'object');
   const rawCodeCheck = String(assetInput?.drawCode || '').trim();
   if (rawCodeCheck) {
     const compiled = compileCustomDrawCode(rawCodeCheck);
     if (compiled.error || !compiled.fn) {
       throw new Error(`Invalid canvas drawing code: ${compiled.error}`);
     }
-  } else if (!isBuiltinOverride) {
+  } else if (!isBuiltinOverride && !isImageCutout && !isPuppetOnly) {
     throw new Error('Invalid canvas drawing code: code is empty.');
   }
 
@@ -2468,6 +2470,8 @@ export function saveCustomAsset(assetInput) {
       rotationDeg: Number(assetInput?.transform?.rotationDeg) || 0,
     },
     drawCode: String(assetInput.drawCode || ''),
+    ...(isImageCutout ? { assetType: 'imageCutout', imageDataUrl: String(assetInput.imageDataUrl) } : {}),
+    ...(typeof assetInput.genre === 'string' && assetInput.genre.trim() ? { genre: String(assetInput.genre).trim().toLowerCase() } : {}),
     ...(isBuiltinOverride && !rawCodeCheck
       ? { builtInKind: BUILTIN_ASSETS.find((b) => b.id === id)?.builtInKind }
       : {}),

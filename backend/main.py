@@ -169,6 +169,8 @@ class ImageGenerateRequest(BaseModel):
     api_key: str
     model: Optional[str] = "gpt-image-1"
     size: Optional[str] = "1024x1536"
+    background: Optional[str] = None
+    output_format: Optional[str] = None
     reference_image_data_url: Optional[str] = None
 
 
@@ -208,6 +210,10 @@ def _generate_openai_image_sync(req: ImageGenerateRequest) -> dict:
             add_field("model", "gpt-image-1")
             add_field("prompt", prompt)
             add_field("size", size)
+            if req.background:
+                add_field("background", str(req.background))
+            if req.output_format:
+                add_field("output_format", str(req.output_format))
             parts.append(
                 (
                     f"--{boundary}\r\n"
@@ -235,7 +241,12 @@ def _generate_openai_image_sync(req: ImageGenerateRequest) -> dict:
                 "prompt": prompt,
                 "size": size,
             }
-            if model == "dall-e-3":
+            if model == "gpt-image-1":
+                if req.background:
+                    payload["background"] = str(req.background)
+                if req.output_format:
+                    payload["output_format"] = str(req.output_format)
+            elif model == "dall-e-3":
                 payload["response_format"] = "b64_json"
             request = urllib.request.Request(
                 "https://api.openai.com/v1/images/generations",

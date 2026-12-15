@@ -2685,6 +2685,22 @@ export function renderAt(
       state.use3DStage !== false &&
       typeof document !== 'undefined'
   );
+  let diagReason = '';
+  if (!useThreeWorld) {
+    diagReason = state.use3DStage === false
+      ? 'use3DStage false'
+      : customBackdropImg
+      ? 'customBackdropImg'
+      : usesCustomBgLayer
+      ? 'usesCustomBgLayer'
+      : isCustomStyleStage
+      ? 'isCustomStyleStage'
+      : isBlueprintCutawayShot
+      ? 'blueprint shot'
+      : !isEdutainmentCutout
+      ? `style=${resolvedVisualStyle}`
+      : 'no document';
+  }
   const threeStageActors = [];
   const besideOffset = lerp(42 * scale, 0, Math.min(1, earlyMountBlend * 1.4));
   if (!isBlueprintCutawayShot && hasHorse) {
@@ -4382,30 +4398,42 @@ export function renderAt(
   const orbitDriftX = isTensionHoldShot ? 0 : Math.sin(t * 0.42) * 0.16;
   const orbitDriftY = isTensionHoldShot ? 0 : Math.cos(t * 0.34) * 0.08;
 
+  let rendered3dCanvas = false;
   if (useThreeWorld) {
-    const glCanvas = renderThreeStageFrame({
-      width: W,
-      height: H,
-      t,
-      sceneTheme: resolvedShotTheme,
-      mood: state.mood,
-      cameraParams: {
-        shotZoom,
-        pivotX,
-        pivotY,
-        shakeX,
-        shakeY,
-        camTiltRad,
-        shotCam,
-        shotIndex,
-        dof: activeShot?.dof,
-        whipPanOffset: whipOffsetNorm,
-        orbitDriftX,
-        orbitDriftY,
-      },
-      actors: threeStageActors,
-    });
+    let glCanvas = null;
+    try {
+      glCanvas = renderThreeStageFrame({
+        width: W,
+        height: H,
+        t,
+        sceneTheme: resolvedShotTheme,
+        mood: state.mood,
+        cameraParams: {
+          shotZoom,
+          pivotX,
+          pivotY,
+          shakeX,
+          shakeY,
+          camTiltRad,
+          shotCam,
+          shotIndex,
+          dof: activeShot?.dof,
+          whipPanOffset: whipOffsetNorm,
+          orbitDriftX,
+          orbitDriftY,
+          setSpec: activeShot?.setSpec || state.setSpec || null,
+        },
+        actors: threeStageActors,
+      });
+      if (!glCanvas && !diagReason) {
+        diagReason = 'renderThreeStageFrame returned null';
+      }
+    } catch (err) {
+      glCanvas = null;
+      diagReason = `exception: ${err instanceof Error ? err.message : String(err || 'three error')}`;
+    }
     if (glCanvas) {
+      rendered3dCanvas = true;
       ctx.drawImage(glCanvas, 0, 0, W, H);
     } else {
       ctx.save();
@@ -4437,6 +4465,12 @@ export function renderAt(
       }
       ctx.restore();
     }
+  }
+
+  if (state && typeof state === 'object') {
+    state.__renderDiag = rendered3dCanvas
+      ? { mode: '3D', reason: '' }
+      : { mode: '2D', reason: diagReason || '2D fallback' };
   }
 
   // Pass 3 & 4 (Screen-Space Composite): Atmospheric Horizon Haze & Depth-of-Field Background Separation

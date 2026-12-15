@@ -109,14 +109,29 @@ export function inspectAvailableResources(
     assetCatalog?: StudioAsset[];
     starredIds?: string[];
     audioLibrary?: Array<Record<string, any>>;
+    cloudAi?: Record<string, any> | null;
+    llmFn?: ((payload: Record<string, any>) => Promise<any> | any) | null;
   }
-): Record<string, any>;
+): Promise<Record<string, any>>;
 
 export function createResourcePlan(
   analysis: Record<string, any>,
   inspection: Record<string, any>,
   options?: Record<string, any>
 ): ProductionManifest['resourcePlan'];
+
+export function buildClosedPuppetConfig(item: Record<string, any>): Record<string, string>;
+
+export function forgeCutoutAsset(
+  prompt: string,
+  options?: Record<string, any>
+): Promise<{
+  assetType: 'imageCutout';
+  imageDataUrl: string;
+  name: string;
+  assetRole: string;
+  tags: string[];
+} | null>;
 
 export function executeResourcePlan(
   resourcePlan: ProductionManifest['resourcePlan'],

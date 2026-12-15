@@ -67,6 +67,7 @@ import {
 } from '../procedural/director/edutainmentPresets.js';
 import { exportTheatreState } from '../procedural/engine/theatreBridge.js';
 import { getStageMetrics, preloadHybridSceneAssets, renderAt } from '../procedural/engine/timeline.js';
+import { getBiomeSetSpec, loadModelManifest, preloadSetModels } from '../procedural/engine/setBuilder.js';
 import {
   checkWebCodecsSupport,
   exportProceduralMp4,
@@ -339,6 +340,10 @@ export function ProceduralStage({
   const [forgeAction, setForgeAction] = useState<string>('idle');
   const [forgeShowDummy, setForgeShowDummy] = useState(false);
   const [forgeRecoilTick, setForgeRecoilTick] = useState(0);
+  const [renderDiag, setRenderDiag] = useState<{ mode: '3D' | '2D'; reason: string }>({
+    mode: '3D',
+    reason: '',
+  });
   const forgeMeta = useForgeAssetMeta(forgedPreviewAsset, forgeShowDummy);
   const showForgeSandbox = Boolean(
     aiMode === 'forge' &&
@@ -389,6 +394,10 @@ export function ProceduralStage({
             allowAudio && !ttsAudioBufferRef.current ? sfxRef.current : null,
             assetCatalog
           );
+          const nextDiag = (sceneState as unknown as { __renderDiag?: { mode: '3D' | '2D'; reason: string } }).__renderDiag;
+          if (nextDiag && (nextDiag.mode !== renderDiag.mode || nextDiag.reason !== renderDiag.reason)) {
+            setRenderDiag(nextDiag);
+          }
         } catch (err) {
           console.error('[ProceduralStage] renderAt error:', err);
         }
@@ -505,6 +514,24 @@ export function ProceduralStage({
       cancelled = true;
     };
   }, [sceneState.imageLayers, drawAllCanvases]);
+
+  // Preload CC0 GLB 3D set models before preview so renderAt(t) stays synchronous
+  useEffect(() => {
+    let cancelled = false;
+    const specs = [
+      (sceneState as any).setSpec || getBiomeSetSpec(sceneState.sceneTheme || 'western', sceneState.mood || 'day'),
+      ...(Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots.map((s: any) => s?.setSpec).filter(Boolean) : []),
+    ];
+    void loadModelManifest()
+      .then(() => preloadSetModels(specs))
+      .then((n) => {
+        if (!cancelled && n > 0) drawAllCanvases(timeRef.current, false);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sceneState.sceneTheme, sceneState.mood, sceneState.sceneShots, drawAllCanvases]);
 
   // Transition AI Director state cleanly from Thinking -> Halftone Dot Matrix in real time
   useEffect(() => {
@@ -2274,26 +2301,8 @@ export function ProceduralStage({
         canStop: true,
       });
 
-      let storyBackdropUrl = '';
-      if (
-        settings.providers.openai?.auto_backdrop &&
-        settings.providers.openai?.api_key?.trim()
-      ) {
-        try {
-          const gen = await generateRefinedBackdrop({
-            prompt: `${scriptPlan.title}: ${scriptPlan.scenes?.[0]?.visualCue || scriptPlan.mood} cinematic landscape background, no text, moody atmospheric lighting`,
-            sceneState: { ...sceneState, orientation: scriptPlan.orientation, mood: scriptPlan.mood },
-            referenceImageDataUrl: referenceImageUrl || undefined,
-            openAiKey: settings.providers.openai.api_key.trim(),
-            openAiModel: settings.providers.openai.image_model || 'gpt-image-1',
-          });
-          if (gen.dataUrl && !ac.signal.aborted) {
-            storyBackdropUrl = gen.dataUrl;
-          }
-        } catch {
-          // Proceed seamlessly with procedural atmosphere backdrop if OpenAI generation fails
-        }
-      }
+      // Reserve custom backdrops strictly for explicit user action; keep 3D world active by default
+      const storyBackdropUrl = '';
 
       if (ac.signal.aborted) return;
 
@@ -2569,6 +2578,7 @@ export function ProceduralStage({
           text: `Generated "${scriptPlan.title}" (${effectiveDuration}s · ${resolvedFps} FPS · ${scriptPlan.orientation} · Voice: ${resolvedVoice.replace('en-US-', '').replace('en-GB-', '').replace('Neural', '').replace('Multilingual', '')}). ${ttsStatus}.`,
           source: 'system',
           generatedStoryAssets: generatedStoryAssets.length > 0 ? generatedStoryAssets : undefined,
+          selectionReport: productionManifest?.selectionReport,
         },
       ]);
 
@@ -2859,11 +2869,23 @@ export function ProceduralStage({
             </span>
           </div>
 
-          {/* True Geometric Center YouTube Shorts Format Badge */}
-          <div className="justify-self-center inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] px-3 py-0.5 text-[10.5px] font-bold shadow-sm">
-            <span>9:16 YouTube Shorts</span>
-            <span className="opacity-60">•</span>
-            <span className="font-mono text-[10px]">1080×1920</span>
+          {/* True Geometric Center YouTube Shorts Format Badge + 3D/2D Diagnostic */}
+          <div className="justify-self-center inline-flex items-center gap-1.5">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] px-3 py-0.5 text-[10.5px] font-bold shadow-sm">
+              <span>9:16 YouTube Shorts</span>
+              <span className="opacity-60">•</span>
+              <span className="font-mono text-[10px]">1080×1920</span>
+            </div>
+            <span
+              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                renderDiag.mode === '3D'
+                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                  : 'border-amber-400/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+              }`}
+              title={renderDiag.reason || 'Lit Three.js 3D Stage active'}
+            >
+              {renderDiag.mode === '3D' ? '3D' : `2D: ${renderDiag.reason}`}
+            </span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 justify-self-end">
