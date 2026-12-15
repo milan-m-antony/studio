@@ -355,14 +355,14 @@ def synthesize_kokoro_bundle(
     text: str,
     voice: Optional[str] = "am_michael",
     cues: Optional[list[dict[str, Any]]] = None,
-    speed: float = 1.03,
+    speed: float = 1.15,
 ) -> dict[str, Any]:
     """Synthesize commercial-safe Kokoro-82M speech WAV + trimmed cues + Faster-Whisper word timestamps."""
     import soundfile as sf
 
     chosen_voice = map_voice_to_kokoro(voice)
     kokoro = get_kokoro()
-    clean_speed = max(0.8, min(1.35, float(speed or 1.03)))
+    clean_speed = max(0.8, min(1.45, float(speed or 1.15)))
 
     with tempfile.TemporaryDirectory(prefix="studio_kokoro_") as tmp:
         tmp_dir = Path(tmp)

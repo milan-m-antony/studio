@@ -254,6 +254,7 @@ export interface SceneShot {
   focalEntity?: ShotFocalEntity;
   zoomStart?: number;
   zoomEnd?: number;
+  dof?: number;
   panTarget?: ShotPanTarget;
   panX?: number;
   panY?: number;

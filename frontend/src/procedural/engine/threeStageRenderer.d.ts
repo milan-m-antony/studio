@@ -14,8 +14,23 @@ export interface ThreeStageCameraParams {
   shakeY?: number;
   camTiltRad?: number;
   shotCam?: string;
+  dof?: number;
   whipPanOffset?: number;
+  orbitDriftX?: number;
+  orbitDriftY?: number;
 }
+
+export function resolveShotDofParams(
+  shotCam?: string,
+  explicitDof?: number | null,
+  distZ?: number,
+  H?: number
+): {
+  dofPx: number;
+  focusDist: number;
+  maxblur: number;
+  aperture: number;
+};
 
 export function renderThreeStageFrame(opts: {
   width: number;

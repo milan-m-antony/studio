@@ -173,7 +173,7 @@ function formatReferenceSection(refSummary, role) {
 
 const ROLE_PLACEHOLDERS = {
   character:
-    '[DESCRIBE THE CHARACTER PUPPET — e.g. "OverSimplified-style Roman Engineer Pill-Body Bean Puppet with brass compass, bronze apron, wide eyes, squinting glare, and spring-bouncing helmet"]',
+    '[DESCRIBE THE CHARACTER PUPPET — e.g. "Expressive Roman Engineer Pill-Body Bean Puppet with brass compass, bronze apron, wide eyes, squinting glare, and spring-bouncing helmet"]',
   equipment:
     '[DESCRIBE THE EQUIPMENT / WEAPON / PROP — e.g. "Revolver six-shooter with bold #1c1917 ink outlines, brass cylinder, flipX-safe barrel & muzzle recoil spark" or "Ancient wooden potter wheel"]',
   background:
@@ -329,7 +329,7 @@ export function buildAssetChatPrompt({
       : 'Equipment / Prop';
 
   return [
-    `Act as an expert HTML5 Canvas Cutout Vector & Motion Graphics Artist for Studio ("2D Cartoon in a Lit 3D World" / OverSimplified / Animated Edutainment Shorts style).`,
+    `Act as an expert HTML5 Canvas Cutout Vector & Motion Graphics Artist for Studio ("2D Cartoon in a Lit 3D World" Animated Edutainment Shorts style).`,
     `Generate production-ready JavaScript Canvas drawing code for a **${roleTitle}** asset with crisp #1c1917 ink outlines, cel shading, and spring/anticipation motion.`,
     '',
     '1. WHAT TO CREATE:',

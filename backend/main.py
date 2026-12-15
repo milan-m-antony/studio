@@ -111,7 +111,7 @@ class KokoroBundleRequest(BaseModel):
     text: str = ""
     voice: Optional[str] = "am_michael"
     cues: Optional[list[dict]] = None
-    speed: Optional[float] = 1.03
+    speed: Optional[float] = 1.15
 
 
 @app.post("/api/tts/kokoro_bundle")
@@ -122,7 +122,7 @@ async def api_tts_kokoro_bundle(req: KokoroBundleRequest):
             req.text,
             map_voice_to_kokoro(req.voice),
             req.cues,
-            float(req.speed or 1.03),
+            float(req.speed or 1.15),
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))

@@ -14,6 +14,12 @@ export interface StageMetrics {
   groundY: number;
 }
 
+export function computeCameraCreepZoom(
+  localShotTime?: number,
+  isEmphasis?: boolean,
+  emphasisElapsedSec?: number
+): number;
+
 export function getStageMetrics(
   orientation: '9:16' | '16:9',
   canvasWidth?: number | null,

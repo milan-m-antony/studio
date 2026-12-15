@@ -632,6 +632,27 @@ export const StudioSettingsView: React.FC<Props> = ({
                   </button>
                 </WarmTooltip>
               </div>
+
+              <div className="mt-3 space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                  <span>Kokoro Narration Speed</span>
+                  <span className="font-mono text-[#F5CE4E]">
+                    {(settings.render_defaults.tts_speed ?? 1.15).toFixed(2)}x
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.85}
+                  max={1.45}
+                  step={0.05}
+                  value={settings.render_defaults.tts_speed ?? 1.15}
+                  onChange={(e) =>
+                    patchRenderDefaults({ tts_speed: parseFloat(e.target.value) })
+                  }
+                  aria-label="Kokoro narration speed"
+                  className="w-full accent-[#F5CE4E]"
+                />
+              </div>
             </div>
 
             {/* Voice Cast Directory */}

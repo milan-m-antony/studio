@@ -37,6 +37,7 @@ export interface StudioSettings {
     orientation: Orientation;
     fps: 24 | 30 | 60;
     tts_voice: string;
+    tts_speed?: number;
     caption_enabled?: boolean;
     caption_style?: CaptionPosition;
     title_overlay_enabled?: boolean;

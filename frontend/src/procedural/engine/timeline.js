@@ -1486,9 +1486,32 @@ function drawExplainerCornerAvatar(ctx, W, H, isPortrait, scale, t, isTalking, p
  * Computes deterministic framing (`z`, `px`, `py`) for a shot timestamp so both 2D stage
  * transforms and Three.js `PerspectiveCamera` stay synchronized.
  */
+function smootherstep01(edge0, edge1, x) {
+  const span = Math.max(0.0001, edge1 - edge0);
+  const u = Math.max(0, Math.min(1, (x - edge0) / span));
+  return u * u * u * (u * (u * 6 - 15) + 10);
+}
+
+/**
+ * FPS-independent camera creep: +6%/s on holds, +18%/s for 0.4s on punch/emphasis words,
+ * capped at +20% (1.20x) per shot. Pure function of elapsed time.
+ */
+export function computeCameraCreepZoom(localShotTime = 0, isEmphasis = false, emphasisElapsedSec = 0) {
+  const lt = Math.max(0, Number(localShotTime) || 0);
+  const baseCreep = 0.06 * lt;
+  const punchCreep =
+    isEmphasis && emphasisElapsedSec >= 0
+      ? 0.18 * Math.min(0.4, Math.max(0, Number(emphasisElapsedSec) || 0))
+      : 0;
+  return 1 + Math.min(0.2, baseCreep + punchCreep);
+}
+
 export function computeShotCamera({
   shotObj,
   prog = 0,
+  localShotTime = null,
+  wordTimings = null,
+  t = 0,
   W = 1080,
   H = 1920,
   groundY = 1280,
@@ -1504,11 +1527,37 @@ export function computeShotCamera({
   const cam = shotObj?.camera || 'wide_establishing';
   const focalHint = shotObj?.focalEntity || 'auto';
   const isTensionHold = Boolean(shotObj?.holdStill || shotObj?.tensionHold);
-  const hasPunchlineHold = /\b(but|until|except|suddenly|zero|instead|never)\b/i.test(
-    `${shotObj?.captionText || ''} ${shotObj?.narration || ''}`
-  );
-  // Move-Hold pacing: smooth glide during narration, crisp dead-still hold on punchline beats
-  const camDriftP = isTensionHold ? 0 : hasPunchlineHold && prog > 0.72 ? 0.72 : prog;
+  const shotStart = Number(shotObj?.start ?? 0);
+  const shotEnd = Number(shotObj?.end ?? shotStart + 3);
+  const shotSpan = Math.max(0.5, shotEnd - shotStart);
+  const lt = Number.isFinite(Number(localShotTime)) && localShotTime !== null
+    ? Math.max(0, Number(localShotTime))
+    : Math.max(0, prog) * shotSpan;
+  const glideDur = Math.max(0.6, Math.min(1.3, shotSpan * 0.38));
+  const camDriftP = isTensionHold ? 0 : smootherstep01(0, glideDur, lt);
+
+  // Detect emphasis/punch word boost (18%/s for 0.4s) deterministically from wordTimings or shot text
+  let isEmphasis = false;
+  let emphasisElapsed = 0;
+  if (Array.isArray(wordTimings) && wordTimings.length > 0) {
+    const absT = Number(t) || (shotStart + lt);
+    const punchWord = wordTimings.find(
+      (w) =>
+        w &&
+        Number.isFinite(Number(w.start)) &&
+        absT >= Number(w.start) &&
+        absT <= Number(w.start) + 0.4 &&
+        /\b(never|zero|every|always|trap|explode|bang|pop|snap|boom|dead|only|wrong)\b/i.test(String(w.word || ''))
+    );
+    if (punchWord) {
+      isEmphasis = true;
+      emphasisElapsed = absT - Number(punchWord.start);
+    }
+  } else if (shotObj?.emphasisAt !== undefined && lt >= Number(shotObj.emphasisAt)) {
+    isEmphasis = true;
+    emphasisElapsed = lt - Number(shotObj.emphasisAt);
+  }
+  const creepMul = isTensionHold ? 1 : computeCameraCreepZoom(lt, isEmphasis, emphasisElapsed);
   let z = zoom;
   let px = W * 0.5;
   let py = groundY - 50 * scale;
@@ -1593,7 +1642,7 @@ export function computeShotCamera({
     py = lerp(sy, ey, easeInOutCubic(prog));
   }
   py = clampNumber(py, Math.max(H * 0.25, groundY - 110 * scale), groundY - 18 * scale, groundY - 50 * scale);
-  return { z, px, py };
+  return { z: z * creepMul, px, py };
 }
 
 /**
@@ -2277,6 +2326,9 @@ export function renderAt(
     return computeShotCamera({
       shotObj,
       prog,
+      localShotTime: Math.max(0, t - Number(shotObj?.start ?? 0)),
+      wordTimings: state.wordTimings || null,
+      t,
       W,
       H,
       groundY,
@@ -2291,7 +2343,7 @@ export function renderAt(
     });
   };
 
-  // Discrete Multi-Shot Cinematic Camera Framing with smooth shot-boundary easing & deterministic shake
+  // Discrete Multi-Shot Cinematic Camera Framing: hard cut on shot change, smooth glides & deterministic impact kick
   let shotZoom = zoom;
   let pivotX = W * 0.5;
   let pivotY = groundY - 52 * scale;
@@ -2303,18 +2355,9 @@ export function renderAt(
 
   if (Math.abs(zoom - 1.0) <= 0.01) {
     const currCam = evalShotCam(activeShot, shotProg);
-    const whipEnd = Math.min(0.22, 0.32 / Math.max(0.6, shotSpan));
-    if (hasDiscreteShots && prevShot && shotProg < whipEnd) {
-      const prevCam = evalShotCam(prevShot, 1.0);
-      const blend = springOvershoot(smoothstep(0.0, whipEnd, shotProg), 0.11);
-      shotZoom = lerp(prevCam.z, currCam.z, blend);
-      pivotX = lerp(prevCam.px, currCam.px, blend);
-      pivotY = lerp(prevCam.py, currCam.py, blend);
-    } else {
-      shotZoom = currCam.z;
-      pivotX = currCam.px;
-      pivotY = currCam.py;
-    }
+    shotZoom = currCam.z;
+    pivotX = currCam.px;
+    pivotY = currCam.py;
 
     const quakeEnv = clampNumber(activeShot?.environmentState?.quakeIntensity, 0, 1.5, 0);
     const hasImpactCue =
@@ -2324,19 +2367,17 @@ export function renderAt(
     if (hasImpactCue) {
       const impactTriggerT = hasDiscreteShots ? Number(activeShot?.start ?? 0) + Math.min(0.25, shotSpan * 0.14) : 7.8;
       const dtSinceImpact = t - impactTriggerT;
-      const expEnv = expShakeDecay(dtSinceImpact, 1.15, 7.6);
-      const impactEnv =
+      // Deterministic impact kick: sign flips every 1/30s and decays over 0.23s
+      const kickEnv =
         quakeEnv > 0.05
           ? quakeEnv
-          : Math.max(
-              expEnv,
-              hasDiscreteShots
-                ? (shotCam === 'impact_closeup' ? 0.35 : 0.2) * Math.exp(-3.2 * Math.max(0, dtSinceImpact))
-                : smoothstep(7.8, 8.2, u) * expShakeDecay(u - 7.8, 1.1, 4.5)
-            );
+          : dtSinceImpact >= 0 && dtSinceImpact <= 0.23
+          ? (1 - dtSinceImpact / 0.23) * (shotCam === 'impact_closeup' ? 1.0 : 0.72)
+          : 0;
+      const sign30 = Math.floor(Math.max(0, dtSinceImpact) * 30) % 2 === 0 ? 1 : -1;
       const shakeScale = clampNumber(state.cameraShake, 0, 2.0, 1.0);
-      shakeX = (Math.sin(t * 62) + 0.45 * Math.sin(t * 97)) * 3.8 * scale * impactEnv * shakeScale;
-      shakeY = (Math.cos(t * 51) + 0.35 * Math.cos(t * 83)) * 2.6 * scale * impactEnv * shakeScale;
+      shakeX = sign30 * 5.2 * scale * kickEnv * shakeScale;
+      shakeY = -sign30 * 3.4 * scale * kickEnv * shakeScale;
       impactFlashAlpha = impactFlashIntensity(dtSinceImpact, 0.05);
     }
   }
@@ -2347,15 +2388,9 @@ export function renderAt(
     pivotY = clampNumber(pivotY + theatreVals.camera.panY * H, H * 0.08, H * 0.92, pivotY);
   }
 
-  // Deterministic handheld breathing sway (slow, organic motion even during silent beats)
-  const breathAmt = clampNumber(
-    theatreVals?.camera?.handheldBreathing ?? state.breathingIntensity,
-    0,
-    1.0,
-    0.25
-  );
-  const breathX = breathAmt > 0.01 ? (Math.sin(t * 0.85) * 2.4 + Math.cos(t * 0.43) * 1.1) * scale * breathAmt : 0;
-  const breathY = breathAmt > 0.01 ? (Math.cos(t * 0.72) * 2.0 + Math.sin(t * 1.15) * 0.8) * scale * breathAmt : 0;
+  // Zero handheld noise for crisp cutout camera stability
+  const breathX = 0;
+  const breathY = 0;
 
   // 2.5D Layer Parallax offsets derived from camera pivot relative to stage center
   const parallaxDepth = clampNumber(
@@ -2384,10 +2419,10 @@ export function renderAt(
   const camTiltRad =
     Number.isFinite(Number(activeShot?.camTilt))
       ? Number(activeShot.camTilt)
-      : shotCam === 'action_tracking'
-      ? Math.sin(t * 1.4) * 0.016
       : shotCam === 'impact_closeup'
-      ? -0.024 * Math.sin(shotProg * Math.PI)
+      ? 0.0785
+      : shotCam === 'action_tracking'
+      ? 0.016
       : 0;
   const effShotZoom = shotZoom * workshopZoomBoost;
 
@@ -4362,6 +4397,8 @@ export function renderAt(
         shakeY,
         camTiltRad,
         shotCam,
+        shotIndex,
+        dof: activeShot?.dof,
         whipPanOffset: whipOffsetNorm,
         orbitDriftX,
         orbitDriftY,

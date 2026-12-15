@@ -71,6 +71,7 @@ import {
   checkWebCodecsSupport,
   exportProceduralMp4,
   type ExportProgress,
+  type ExportQaReport,
   type TtsAudioSegment,
 } from '../procedural/export/mp4Exporter.js';
 import {
@@ -134,6 +135,7 @@ interface Props {
     sizeBytes: number;
     blob: Blob;
     sceneState: ProceduralSceneState;
+    qaReport?: ExportQaReport;
   }) => void;
   onPatchScene: (
     patch: Partial<ProceduralSceneState> | Record<string, unknown>,
@@ -1048,6 +1050,7 @@ export function ProceduralStage({
           const bundle = await api.synthesizeKokoroBundle({
             text: finalExportState.ttsText || '',
             voice: kokoroPreset,
+            speed: settings.render_defaults.tts_speed ?? 1.15,
             cues: cueSourceList ? cueSourceList.map((vc) => ({ start: vc.start, end: vc.end, text: vc.text, voice: kokoroPreset })) : undefined,
           });
           rawVoiceForExport = await decodeBase64Wav(ttsCtxRef.current, bundle.wavBase64);
@@ -1101,6 +1104,7 @@ export function ProceduralStage({
           width: result.width,
           height: result.height,
           orientation: exportOrientation,
+          qaReport: result.qaReport,
         });
 
         onVideoExported?.({
@@ -1113,6 +1117,7 @@ export function ProceduralStage({
           sizeBytes: result.blob.size,
           blob: result.blob,
           sceneState: exportState,
+          qaReport: result.qaReport,
         });
 
         if (autoDownload) {
@@ -1346,7 +1351,7 @@ export function ProceduralStage({
             model: proposal.model || activeModelName,
             thoughts: proposal.thoughts,
             thoughtSec: proposal.thoughtSec,
-            storyIdeas: !isError && hasIdeas ? proposal.storyIdeas : undefined,
+            storyIdeas: hasIdeas ? proposal.storyIdeas : undefined,
             storyProposal: !isError && !hasIdeas ? proposal : undefined,
           },
         ]);
@@ -2409,6 +2414,7 @@ export function ProceduralStage({
             const kokoroBundle = await api.synthesizeKokoroBundle({
               text: spokenNarration,
               voice: kokoroVoice,
+              speed: settings.render_defaults.tts_speed ?? 1.15,
               cues: shotsForTts.length > 0 ? shotsForTts.map((s) => ({ text: s.captionText, voice: kokoroVoice })) : undefined,
             });
             rawVoiceBuffer = await decodeBase64Wav(ttsCtxRef.current, kokoroBundle.wavBase64);
@@ -2421,7 +2427,11 @@ export function ProceduralStage({
                   const buf = ct?.wavBase64
                     ? await decodeBase64Wav(ttsCtxRef.current!, ct.wavBase64)
                     : rawVoiceBuffer!;
-                  const durSec = Math.max(0.25, ct?.duration || buf.duration);
+                  const ctWords = Array.isArray(ct?.words) && ct.words.length > 0 ? ct.words : null;
+                  const whisperCueEnd = ctWords ? Number(ctWords[ctWords.length - 1]?.end || 0) - Number(ct?.start || 0) : 0;
+                  const durSec = whisperCueEnd > 0.15
+                    ? Number((whisperCueEnd + 0.25).toFixed(3))
+                    : Math.max(0.25, ct?.duration || buf.duration);
                   return { scene: sh.scene, buffer: buf, trimStart: 0, trimDur: durSec, voice: ct?.voice || kokoroBundle.voice };
                 })
               );

@@ -1,4 +1,5 @@
 import type { ProceduralSceneState } from '../procedural/state/sceneState.js';
+import type { ExportQaReport } from '../procedural/export/mp4Exporter.js';
 
 export interface ExportedVideoRecord {
   id: string;
@@ -13,6 +14,7 @@ export interface ExportedVideoRecord {
   blob: Blob;
   bytes?: ArrayBuffer;
   sceneState?: ProceduralSceneState;
+  qaReport?: ExportQaReport;
 }
 
 const DB_NAME = 'studio_exported_gallery_v1';

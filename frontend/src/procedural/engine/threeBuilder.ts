@@ -58,6 +58,20 @@ export interface ThreeRigHandles {
   baseHipX?: number;
 }
 
+let cachedToonGradient: THREE.DataTexture | null = null;
+
+export function getTwoStepToonGradient(): THREE.DataTexture {
+  if (cachedToonGradient) return cachedToonGradient;
+  const data = new Uint8Array([120, 255]);
+  const tex = new THREE.DataTexture(data, 2, 1, THREE.RedFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  cachedToonGradient = tex;
+  return tex;
+}
+
 function makeMat(
   color: number,
   roughness = 0.48,
@@ -65,6 +79,14 @@ function makeMat(
   emissive = 0x000000,
   emissiveIntensity = 0
 ) {
+  if (metalness < 0.35 && emissiveIntensity <= 0.01) {
+    return new THREE.MeshToonMaterial({
+      color,
+      gradientMap: getTwoStepToonGradient(),
+      emissive,
+      emissiveIntensity,
+    });
+  }
   return new THREE.MeshStandardMaterial({
     color,
     roughness,

@@ -48,7 +48,7 @@ import {
   PUPPET_ACTION_LIBRARY,
   PUPPET_VIEW_ANGLES,
 } from '../src/procedural/assets/assetRegistry.js';
-import { drawBeanPuppet, evaluatePuppetSkeleton } from '../src/procedural/engine/characters.js';
+import { computeDeterministicBlink, drawBeanPuppet, evaluatePuppetSkeleton } from '../src/procedural/engine/characters.js';
 import {
   drawBulletTracer,
   drawComicBurst,
@@ -56,10 +56,18 @@ import {
   drawRealisticCloud,
   drawWaterTower,
 } from '../src/procedural/engine/environment.js';
-import { computeShotCamera, getStageMetrics, renderAt, renderSandboxDummy } from '../src/procedural/engine/timeline.js';
-import { renderThreeStageFrame } from '../src/procedural/engine/threeStageRenderer.js';
-import { validateAndPatchStoryboard } from '../src/procedural/director/validateStoryboard.js';
+import { computeCameraCreepZoom, computeShotCamera, getStageMetrics, renderAt, renderSandboxDummy } from '../src/procedural/engine/timeline.js';
+import { renderThreeStageFrame, resolveShotDofParams } from '../src/procedural/engine/threeStageRenderer.js';
+import {
+  NARRATION_WPS,
+  estimateMinVoiceDurationSec,
+  validateAndPatchStoryboard,
+} from '../src/procedural/director/validateStoryboard.js';
 import { extractStoryboardSfxCues, normalizeSfxTag } from '../src/procedural/engine/sfxResolver.js';
+import {
+  analyzeExportFrameLumaSeq,
+  analyzeMixedAudioLevels,
+} from '../src/procedural/export/mp4Exporter.js';
 import {
   anticipationCurve,
   easeOutBack,
@@ -1789,7 +1797,7 @@ VOICE: Control the fire inside you before it runs wild.`;
   // Verify Cutout defaults across initial state, external prompt builder, and screenplay parser
   const initSt = createInitialSceneState();
   assert.equal(initSt.duration, 45.0, 'Default Studio duration must be 45s Shorts pacing');
-  assert.equal(initSt.fps, 60, 'Default Studio FPS must be 60');
+  assert.equal(initSt.fps, 30, 'Default Studio FPS must be 30');
   assert.equal(initSt.visualStyle, 'edutainment_cutout');
   assert.equal(initSt.captionStyle, 'bold');
 
@@ -2335,6 +2343,87 @@ ctx.restore();`,
   const camHoldEnd = computeShotCamera({ shotObj: ricksState.sceneShots[0], prog: 0.99 });
   assert.equal(camHold.z, camHoldEnd.z, 'Move-Hold camera must hold zoom steady on punchline settle');
   assert.notEqual(camEarly.z, camHold.z, 'Move-Hold camera must animate smoothly before punchline hold');
+
+  // Phase 1 tests: NARRATION_WPS = 3.5 budgeting & warnings[] lint
+  assert.equal(NARRATION_WPS, 3.5);
+  assert.equal(estimateMinVoiceDurationSec('one two three four five six seven'), Number((7 / 3.5 + 0.25).toFixed(3)));
+  assert.equal(estimateMinVoiceDurationSec('hi'), 0.8);
+  const lintBad = validateAndPatchStoryboard({
+    duration: 20,
+    voiceCues: [
+      { start: 0, end: 5, text: 'Hey guys welcome back today we will look at one two three four five six seven eight nine ten eleven' },
+      { start: 5.2, end: 10, text: 'Completely unrelated ending without shared words.' },
+    ],
+    sceneShots: [{ scene: 1, start: 0, end: 20, captionText: 'Test' }],
+  });
+  assert.ok(lintBad.report.warnings.some((w) => /14 words|greeting/i.test(w)), 'Lint must warn on >14 word hook or greeting');
+  assert.ok(lintBad.report.warnings.some((w) => /Luckily/i.test(w)), 'Lint must warn when Luckily/Unluckily pair is missing');
+  assert.ok(lintBad.report.warnings.some((w) => /content word/i.test(w)), 'Lint must warn when last line shares no content word with hook');
+  assert.ok(lintBad.report.warnings.some((w) => /wps/i.test(w)), 'Lint must warn when measured wps is outside 3.0-4.0');
+
+  // Phase 2 tests: resolveShotDofParams & SceneShot.dof configHash invalidation
+  const wideDof = resolveShotDofParams('wide_establishing', null, 11.4, 1920);
+  const closeDof = resolveShotDofParams('hero_closeup', null, 4.8, 1920);
+  const closeHalfDof = resolveShotDofParams('hero_closeup', 14, 4.8, 960);
+  assert.equal(wideDof.dofPx, 0, 'Wide shots must default to 0 DOF');
+  assert.equal(wideDof.maxblur, 0);
+  assert.ok(closeDof.dofPx >= 10 && closeDof.dofPx <= 16, 'Closeup DOF must default to 10-16px equivalent');
+  assert.equal(closeDof.focusDist, 4.8);
+  assert.ok(closeHalfDof.maxblur > 0, 'Explicit DOF must scale cleanly');
+  const hDof0 = computeShotConfigHash({ scene: 1, start: 0, end: 3, camera: 'hero_closeup', dof: 0 });
+  const hDof12 = computeShotConfigHash({ scene: 1, start: 0, end: 3, camera: 'hero_closeup', dof: 12 });
+  assert.notEqual(hDof0, hDof12, 'computeShotConfigHash must invalidate when shot.dof changes');
+
+  // Phase 3 tests: deterministic blinks (0.5-2.3s interval, 0.13s duration) & camera creep (monotonic, capped, fps-independent)
+  const bA = computeDeterministicBlink('hero_1', 0);
+  const bB = computeDeterministicBlink('opponent_2', 0);
+  assert.ok(bA.interval >= 0.5 && bA.interval <= 2.3, 'Blink interval must be 0.5-2.3s');
+  assert.ok(bB.interval >= 0.5 && bB.interval <= 2.3, 'Blink interval must be 0.5-2.3s');
+  assert.notEqual(bA.interval, bB.interval, 'Different actor IDs should hash-seed distinct blink intervals');
+  let blinkTicks = 0;
+  for (let ms = 0; ms < Math.round(bA.interval * 1000); ms += 10) {
+    if (computeDeterministicBlink('hero_1', ms / 1000).isBlinking) blinkTicks++;
+  }
+  assert.ok(blinkTicks >= 11 && blinkTicks <= 15, `Blink duration must be ~0.13s (got ${blinkTicks * 10}ms)`);
+
+  const c0 = computeCameraCreepZoom(0, false, 0);
+  const c1 = computeCameraCreepZoom(1.0, false, 0);
+  const c2 = computeCameraCreepZoom(2.0, false, 0);
+  const cCap = computeCameraCreepZoom(10.0, true, 0.4);
+  assert.equal(c0, 1.0);
+  assert.ok(c1 > c0 && c2 > c1, 'Camera creep must be monotonic');
+  assert.equal(Number(c1.toFixed(4)), 1.06, 'Hold creep must be 6%/s');
+  assert.equal(Number(cCap.toFixed(4)), 1.2, 'Camera creep must cap at +20% (1.20x)');
+  // FPS independence: 30fps frame 30 (t=1.0s) == 60fps frame 60 (t=1.0s)
+  const cam30 = computeShotCamera({ shotObj: { scene: 1, start: 0, end: 4, camera: 'hero_closeup' }, localShotTime: 30 / 30 });
+  const cam60 = computeShotCamera({ shotObj: { scene: 1, start: 0, end: 4, camera: 'hero_closeup' }, localShotTime: 60 / 60 });
+  assert.equal(cam30.z, cam60.z, 'Camera creep must be FPS-independent');
+
+  // Phase 4 tests: default 30fps, frozen/black/white frame QA, audio dBFS QA, and creep configHash
+  assert.equal(createInitialSceneState().fps, 30, 'Default sceneState.fps must be 30');
+  const hHoldA = computeShotConfigHash({ scene: 1, start: 0, end: 3, camera: 'hero_closeup', holdStill: false });
+  const hHoldB = computeShotConfigHash({ scene: 1, start: 0, end: 3, camera: 'hero_closeup', holdStill: true });
+  assert.notEqual(hHoldA, hHoldB, 'computeShotConfigHash must include camera creep / holdStill params');
+
+  const mkLuma = (v) => new Float32Array(32 * 56).fill(v);
+  const qaSeq = [
+    { t: 0.0, luma: mkLuma(0.01) }, // black
+    { t: 0.03, luma: mkLuma(0.99) }, // white
+    ...Array.from({ length: 13 }, (_, idx) => ({ t: Number((0.1 + idx / 30).toFixed(2)), luma: mkLuma(0.42) })), // 13 frozen frames @ 30fps
+  ];
+  const qaRes30 = analyzeExportFrameLumaSeq(qaSeq, 30);
+  assert.deepEqual(qaRes30.blackTimestamps, [0]);
+  assert.deepEqual(qaRes30.whiteTimestamps, [0.03]);
+  assert.equal(qaRes30.frozenRanges.length, 1, '13 identical frames @ 30fps must flag frozen run');
+  const qaRes60 = analyzeExportFrameLumaSeq(qaSeq, 60);
+  assert.equal(qaRes60.frozenRanges.length, 0, '13 identical frames @ 60fps (< 24 threshold) must not flag frozen run');
+
+  const hotBuf = { numberOfChannels: 1, getChannelData: () => new Float32Array([0.95, -0.95, 0.5, -0.5]) };
+  const safeBuf = { numberOfChannels: 1, getChannelData: () => new Float32Array([0.5, -0.5, 0.25, -0.25]) };
+  const hotLvl = analyzeMixedAudioLevels(hotBuf);
+  const safeLvl = analyzeMixedAudioLevels(safeBuf);
+  assert.ok(hotLvl.peakClipping && hotLvl.peakDbfs > -1, 'Hot audio peak > -1 dBFS must flag clipping');
+  assert.ok(!safeLvl.peakClipping && safeLvl.rmsDbfs < safeLvl.peakDbfs, 'Safe audio must pass without clipping');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

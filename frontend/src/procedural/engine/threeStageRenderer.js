@@ -7,16 +7,75 @@
  * Safely no-ops (`false`) in Node.js or environments without WebGL.
  */
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
+const NOINK_LAYER = 1;
 let sharedStageCache = null;
+let sharedToonGradient = null;
+
+function getStageToonGradient() {
+  if (sharedToonGradient) return sharedToonGradient;
+  const data = new Uint8Array([118, 255]);
+  const tex = new THREE.DataTexture(data, 2, 1, THREE.RedFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  sharedToonGradient = tex;
+  return tex;
+}
+
+function muteAlbedo(hex) {
+  const c = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  c.setHSL(hsl.h, Math.min(0.68, hsl.s * 0.78), Math.min(0.84, Math.max(0.14, hsl.l)));
+  return c;
+}
+
+export function resolveShotDofParams(shotCam = 'wide_establishing', explicitDof = null, distZ = 8, H = 1920) {
+  const cam = String(shotCam || 'wide_establishing');
+  const isWide =
+    cam === 'wide_establishing' ||
+    cam === 'wide_isolation' ||
+    cam === 'victory_wide' ||
+    cam === 'blueprint_xray' ||
+    cam === 'split_compare';
+  const defaultPx = isWide ? 0 : 13;
+  const rawPx = Number.isFinite(Number(explicitDof)) && explicitDof !== null ? Number(explicitDof) : defaultPx;
+  const dofPx = Math.max(0, Math.min(24, rawPx));
+  const pxScale = Math.max(0.25, (Number(H) || 1920) / 1920);
+  const scaledPx = dofPx * pxScale;
+  return {
+    dofPx,
+    focusDist: Math.max(1.2, Number(distZ) || 8),
+    maxblur: scaledPx > 0 ? Math.min(0.03, scaledPx / Math.max(64, Number(H) || 1920)) : 0,
+    aperture: scaledPx > 0 ? 0.00018 : 0,
+  };
+}
 
 function canUseWebGL() {
   return typeof document !== 'undefined' && typeof window !== 'undefined';
 }
 
 function makeMat(color, roughness = 0.78, metalness = 0.08, emissive = 0x000000, emissiveIntensity = 0) {
+  const muted = muteAlbedo(color);
+  if (metalness < 0.35 && emissiveIntensity <= 0.01) {
+    return new THREE.MeshToonMaterial({
+      color: muted,
+      gradientMap: getStageToonGradient(),
+      emissive,
+      emissiveIntensity,
+    });
+  }
   return new THREE.MeshStandardMaterial({
-    color,
+    color: muted,
     roughness,
     metalness,
     emissive,
@@ -485,14 +544,47 @@ function getOrCreateSharedStage(W, H) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 1.0;
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(44, W / H, 0.1, 150);
 
-    const hemiLight = new THREE.HemisphereLight(0xbae6fd, 0xb48a5a, 0.95);
+    // Sky gradient backdrop quad (Layer 0, depthWrite=false, fog=false)
+    const skyMat = new THREE.ShaderMaterial({
+      depthWrite: false,
+      depthTest: false,
+      fog: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x3e7fd2) },
+        uHorizon: { value: new THREE.Color(0xb8d0ec) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.9999, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTop;
+        uniform vec3 uHorizon;
+        varying vec2 vUv;
+        void main() {
+          float h = smoothstep(0.28, 0.92, vUv.y);
+          gl_FragColor = vec4(mix(uHorizon, uTop, h), 1.0);
+        }
+      `,
+    });
+    const skyQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), skyMat);
+    skyQuad.frustumCulled = false;
+    skyQuad.renderOrder = -100;
+    scene.add(skyQuad);
+
+    const hemiLight = new THREE.HemisphereLight(0xb8d0ec, 0x64748b, 0.9);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.85);
+    const dirLight = new THREE.DirectionalLight(0xfff7ed, 1.95);
     dirLight.position.set(10, 18, 12);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.set(1024, 1024);
@@ -505,7 +597,7 @@ function getOrCreateSharedStage(W, H) {
     dirLight.shadow.bias = -0.0012;
     scene.add(dirLight);
 
-    // Pre-allocate 8 ground-anchored 2D Cartoon Plane slots (`alphaTest: 0.4`, `castShadow: true`)
+    // Pre-allocate 8 ground-anchored 2D Cartoon Plane slots on NOINK_LAYER (`alphaTest: 0.4`, `castShadow: true`)
     const actorSlots = Array.from({ length: 8 }, () => {
       const c2d = document.createElement('canvas');
       c2d.width = 512;
@@ -514,7 +606,7 @@ function getOrCreateSharedStage(W, H) {
       const texture = new THREE.CanvasTexture(c2d);
       texture.colorSpace = THREE.SRGBColorSpace;
       const geo = new THREE.PlaneGeometry(3.2, 4.0);
-      geo.translate(0, 2.0, 0); // Anchor bottom edge strictly at ground y = 0
+      geo.translate(0, 2.0, 0);
       const mat = new THREE.MeshBasicMaterial({
         map: texture,
         transparent: true,
@@ -529,6 +621,7 @@ function getOrCreateSharedStage(W, H) {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.castShadow = true;
       mesh.customDepthMaterial = depthMat;
+      mesh.layers.set(NOINK_LAYER);
       mesh.visible = false;
       scene.add(mesh);
 
@@ -542,16 +635,223 @@ function getOrCreateSharedStage(W, H) {
       });
       const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
       shadowDisc.position.set(0, 0.02, 0);
+      shadowDisc.layers.set(NOINK_LAYER);
       shadowDisc.visible = false;
       scene.add(shadowDisc);
       return { c2d, ctx2d, texture, mesh, shadowDisc };
     });
+
+    // Post-processing pipeline: ink (depth+normal) -> NOINK actors -> DOF -> bloom -> NeutralToneMapping -> grade
+    let composer = null;
+    let bokehPass = null;
+    let inkPass = null;
+    try {
+      const renderTarget = new THREE.WebGLRenderTarget(W, H, {
+        type: THREE.HalfFloatType,
+        depthTexture: new THREE.DepthTexture(W, H),
+      });
+      composer = new EffectComposer(renderer, renderTarget);
+
+      const layer0RenderPass = new RenderPass(scene, camera);
+      const origLayer0Render = layer0RenderPass.render.bind(layer0RenderPass);
+      layer0RenderPass.render = (r, wBuf, rBuf, delta, mask) => {
+        camera.layers.set(0);
+        origLayer0Render(r, wBuf, rBuf, delta, mask);
+        camera.layers.enableAll();
+      };
+      composer.addPass(layer0RenderPass);
+
+      const depthTex = new THREE.DepthTexture(W, H);
+      const depthRT = new THREE.WebGLRenderTarget(W, H, { depthTexture: depthTex });
+      const normalRT = new THREE.WebGLRenderTarget(W, H);
+      const normalMat = new THREE.MeshNormalMaterial();
+
+      const inkShaderMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        uniforms: {
+          tDepth: { value: depthTex },
+          tNormal: { value: normalRT.texture },
+          uResolution: { value: new THREE.Vector2(W, H) },
+          uNear: { value: camera.near },
+          uFar: { value: camera.far },
+          uScaleH: { value: H / 1920 },
+          uInkColor: { value: new THREE.Color(0x030303) },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          #include <packing>
+          uniform sampler2D tDepth;
+          uniform sampler2D tNormal;
+          uniform vec2 uResolution;
+          uniform float uNear;
+          uniform float uFar;
+          uniform float uScaleH;
+          uniform vec3 uInkColor;
+          varying vec2 vUv;
+
+          float readLinDepth(vec2 uv) {
+            float fragCoordZ = texture2D(tDepth, uv).x;
+            float viewZ = perspectiveDepthToViewZ(fragCoordZ, uNear, uFar);
+            return -viewZ;
+          }
+
+          void main() {
+            float dC = readLinDepth(vUv);
+            if (dC > uFar * 0.92) discard;
+            float nearFactor = clamp(1.0 - (dC - 4.0) / 36.0, 0.0, 1.0);
+            float widthPx = mix(3.3, 5.1, nearFactor) * (uResolution.x / 1080.0);
+            widthPx = max(1.0, widthPx * (uScaleH > 0.0 ? 1.0 : 1.0));
+            vec2 off = vec2(widthPx / uResolution.x, widthPx / uResolution.y);
+
+            vec3 nC = normalize(texture2D(tNormal, vUv).xyz * 2.0 - 1.0);
+            float edge = 0.0;
+            vec2 dirs[4];
+            dirs[0] = vec2(off.x, 0.0);
+            dirs[1] = vec2(-off.x, 0.0);
+            dirs[2] = vec2(0.0, off.y);
+            dirs[3] = vec2(0.0, -off.y);
+            for (int i = 0; i < 4; i++) {
+              vec2 sUv = clamp(vUv + dirs[i], vec2(0.0), vec2(1.0));
+              float dN = readLinDepth(sUv);
+              if (abs(dN - dC) / max(dC, 0.001) >= 0.01) {
+                edge = 1.0;
+              }
+              vec3 nN = normalize(texture2D(tNormal, sUv).xyz * 2.0 - 1.0);
+              if (dot(nC, nN) <= 0.81915) {
+                edge = 1.0;
+              }
+            }
+            if (edge < 0.5) discard;
+            gl_FragColor = vec4(uInkColor, 0.92);
+          }
+        `,
+      });
+      const inkFsQuad = new FullScreenQuad(inkShaderMat);
+
+      class InkOutlinePass extends Pass {
+        constructor() {
+          super();
+          this.needsSwap = false;
+        }
+        render(r, writeBuffer, readBuffer) {
+          const prevTarget = r.getRenderTarget();
+          const prevOverride = scene.overrideMaterial;
+          const prevClear = r.autoClear;
+          camera.layers.set(0);
+          skyQuad.visible = false;
+
+          r.setRenderTarget(depthRT);
+          r.clear(true, true, false);
+          r.render(scene, camera);
+
+          scene.overrideMaterial = normalMat;
+          r.setRenderTarget(normalRT);
+          r.clear(true, true, false);
+          r.render(scene, camera);
+
+          scene.overrideMaterial = prevOverride;
+          skyQuad.visible = true;
+          camera.layers.enableAll();
+
+          r.autoClear = false;
+          r.setRenderTarget(readBuffer);
+          inkFsQuad.render(r);
+          r.autoClear = prevClear;
+          r.setRenderTarget(prevTarget);
+        }
+      }
+      inkPass = new InkOutlinePass();
+      composer.addPass(inkPass);
+
+      class NoInkActorsPass extends Pass {
+        constructor() {
+          super();
+          this.needsSwap = false;
+        }
+        render(r, writeBuffer, readBuffer) {
+          const prevTarget = r.getRenderTarget();
+          const prevClear = r.autoClear;
+          camera.layers.set(NOINK_LAYER);
+          r.autoClear = false;
+          r.setRenderTarget(readBuffer);
+          r.render(scene, camera);
+          r.autoClear = prevClear;
+          camera.layers.enableAll();
+          r.setRenderTarget(prevTarget);
+        }
+      }
+      composer.addPass(new NoInkActorsPass());
+
+      bokehPass = new BokehPass(scene, camera, {
+        focus: 8.0,
+        aperture: 0.00018,
+        maxblur: 0.0,
+      });
+      bokehPass.enabled = false;
+      composer.addPass(bokehPass);
+
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(W, H), 0.5, 0.6, 1.0);
+      composer.addPass(bloomPass);
+
+      const outputPass = new OutputPass();
+      composer.addPass(outputPass);
+
+      const gradeShader = {
+        uniforms: {
+          tDiffuse: { value: null },
+          uSaturation: { value: 1.08 },
+          uLift: { value: 0.015 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform float uSaturation;
+          uniform float uLift;
+          varying vec2 vUv;
+          void main() {
+            vec4 c = texture2D(tDiffuse, vUv);
+            float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+            vec3 sat = mix(vec3(luma), c.rgb, uSaturation);
+            vec3 lifted = sat + vec3(uLift) * (1.0 - sat);
+            gl_FragColor = vec4(clamp(lifted, 0.0, 1.0), c.a);
+          }
+        `,
+      };
+      composer.addPass(new ShaderPass(gradeShader));
+    } catch {
+      composer = null;
+    }
+
+    const fgPropGroup = new THREE.Group();
+    addBoxMesh(fgPropGroup, 0.9, 0.9, 0.9, -2.35, 0.45, 0, 0x92400e, { toonEdges: true });
+    addCylinderMesh(fgPropGroup, 0.36, 0.4, 0.95, 10, 2.35, 0.48, 0, 0x78350f, { toonEdges: true });
+    fgPropGroup.visible = false;
+    scene.add(fgPropGroup);
 
     sharedStageCache = {
       W,
       H,
       glCanvas,
       renderer,
+      composer,
+      bokehPass,
+      inkPass,
+      skyMat,
+      fgPropGroup,
       scene,
       camera,
       hemiLight,
@@ -595,47 +895,31 @@ export function renderThreeStageFrame({
   const isMilitaryCamp = sceneTheme === 'military_camp' || /\b(military|army|soldier|trench|camp)\b/.test(String(sceneTheme || ''));
   const isClassroomHall = sceneTheme === 'classroom_hall' || /\b(classroom|school|exam|chalkboard)\b/.test(String(sceneTheme || ''));
   const isFactoryLab = sceneTheme === 'factory_lab' || /\b(factory|lab|industrial|machine)\b/.test(String(sceneTheme || ''));
-  const skyColor = isNight
-    ? 0x0f172a
-    : isOceanShip
-    ? 0x38bdf8
-    : isMilitaryCamp
-    ? 0x7dd3fc
-    : isClassroomHall
-    ? 0xfef3c7
-    : isFactoryLab
-    ? 0x94a3b8
-    : isElevatorLobby
-    ? 0xe2e8f0
-    : isAirplaneCabin
-    ? 0xcbd5e1
-    : isOfficeCourtroom
-    ? 0xfef3c7
-    : isCityStreet || sceneTheme === 'city'
-    ? 0x60a5fa
-    : sceneTheme === 'forest'
-    ? 0x38bdf8
-    : 0x7dd3fc;
-  const fogColor = isNight
+  const isGolden = mood === 'sunset_isolation' || mood === 'golden';
+  const skyTopHex = isNight ? 0x0f172a : isGolden ? 0x4b5d94 : 0x3e7fd2;
+  const horizonHex = isNight
     ? 0x1e293b
+    : isGolden
+    ? 0xfdba74
     : isElevatorLobby
-    ? 0xf1f5f9
-    : isAirplaneCabin
     ? 0xe2e8f0
+    : isAirplaneCabin
+    ? 0xdbeafe
     : isOfficeCourtroom
     ? 0xfde68a
-    : sceneTheme === 'forest'
-    ? 0xdcfce7
-    : isCityStreet
-    ? 0xbae6fd
-    : 0xfde68a;
-  st.scene.background = new THREE.Color(skyColor);
-  st.scene.fog = new THREE.Fog(fogColor, isElevatorLobby || isAirplaneCabin ? 14 : 18, 68);
-  st.hemiLight.color.setHex(isNight ? 0x64748b : isOfficeCourtroom ? 0xfef3c7 : 0xbae6fd);
-  st.hemiLight.groundColor.setHex(isNight ? 0x0f172a : isCityStreet ? 0x475569 : 0xb48a5a);
-  st.hemiLight.intensity = isNight ? 0.62 : 0.88;
-  st.dirLight.color.setHex(isNight ? 0xcbd5e1 : 0xfff7ed);
-  st.dirLight.intensity = isNight ? 1.05 : 2.1;
+    : 0xb8d0ec;
+
+  st.scene.background = new THREE.Color(horizonHex);
+  st.scene.fog = new THREE.Fog(horizonHex, isElevatorLobby || isAirplaneCabin ? 14 : 18, 68);
+  if (st.skyMat) {
+    st.skyMat.uniforms.uTop.value.setHex(skyTopHex);
+    st.skyMat.uniforms.uHorizon.value.setHex(horizonHex);
+  }
+  st.hemiLight.color.setHex(isNight ? 0x64748b : isGolden ? 0xfed7aa : 0xb8d0ec);
+  st.hemiLight.groundColor.setHex(isNight ? 0x0f172a : isGolden ? 0x3b4371 : 0x64748b);
+  st.hemiLight.intensity = isNight ? 0.62 : isGolden ? 0.86 : 0.9;
+  st.dirLight.color.setHex(isNight ? 0xcbd5e1 : isGolden ? 0xffe4b5 : 0xfff7ed);
+  st.dirLight.intensity = isNight ? 1.05 : 2.0;
   const cp = cameraParams || {};
   if (Array.isArray(cp.lightDir) && cp.lightDir.length >= 3) {
     st.dirLight.position.set(
@@ -686,6 +970,14 @@ export function renderThreeStageFrame({
   if (Number.isFinite(Number(cp.camTiltRad)) && Math.abs(cp.camTiltRad) > 0.0005) {
     st.camera.rotateZ(Number(cp.camTiltRad));
   }
+  if (st.fgPropGroup) {
+    const showFgProp = Number(cp.shotIndex || 0) % 3 === 1 && camType !== 'blueprint_xray';
+    st.fgPropGroup.visible = showFgProp;
+    if (showFgProp) {
+      // Recognisable foreground prop placed at least 2.0m in front of camera lens
+      st.fgPropGroup.position.set(targetX, 0, Math.min(3.5, distZ - 2.3));
+    }
+  }
 
   // Render each 2D cartoon actor into its offscreen 512x640 transparent canvas & mount on 3D PlaneGeometry
   for (let i = 0; i < st.actorSlots.length; i++) {
@@ -719,6 +1011,20 @@ export function renderThreeStageFrame({
     }
   }
 
-  st.renderer.render(st.scene, st.camera);
+  if (st.bokehPass) {
+    const dofCfg = resolveShotDofParams(camType, cp.dof, distZ, H);
+    st.bokehPass.enabled = dofCfg.dofPx > 0;
+    if (st.bokehPass.uniforms) {
+      st.bokehPass.uniforms.focus.value = dofCfg.focusDist;
+      st.bokehPass.uniforms.aperture.value = dofCfg.aperture;
+      st.bokehPass.uniforms.maxblur.value = dofCfg.maxblur;
+    }
+  }
+
+  if (st.composer) {
+    st.composer.render();
+  } else {
+    st.renderer.render(st.scene, st.camera);
+  }
   return st.glCanvas;
 }

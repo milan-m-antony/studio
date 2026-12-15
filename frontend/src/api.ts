@@ -52,7 +52,7 @@ export const api = {
         text: payload.text || '',
         voice: payload.voice || 'am_michael',
         cues: payload.cues,
-        speed: payload.speed ?? 1.03,
+        speed: payload.speed ?? 1.15,
       }),
     });
     if (!res.ok) {

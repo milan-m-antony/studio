@@ -155,7 +155,7 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   speedMultiplier: 1.0,
   cameraZoom: 1.0,
   duration: 45.0,
-  fps: 60,
+  fps: 30,
   activeBeat: 'Travel',
   captionEnabled: true,
   captionStyle: 'bold',
@@ -227,9 +227,8 @@ export function computeNarrationWeightedTimings(items, totalDuration, gapSeconds
         : String(item?.captionText || item?.text || item?.narration || item?.action || '');
     const clean = raw.trim();
     const words = clean ? clean.split(/\s+/).length : 0;
-    const chars = clean.length;
-    // Base floor + word & character weight so longer spoken sentences receive longer scene windows
-    return Math.max(6.0, 4.0 + words * 2.4 + chars * 0.14);
+    // Fast Shorts pacing weight (3.5 wps + 0.25s beat margin)
+    return Math.max(0.8, words / 3.5 + 0.25);
   });
 
   const totalWeight = weights.reduce((acc, w) => acc + w, 0) || items.length;
@@ -1505,6 +1504,11 @@ export function computeShotConfigHash(shot, state = null) {
     environmentState: s.environmentState || null,
     zoomStart: s.zoomStart ?? null,
     zoomEnd: s.zoomEnd ?? null,
+    dof: s.dof ?? null,
+    holdStill: Boolean(s.holdStill || s.tensionHold),
+    emphasisAt: s.emphasisAt ?? null,
+    cameraCreepRate: 0.06,
+    cameraCreepCap: 0.2,
     panTarget: s.panTarget || '',
     panX: s.panX ?? null,
     panY: s.panY ?? null,

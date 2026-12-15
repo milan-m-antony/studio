@@ -7,9 +7,26 @@
  *  (d) screen-space caption safe-zone bounds (y < 1440 on 1080x1920 Shorts)
  */
 
+export const NARRATION_WPS = 3.5;
+
 const EYE_CYCLE = ['normal', 'squint', 'happy', 'shock', 'aim'];
 const BROW_CYCLE = ['neutral', 'raised', 'furrowed', 'smug', 'laugh'];
 const MOUTH_CYCLE = ['flat', 'talk', 'smirk', 'open_o'];
+
+const GREETING_RE = /^\s*(?:hey|hi|hello|welcome|what'?s\s+up|good\s+(?:morning|afternoon|evening)|folks|everyone|guys)\b/i;
+const CONTENT_STOPWORDS = new Set([
+  'that', 'this', 'with', 'from', 'have', 'they', 'them', 'their', 'there', 'were',
+  'when', 'what', 'which', 'will', 'would', 'could', 'should', 'into', 'about', 'only',
+  'just', 'like', 'more', 'some', 'very', 'even', 'then', 'than', 'also', 'because',
+]);
+
+function extractContentWords(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s']/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !CONTENT_STOPWORDS.has(w));
+}
 
 function clamp(v, lo, hi) {
   const n = Number(v);
@@ -25,14 +42,14 @@ function countWords(text) {
 }
 
 /**
- * Estimates minimum unclipped speaking duration at natural Shorts narrator pace (~2.6 wps).
+ * Estimates minimum unclipped speaking duration at fast Shorts narrator pace (NARRATION_WPS = 3.5 wps).
  * @param {string} text
  * @returns {number}
  */
 export function estimateMinVoiceDurationSec(text) {
   const words = countWords(text);
   if (words <= 0) return 0.6;
-  return Number(Math.max(0.95, words / 2.6 + 0.32).toFixed(3));
+  return Number(Math.max(0.8, words / NARRATION_WPS + 0.25).toFixed(3));
 }
 
 /**
@@ -234,7 +251,7 @@ export function validateAndPatchStoryboard(rawState, options = {}) {
         ? Number(wordWords[wordWords.length - 1]?.end || start + origDur)
         : 0;
       const minNeed = wordWords
-        ? Math.max(0.45, measuredEnd - origStart + 0.12)
+        ? Math.max(0.45, measuredEnd - origStart + 0.25)
         : estimateMinVoiceDurationSec(cue.text);
       const targetDur = Math.max(origDur, minNeed);
       const nextEnd = Number((start + targetDur).toFixed(3));
@@ -301,6 +318,42 @@ export function validateAndPatchStoryboard(rawState, options = {}) {
   const safeZone = enforceCaptionSafeZone(state);
   if (safeZone.fixes.length > 0) {
     fixes.push(...safeZone.fixes);
+  }
+
+  // (e) Non-blocking pacing & structure warnings[]
+  const spokenLines = (state.voiceCues.length > 0 ? state.voiceCues : state.sceneShots)
+    .map((item) => String(item?.text || item?.captionText || '').trim())
+    .filter(Boolean);
+  if (spokenLines.length > 0) {
+    const hookLine = spokenLines[0];
+    const lastLine = spokenLines[spokenLines.length - 1];
+    const hookWords = countWords(hookLine);
+    if (hookWords > 14 || GREETING_RE.test(hookLine)) {
+      warnings.push(
+        hookWords > 14
+          ? `Hook is ${hookWords} words (> 14 words limit).`
+          : 'Hook starts with a greeting instead of an immediate absurd true fact.'
+      );
+    }
+    const fullSpoken = spokenLines.join(' ');
+    if (!(/\bluckily\b/i.test(fullSpoken) && /\bunluckily\b/i.test(fullSpoken))) {
+      warnings.push('Script is missing a "Luckily ... Unluckily ..." deadpan pair.');
+    }
+    if (spokenLines.length > 1) {
+      const hookContent = new Set(extractContentWords(hookLine));
+      const lastContent = extractContentWords(lastLine);
+      if (hookContent.size > 0 && !lastContent.some((w) => hookContent.has(w))) {
+        warnings.push('Callback twist (last line) shares no content word with the opening hook.');
+      }
+    }
+    const totalWords = countWords(fullSpoken);
+    const totalDur = Number(state.duration || 0);
+    if (totalDur > 0 && totalWords > 0) {
+      const measuredWps = totalWords / totalDur;
+      if (measuredWps < 3.0 || measuredWps > 4.0) {
+        warnings.push(`Measured narration pace is ${measuredWps.toFixed(2)} wps (target 3.0–4.0 wps).`);
+      }
+    }
   }
 
   return {

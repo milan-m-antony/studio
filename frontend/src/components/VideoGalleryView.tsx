@@ -294,6 +294,27 @@ export function VideoGalleryView({
                     <div className="text-[10px] text-zinc-400">
                       {new Date(v.createdAt).toLocaleString()}
                     </div>
+                    {v.qaReport && (
+                      <div
+                        className={`mt-1 rounded-lg border px-2 py-1 text-[9.5px] font-mono ${
+                          v.qaReport.passed
+                            ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                            : 'border-amber-400/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                        }`}
+                      >
+                        <span>
+                          QA {v.qaReport.passed ? 'OK' : 'Flagged'}
+                          {v.qaReport.peakDbfs !== null
+                            ? ` · Peak ${v.qaReport.peakDbfs} dBFS · RMS ${v.qaReport.rmsDbfs} dBFS`
+                            : ''}
+                        </span>
+                        {v.qaReport.warnings.length > 0 && (
+                          <div className="mt-0.5 leading-snug">
+                            {v.qaReport.warnings.join(' | ')}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Download Format Selector: 9:16 Portrait or 16:9 Landscape */}

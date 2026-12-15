@@ -49,6 +49,116 @@ function buildShotFrameRanges(state, totalFrames, fps) {
     : [{ startFrame: 0, endFrame: totalFrames, locked: false, shotId: '', configHash: '', scene: 1 }];
 }
 
+/**
+ * Analyzes a sequence of 32x56 downsampled luma frames for black, white, and frozen runs.
+ * Frozen threshold scales with fps: >= 12 frames at 30fps (e.g. 24 at 60fps).
+ */
+export function analyzeExportFrameLumaSeq(frames = [], fps = 30) {
+  const blackTimestamps = [];
+  const whiteTimestamps = [];
+  const frozenRanges = [];
+  const safeFps = Math.max(1, Number(fps) || 30);
+  const frozenThreshold = Math.max(4, Math.round(12 * (safeFps / 30)));
+
+  let prevLuma = null;
+  let frozenRun = 0;
+  let frozenStartT = 0;
+  let lastT = 0;
+
+  for (let i = 0; i < frames.length; i++) {
+    const fr = frames[i];
+    const luma = fr?.luma;
+    const t = Number((Number(fr?.t) || 0).toFixed(2));
+    if (!luma || !luma.length) continue;
+
+    let sum = 0;
+    let diffSum = 0;
+    for (let k = 0; k < luma.length; k++) {
+      const v = Number(luma[k]) || 0;
+      sum += v;
+      if (prevLuma) diffSum += Math.abs(v - (Number(prevLuma[k]) || 0));
+    }
+    const mean = sum / luma.length;
+    if (mean < 0.03) blackTimestamps.push(t);
+    else if (mean > 0.97) whiteTimestamps.push(t);
+
+    if (prevLuma) {
+      const meanDiff = diffSum / luma.length;
+      if (meanDiff < 0.002) {
+        if (frozenRun === 0) frozenStartT = lastT;
+        frozenRun += 1;
+      } else {
+        if (frozenRun + 1 >= frozenThreshold) {
+          frozenRanges.push({ start: frozenStartT, end: lastT, frames: frozenRun + 1 });
+        }
+        frozenRun = 0;
+      }
+    }
+    prevLuma = luma;
+    lastT = t;
+  }
+  if (frozenRun + 1 >= frozenThreshold) {
+    frozenRanges.push({ start: frozenStartT, end: lastT, frames: frozenRun + 1 });
+  }
+  return { blackTimestamps, whiteTimestamps, frozenRanges };
+}
+
+/**
+ * Computes peak dBFS and RMS dBFS for a mixed AudioBuffer, flagging peak > -1 dBFS.
+ */
+export function analyzeMixedAudioLevels(audioBuffer) {
+  if (!audioBuffer || typeof audioBuffer.getChannelData !== 'function') {
+    return { peakDbfs: null, rmsDbfs: null, peakClipping: false };
+  }
+  const chCount = Math.max(1, Number(audioBuffer.numberOfChannels) || 1);
+  let peak = 0;
+  let sumSq = 0;
+  let totalSamples = 0;
+  for (let ch = 0; ch < chCount; ch++) {
+    const data = audioBuffer.getChannelData(ch);
+    if (!data) continue;
+    for (let i = 0; i < data.length; i++) {
+      const a = Math.abs(data[i]);
+      if (a > peak) peak = a;
+      sumSq += data[i] * data[i];
+      totalSamples += 1;
+    }
+  }
+  const rms = totalSamples > 0 ? Math.sqrt(sumSq / totalSamples) : 0;
+  const peakDbfs = peak > 1e-6 ? Number((20 * Math.log10(peak)).toFixed(2)) : -120;
+  const rmsDbfs = rms > 1e-6 ? Number((20 * Math.log10(rms)).toFixed(2)) : -120;
+  return {
+    peakDbfs,
+    rmsDbfs,
+    peakClipping: peakDbfs > -1,
+  };
+}
+
+function buildQaReport(lumaSeq, mixedAudioBuffer, fps) {
+  const frameQa = analyzeExportFrameLumaSeq(lumaSeq, fps);
+  const audioQa = analyzeMixedAudioLevels(mixedAudioBuffer);
+  const warnings = [];
+  if (frameQa.blackTimestamps.length > 0) {
+    warnings.push(`Black frame(s) (<0.03 luma) at ${frameQa.blackTimestamps.slice(0, 5).map((t) => `${t}s`).join(', ')}`);
+  }
+  if (frameQa.whiteTimestamps.length > 0) {
+    warnings.push(`White frame(s) (>0.97 luma) at ${frameQa.whiteTimestamps.slice(0, 5).map((t) => `${t}s`).join(', ')}`);
+  }
+  for (const fr of frameQa.frozenRanges.slice(0, 4)) {
+    warnings.push(`Frozen run (${fr.frames}f) from ${fr.start}s–${fr.end}s`);
+  }
+  if (audioQa.peakClipping) {
+    warnings.push(`Audio peak ${audioQa.peakDbfs} dBFS (> -1 dBFS ceiling)`);
+  }
+  return {
+    passed: warnings.length === 0,
+    fps,
+    ...audioQa,
+    ...frameQa,
+    warnings,
+  };
+}
+
 export async function checkWebCodecsSupport(width, height, fps = 30) {
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
     return {
@@ -333,6 +443,14 @@ export async function exportProceduralMp4({
     const shotRanges = buildShotFrameRanges(state, totalFrames, fps);
     let reusedLockedShots = 0;
     let renderedShots = 0;
+    const qaLumaFrames = [];
+    const qaCanvas =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(32, 56)
+        : typeof document !== 'undefined'
+        ? Object.assign(document.createElement('canvas'), { width: 32, height: 56 })
+        : null;
+    const qaCtx = qaCanvas ? qaCanvas.getContext('2d', { willReadFrequently: true }) : null;
 
     for (const range of shotRanges) {
       const frameCount = range.endFrame - range.startFrame;
@@ -381,6 +499,16 @@ export async function exportProceduralMp4({
 
         const t = frame / fps;
         renderAt(offCtx, width, height, t, state, false, null, assetCatalog);
+
+        if (qaCtx && qaCanvas) {
+          qaCtx.drawImage(offscreen, 0, 0, 32, 56);
+          const img = qaCtx.getImageData(0, 0, 32, 56).data;
+          const luma = new Float32Array(32 * 56);
+          for (let px = 0, pIdx = 0; px < luma.length; px++, pIdx += 4) {
+            luma[px] = (0.2126 * img[pIdx] + 0.7152 * img[pIdx + 1] + 0.0722 * img[pIdx + 2]) / 255;
+          }
+          qaLumaFrames.push({ t, luma });
+        }
 
         const videoFrame = new VideoFrame(offscreen, {
           timestamp: frame * frameDurationUs,
@@ -473,6 +601,7 @@ export async function exportProceduralMp4({
 
     const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
     const filename = `microtales-studio-${state.mood}-${state.orientation.replace(':', 'x')}.mp4`;
+    const qaReport = buildQaReport(qaLumaFrames, mixedAudioBuffer, fps);
 
     return {
       blob,
@@ -484,6 +613,7 @@ export async function exportProceduralMp4({
       hasAudio: includeAudio,
       reusedLockedShots,
       renderedShots,
+      qaReport,
     };
   } finally {
     try {

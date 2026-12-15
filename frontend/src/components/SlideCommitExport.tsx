@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
-import type { ExportProgress } from '../procedural/export/mp4Exporter.js';
+import type { ExportProgress, ExportQaReport } from '../procedural/export/mp4Exporter.js';
 import { WarmTooltip } from './WarmTooltip';
 
 export interface CompletedMp4Result {
@@ -22,6 +22,7 @@ export interface CompletedMp4Result {
   width: number;
   height: number;
   orientation?: '9:16' | '16:9';
+  qaReport?: ExportQaReport;
 }
 
 interface Props {
@@ -297,6 +298,28 @@ export function SlideCommitExport({
             </WarmTooltip>
           </div>
         </motion.div>
+
+        {exportedFile.qaReport && (
+          <div
+            className={`rounded-xl border px-2.5 py-1.5 text-[10px] font-mono ${
+              exportedFile.qaReport.passed
+                ? 'border-emerald-400/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                : 'border-amber-400/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+            }`}
+          >
+            <div className="font-bold">
+              QA {exportedFile.qaReport.passed ? 'OK' : 'Warnings'}
+              {exportedFile.qaReport.peakDbfs !== null
+                ? ` · Peak ${exportedFile.qaReport.peakDbfs} dBFS · RMS ${exportedFile.qaReport.rmsDbfs} dBFS`
+                : ''}
+            </div>
+            {exportedFile.qaReport.warnings.length > 0 && (
+              <div className="mt-0.5 text-[9.5px] leading-snug">
+                {exportedFile.qaReport.warnings.join(' | ')}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   }

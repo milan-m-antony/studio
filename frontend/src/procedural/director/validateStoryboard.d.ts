@@ -7,6 +7,8 @@ export interface StoryboardLintReport {
   fixes: string[];
 }
 
+export const NARRATION_WPS: number;
+
 export function estimateMinVoiceDurationSec(text: string): number;
 export function enforceFlipXOnTransform<T extends Record<string, unknown>>(obj: T): {
   changed: boolean;

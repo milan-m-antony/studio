@@ -28,6 +28,7 @@ import {
   STORY_TEMPLATES,
 } from '../state/sceneState.js';
 import { resolveMusicStyleForAnimation } from '../engine/audioMixer.js';
+import { NARRATION_WPS } from './validateStoryboard.js';
 import {
   buildEquipmentBlueprintLocally,
   buildScriptFromProposalLocally,
@@ -160,6 +161,18 @@ const STORY_PROPOSAL_SCHEMA = {
 const SCRIPT_SCHEMA = {
   type: 'object',
   properties: {
+    facts: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          claim: { type: 'string' },
+          source: { type: 'string' },
+        },
+        required: ['claim', 'source'],
+      },
+    },
+    analogy: { type: 'string' },
     narrationScript: { type: 'string' },
     mood: { type: 'string', enum: VALID_MOODS },
     musicStyle: { type: 'string', enum: MUSIC_STYLES },
@@ -1718,7 +1731,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       });
 
       const ideasPrompt = [
-        'You are Creative Story Brainstormer for Studio — a Ricks Clips style "2D Cartoon in a Lit 3D World" YouTube Shorts generator.',
+        'You are Creative Story Brainstormer for Studio — an original "2D Cartoon in a Colourful 3D World" YouTube Shorts generator.',
         'NICHE & FORMULA: Brainstorm 4 viral 9:16 YouTube Shorts in the "Hidden Engineering, Clever Loopholes, Weird History & Everyday Design Traps" genre ("Why...", "How...", "The Genius Reason...").',
         'Each idea must follow: (0-2s Frame-1 curiosity hook -> Rule-of-Three comedic character skit -> Act 3 #1d4ed8 Blueprint X-Ray mechanical/science reveal -> punchy karma twist).',
         'Keep each synopsis and prompt concise (1 crisp sentence, max 20 words). NEVER invent generic cyberpunk/voxel/dragon clichés unless requested.',
@@ -1736,7 +1749,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
         'json',
         ideasTimeoutMs,
         0.7,
-        { numCtx: 1536, numPredict: 580, cloudAi: options.cloudAi, cloudMaxTokens: 1000 }
+        { numCtx: 2048, numPredict: 900, cloudAi: options.cloudAi, cloudMaxTokens: 2400 }
       );
 
       if (!Array.isArray(parsed?.ideas) || parsed.ideas.length === 0) {
@@ -1871,8 +1884,8 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
     });
 
     const systemPrompt = [
-      'You are Story Architect for Studio — a Ricks Clips style Animated YouTube Shorts engine running "2D Cartoon in a Lit 3D World" (Three.js lit 3D sets + Multi-Angle Pill-Body Bean Puppets + #1d4ed8 Blue Blueprint X-Ray reveals).',
-      'NICHE & FORMULA: Build around 4-Act Viral Edutainment Shorts ("Hidden Engineering, Clever Loopholes, Weird History & Everyday Design Traps"): (1) 0-2s Frame-1 Curiosity Hook -> (2) Rule-of-Three Comedic Character Skit & Crowd Reaction -> (3) Blueprint / X-Ray "Aha!" Mechanical or Science Reveal -> (4) Ironic Karma Twist Ending.',
+      'You are Story Architect for Studio — an original Animated YouTube Shorts engine running "2D Characters in a Colourful 3D World" (ink-outlined toon 3D sets + Multi-Angle Pill-Body Bean Puppets + optional Blueprint X-Ray cutaways).',
+      'BEAT ORDER: HOOK (<=14 words, one absurd true fact, no greeting) -> SETTING (year, place, <=2 sentences) -> ACTION (3-4 escalating beats linked by "but/until/so") -> SNAP -> DEADPAN (one "Luckily ... Unluckily ..." pair) -> EXPLANATION (one idea via one everyday analogy, never narrate what is visible) -> CONSEQUENCE (the rule/result it created) -> CALLBACK TWIST (last line echoes the hook, loop-friendly, no outro).',
       'SCRIPT & GENRE FIDELITY RULE: Preserve the user\'s EXACT topic, characters, and setting faithfully. NEVER invent unrelated cyberpunk/voxel/dragon/pirate clichés unless the user explicitly asked for them!',
       `Choose template from: ${STORY_TEMPLATES.join(', ')}, sceneTheme from: city, western, workshop, market, forest, arena, cyber, cosmic, and musicStyle from: ${MUSIC_STYLES.join(', ')}.`,
       'Choose ALWAYS fps: 60 and orientation: "9:16" for vertical YouTube Shorts. Moods: ' + VALID_MOODS.join(', ') + '.',
@@ -2199,9 +2212,10 @@ export async function buildScriptWithAI(proposal, options = {}) {
     const dur = clampNumber(proposal?.duration, 6, 300, 30);
     const cueTarget = dur >= 210 ? 18 : dur >= 120 ? 14 : dur >= 75 ? 12 : dur >= 40 ? 10 : dur >= 25 ? 8 : 5;
     const avgSecPerScene = dur / Math.max(1, cueTarget);
-    const minW = Math.max(8, Math.round(avgSecPerScene * 2.3));
-    const maxW = Math.max(minW + 4, Math.round(avgSecPerScene * 2.9));
+    const minW = Math.max(10, Math.round(avgSecPerScene * (NARRATION_WPS - 0.3)));
+    const maxW = Math.max(minW + 4, Math.round(avgSecPerScene * (NARRATION_WPS + 0.4)));
     const targetWordsPerScene = `${minW} to ${maxW} words`;
+    const totalWordBudget = Math.round(clampNumber(dur * NARRATION_WPS, 170, 260, 182));
     const validCams = [
       'wide_isolation',
       'wide_establishing',
@@ -2239,35 +2253,63 @@ export async function buildScriptWithAI(proposal, options = {}) {
       composedCharsList.length ? `Saved Composed Characters: ${composedCharsList.join('; ')}` : '',
     ].filter(Boolean).join('\n');
 
-    const parsed = await callOllamaStructured(
+    const scriptSysPrompt = [
+      `Direct a high-retention ${cueTarget}-scene Animated Edutainment Short in "2D Characters in a Colourful 3D World" style spanning 0 to ${dur}s (~${totalWordBudget} words total at ${NARRATION_WPS} words/sec).`,
+      'MANDATORY BEAT ORDER: HOOK (<=14 words, one absurd true fact, no greeting) -> SETTING (year, place, <=2 sentences) -> ACTION (3-4 escalating beats linked by "but/until/so") -> SNAP -> DEADPAN (one "Luckily ... Unluckily ..." pair) -> EXPLANATION (one idea via one everyday analogy, never narrate what is visible; Blueprint X-ray is an optional visual ONLY for EXPLANATION) -> CONSEQUENCE (the rule/result it created) -> CALLBACK TWIST (last line echoes the hook, loop-friendly, no outro).',
+      'FACT & ANALOGY GROUNDING: Output JSON with `facts: [{ claim, source }]` and `analogy` BEFORE `scenes`; every joke and deadpan beat must derive directly from `facts`.',
+      '- Continuous Camera + 5-Frame Whip-Pan: Alternate shot cameras across (' + validCams.join(', ') + ') every 1.8s–4.5s with gliding push-in/creep across holds, and per-scene bgTheme switches (city_street, ocean_ship, military_camp, classroom_hall, factory_lab, elevator_lobby, airplane_cabin, office_courtroom, western, workshop).',
+      `- Fast Narration Budget: Write ${targetWordsPerScene} per scene (~${totalWordBudget} words total, clamped 170–260 for standard Shorts) at ${NARRATION_WPS} wps so Kokoro-82M speech fills the ${dur}s timeline cleanly without trailing silence. Keep stage cues strictly in "visualCue", never inside "narration".`,
+      '- Multi-Angle Auto-Dressing & Unified Action Library: Auto-dress characters per scene inside optional `puppetConfig` (picking matching `outfit`, `hat`, `hair`, `beard`, `eyeStyle`, `browStyle`, `viewAngle`, `equipment`, OR matching `customHeadAssetId` / `customTorsoAssetId` / `customHipAssetId` / `customHandAssetId` from Saved Library Equipment below) and pick concrete storytelling gestures (`Point`, `Wave`, `Shrug`, `Facepalm`, `Think`, `CrossArms`, `Clap`, `Laugh`, `Shock`, `Cry`, `Sit`, `Crouch`, `Kneel`, `LieDown`, `Aim`, `Shoot`, `Slash`, `Throw`) for `action`:',
+      wardrobeInventory,
+      /\bstickman\s+only\b/i.test(String(proposal?.prompt || ''))
+        ? ''
+        : 'ALSO specify "neededAssets": 5 to 8 rich custom 2D assets tailored specifically to THIS story (1 environment/world or landmark, 2–3 characters/companions/rivals, 2–3 signature props/objects/items/vehicles mentioned in the script, and 1 weather/atmosphere overlay FX) with detailed "visualPrompt" descriptions so rich multi-layered characters, props & worlds fill every scene.',
+      'Return JSON matching SCRIPT_SCHEMA with `facts` and `analogy` before `scenes`.',
+    ].filter(Boolean).join('\n');
+
+    const scriptUserMsg = `Title: ${proposal.title}\nSynopsis: ${proposal.synopsis}${proposal.prompt ? `\nUser Story / Script Reference: ${String(proposal.prompt).slice(0, 1400)}` : ''}\nTarget Duration: ${dur} seconds (${cueTarget} scenes, ~${totalWordBudget} words @ ${NARRATION_WPS} wps)\nSetting/Theme: ${proposal.sceneTheme || 'forest'}\nMood: ${proposal.mood}\nTemplate: ${proposal.template}`;
+
+    let parsed = await callOllamaStructured(
       baseUrl,
       model,
       [
-        {
-          role: 'system',
-          content: [
-            `Direct a high-retention ${cueTarget}-scene Animated Edutainment Short in Lit 3D Cutout Multi-Angle Puppet style spanning 0 to ${dur}s (45-65s sweet spot, ~115-160 words, built for "Hidden Engineering, Clever Loopholes & Everyday Design Traps").`,
-            '4-ACT NICHE FORMULA: Act 1 (0-2s Frame-1 mid-action Curiosity Hook: 8-12 words, ZERO greetings) -> Act 2 (Rule-of-Three Comedic Escalation with causal bridges "but", "until", "so" and ~0.25s punchline pauses) -> Act 3 (~55-75% In-World Explanation directly inside the active 3D set using projected thought bubbles, dimension callouts, stress arrows "+5 cm / 90° STRESS", and floating badges "!", "✔", "🚫", "THUD!" — ZERO dry ending comparison cards) -> Act 4 (Big Visual Payoff + 1-2s Ironic Karma Callback Twist cutting abruptly on a seamless loop bridge back into Scene 1 with ZERO goodbye/outro).',
-            '- Continuous Camera + Move-Hold + 5-Frame Whip-Pan: Alternate shot cameras across (' + validCams.join(', ') + ') every 1.8s–4.5s with continuous push-in/orbit + crisp 0.25s punchline holds, 5-frame whip-pan transitions on cuts, and per-scene bgTheme switches (city_street, ocean_ship, military_camp, classroom_hall, factory_lab, elevator_lobby, airplane_cabin, office_courtroom, western, workshop).',
-            `- Sentence Length & Decoupled Narration Clarity: Write ${targetWordsPerScene} (~${Math.round(Math.max(115, Math.min(165, dur * 2.4)))} words total) so Kokoro-82M speech (1-3 word safe-zone captions via faster-whisper) fills the ${dur}s timeline cleanly without trailing silence. Keep stage cues strictly in "visualCue", never inside "narration".`,
-            '- Multi-Angle Auto-Dressing & Unified Action Library: Auto-dress characters per scene inside optional `puppetConfig` (picking matching `outfit`, `hat`, `hair`, `beard`, `eyeStyle`, `browStyle`, `viewAngle`, `equipment`, OR matching `customHeadAssetId` / `customTorsoAssetId` / `customHipAssetId` / `customHandAssetId` from Saved Library Equipment below) and pick concrete storytelling gestures (`Point`, `Wave`, `Shrug`, `Facepalm`, `Think`, `CrossArms`, `Clap`, `Laugh`, `Shock`, `Cry`, `Sit`, `Crouch`, `Kneel`, `LieDown`, `Aim`, `Shoot`, `Slash`, `Throw`) for `action`:',
-            wardrobeInventory,
-            /\bstickman\s+only\b/i.test(String(proposal?.prompt || ''))
-              ? ''
-              : 'ALSO specify "neededAssets": 5 to 8 rich custom 2D assets tailored specifically to THIS story (1 environment/world or landmark, 2–3 characters/companions/rivals, 2–3 signature props/objects/items/vehicles mentioned in the script, and 1 weather/atmosphere overlay FX) with detailed "visualPrompt" descriptions so rich multi-layered characters, props & worlds fill every scene.',
-            'Return JSON matching SCRIPT_SCHEMA.',
-          ].filter(Boolean).join('\n'),
-        },
-        {
-          role: 'user',
-          content: `Title: ${proposal.title}\nSynopsis: ${proposal.synopsis}${proposal.prompt ? `\nUser Story / Script Reference: ${String(proposal.prompt).slice(0, 1400)}` : ''}\nTarget Duration: ${dur} seconds (${cueTarget} scenes)\nSetting/Theme: ${proposal.sceneTheme || 'forest'}\nMood: ${proposal.mood}\nTemplate: ${proposal.template}`,
-        },
+        { role: 'system', content: scriptSysPrompt },
+        { role: 'user', content: scriptUserMsg },
       ],
       SCRIPT_SCHEMA,
       timeoutMs,
       0.65,
       { cloudAi: options.cloudAi, cloudMaxTokens: 3200, numCtx: 2560, numPredict: 1400 }
     );
+
+    const hasFactsAndAnalogy = (obj) =>
+      Array.isArray(obj?.facts) &&
+      obj.facts.length > 0 &&
+      obj.facts.some((f) => f && typeof f.claim === 'string' && f.claim.trim()) &&
+      typeof obj?.analogy === 'string' &&
+      obj.analogy.trim().length > 0;
+
+    if (!hasFactsAndAnalogy(parsed)) {
+      parsed = await callOllamaStructured(
+        baseUrl,
+        model,
+        [
+          { role: 'system', content: scriptSysPrompt },
+          {
+            role: 'user',
+            content: `${scriptUserMsg}\n\nIMPORTANT: Your previous response omitted required \`facts: [{claim, source}]\` or \`analogy\`. Include both BEFORE \`scenes\` now.`,
+          },
+        ],
+        SCRIPT_SCHEMA,
+        timeoutMs,
+        0.55,
+        { cloudAi: options.cloudAi, cloudMaxTokens: 3200, numCtx: 2560, numPredict: 1400 }
+      );
+    }
+
+    if (!hasFactsAndAnalogy(parsed)) {
+      throw new Error(`Model ${model} omitted required facts/analogy after retry`);
+    }
 
     const validCamSet = new Set(validCams);
     const rawScenes =
@@ -2517,7 +2559,7 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
 
     const systemPrompt = useCloud
       ? [
-          'You are an expert HTML5 Canvas Cutout Vector & Multi-Angle Face Kit Puppet artist for Studio (Ricks / OverSimplified Animated Shorts style).',
+          'You are an expert HTML5 Canvas Cutout Vector & Multi-Angle Face Kit Puppet artist for Studio (Animated Shorts style).',
           `Target assetRole: "${roleHint}" (equipment | character | background | overlay).`,
           roleHint === 'background'
             ? 'CUTOUT 1-POINT PERSPECTIVE & LIT 3D COMPATIBLE BACKDROP CONTRACT: Draw across overshoot bounds (-width*0.45 .. width*1.45, -height*0.35 .. height*1.35) using `width`, `height`, `groundY`, `camX`, `t`, `scale`, `ctx`. Build 4 crisp depth layers with toon `#0f172a`/`#1c1917` dark edge seams, sculpted cumulus clouds, atmospheric haze, directional lit/shadow faces, and `#1d4ed8` Blue Blueprint schematic support above `y < 1440`.'
@@ -5533,10 +5575,12 @@ export function buildExternalStoryScriptPrompt({
     .slice(0, 12)
     .map((a) => `${a.name} [${a.assetRole || 'prop'}]`)
     .join(', ');
+  const targetDurNum = Number(duration) >= 15 ? Math.max(15, Math.min(180, Number(duration))) : 52;
+  const wordBudget = Math.round(clampNumber(targetDurNum * NARRATION_WPS, 170, 260, 182));
   const durInstruction =
     Number(duration) >= 15
-      ? `${Math.max(15, Math.min(180, Number(duration)))} SECONDS`
-      : '52 SECONDS (45–65s sweet spot, ~115–160 words in English, continuous seamless loop)';
+      ? `${targetDurNum} SECONDS (~${wordBudget} words @ ${NARRATION_WPS} wps)`
+      : `52 SECONDS (~${wordBudget} words in English @ ${NARRATION_WPS} wps, continuous seamless loop)`;
 
   return [
     'Write a high-retention "Hidden Engineering, Clever Loopholes & Everyday Design Traps" Short (1080×1920 @ 60fps, Multi-Angle Cutout Puppet + Lit 3D World) formatted STRICTLY for Studio.',
@@ -5557,29 +5601,29 @@ export function buildExternalStoryScriptPrompt({
     'VISUAL_ONLY: <ON | OFF>',
     'ENDING_QUOTE: ""       (NO dry ending comparison card — cut abruptly on twist into loop!)',
     '',
-    'SCENE 1 — ACT 1 MID-ACTION CURIOSITY HOOK (0–2s)',
-    'VISUAL: <Lit Three.js everyday set (city_street / elevator_lobby / airplane_cabin / office_courtroom) + Multi-Angle Puppet (front/three_quarter/side/back) in mid-action + 5-frame whip-pan + [SFX: impact_hit]>',
-    'VOICE: <8–12 words punchy Frame-1 hook, ZERO greetings like "Hey guys">',
+    'SCENE 1 — HOOK & SETTING (0–7s)',
+    'VISUAL: <Lit Three.js everyday set (city_street / ocean_ship / military_camp / classroom_hall / factory_lab) + Multi-Angle Puppet in mid-action + [SFX: impact_hit]>',
+    'VOICE: <HOOK: <=14 words, one absurd true fact, ZERO greetings -> SETTING: year, place, <=2 sentences>',
     '',
-    'SCENE 2 — ACT 2 RULE-OF-THREE ESCALATION (2–26s)',
-    'VISUAL: <Causal escalation ("but", "until", "so" + 0.25s punchline pauses), 5-frame snappy poses + dead-still holds, 0-frame Face Kit snaps & outfits/hats/equipment [SFX: whoosh]>',
-    'VOICE: <Fast Rule-of-Three comedic escalation sentences>',
+    'SCENE 2 — ACTION & SNAP + DEADPAN (7–28s)',
+    'VISUAL: <3–4 escalating beats linked by "but/until/so" -> SNAP -> DEADPAN reaction beat [SFX: whoosh]>',
+    'VOICE: <Escalating action beats + one "Luckily ... Unluckily ..." deadpan pair derived from facts>',
     '',
-    'SCENE 3 — ACT 3 IN-WORLD EXPLANATION (26–38s, ~55%–75%)',
-    'VISUAL: <Stay inside active 3D set (or optional blueprint_xray) using projected Thought Bubbles (🧠 AUTO PILOT), Dimension Callouts (+5 cm / 90° STRESS), and Floating Badges (!, ✔, 🚫, THUD!) [SFX: pop]>',
-    'VOICE: <Clear mechanical/loophole "Aha!" reveal (~2.5 wps)>',
+    'SCENE 3 — EXPLANATION (28–40s, optional blueprint_xray visual)',
+    'VISUAL: <Optional blueprint_xray cutaway or in-world visual analogy with Callouts (+5 cm / 90° STRESS) & Badges (!, ✔, 🚫) [SFX: pop]>',
+    `VOICE: <One idea explained via one everyday analogy at ${NARRATION_WPS} wps — never narrate what is visible>`,
     '',
-    'SCENE 4 — ACT 4 PAYOFF & KARMA TWIST (38–52s)',
-    'VISUAL: <Big visual payoff + 1–2s ironic karma callback cutting sharply back to Scene 1 [SFX: manhole_clang]>',
-    'VOICE: <Punchy callback twist completing seamless loop>',
+    'SCENE 4 — CONSEQUENCE & CALLBACK TWIST (40–52s)',
+    'VISUAL: <Rule/result created + final visual payoff echoing Scene 1 [SFX: manhole_clang]>',
+    'VOICE: <CONSEQUENCE: the rule/result it created -> CALLBACK TWIST: last line echoes the hook, loop-friendly, ZERO outro>',
     '',
     'COMMERCIAL-SAFE CC0 SFX TAGS (`assets/sfx/`): gunshot, footsteps_dirt, glass_shatter, horse_gallop, whoosh, pop, thunder, fire_roar, crowd_laugh, wood_clatter, impact_hit, bell_ding, explosion, coin_clink, thud, manhole_clang, car_horn, elevator_ding',
     customAssets ? `AVAILABLE ★ STARRED ASSETS FOR VISUAL LINES ONLY: ${customAssets}` : '',
     '',
-    'RETENTION & EDUTAINMENT RULES (4-ACT SHORTS FORMULA):',
+    'RETENTION & EDUTAINMENT RULES:',
+    '- Output `facts: [{ claim, source }]` and `analogy` before `scenes`; all jokes derive from `facts`.',
     '- NEVER put asset titles, camera cues, `[CAMERA]`, `[SFX]`, or headers inside `VOICE:` lines.',
-    '- Include at least ONE `[CAMERA: blueprint_xray]` Act 3 mechanical/science cutaway scene.',
-    '- Size spoken narration so total words match `duration * 2.4` using complete unclipped sentences.',
+    `- Size spoken narration to ~${wordBudget} words (${NARRATION_WPS} wps, clamped 170–260 for 52s Shorts) using complete sentences.`,
     '',
     'MY TOPIC / IDEA: <Write your story topic here>',
   ]
@@ -5617,7 +5661,7 @@ export async function generateStoryStageCodeWithAI(scriptPlan, options = {}) {
       .join('\n');
 
     const sysPrompt = [
-      'You are Code Engine Cutout Shorts Director for Studio ("2D Cartoon in a Lit 3D World" Animated Edutainment Shorts style — Ricks Clips / OverSimplified / Bean-Character reference).',
+      'You are Code Engine Cutout Shorts Director for Studio ("2D Cartoon in a Colourful 3D World" Animated Edutainment Shorts style).',
       'Write a single continuous, deterministic HTML5 Canvas drawing script (`storyStageCode`) that animates EVERY physical prop, 1-point perspective scene, camera cut, #1d4ed8 Blueprint X-Ray cutaway, and Bean-Character interaction across `t = 0..duration` (`progress = t / duration`).',
       'IN SCOPE VARIABLES & PRE-BUILT STUDIO HELPERS (NEVER redeclare `width`, `ctx`, `t`, `clamp`, `lerp`, etc. — call them directly!):',
       '- Core state: `ctx`, `width`, `height`, `groundY`, `t`, `duration`, `progress`, `scale`, `state`, `palette`, `activeShot`, `glowCtx`',

@@ -10,6 +10,18 @@ export interface ExportProgress {
   stage: string;
 }
 
+export interface ExportQaReport {
+  passed: boolean;
+  fps: number;
+  peakDbfs: number | null;
+  rmsDbfs: number | null;
+  peakClipping: boolean;
+  blackTimestamps: number[];
+  whiteTimestamps: number[];
+  frozenRanges: Array<{ start: number; end: number; frames: number }>;
+  warnings: string[];
+}
+
 export interface ExportResult {
   blob: Blob;
   filename: string;
@@ -20,7 +32,23 @@ export interface ExportResult {
   hasAudio: boolean;
   reusedLockedShots?: number;
   renderedShots?: number;
+  qaReport?: ExportQaReport;
 }
+
+export function analyzeExportFrameLumaSeq(
+  frames: Array<{ t: number; luma: ArrayLike<number> }>,
+  fps?: number
+): {
+  blackTimestamps: number[];
+  whiteTimestamps: number[];
+  frozenRanges: Array<{ start: number; end: number; frames: number }>;
+};
+
+export function analyzeMixedAudioLevels(audioBuffer: AudioBuffer | null | undefined): {
+  peakDbfs: number | null;
+  rmsDbfs: number | null;
+  peakClipping: boolean;
+};
 
 export function clearLockedShotExportCache(): void;
 export function getLockedShotCacheSize(): number;

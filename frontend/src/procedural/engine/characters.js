@@ -1556,7 +1556,7 @@ export function drawDetailedRevolver(
   if (flipX) ctx.scale(-1, 1);
   ctx.rotate(rot);
   ctx.scale(scale, scale);
-  const INK = '#1c1917';
+  const INK = '#241726';
 
   // Rosewood Grip + Brass Backstrap + Screw Medallion
   const gGrad = ctx.createLinearGradient(-15, 0, 5, 44);
@@ -1747,8 +1747,8 @@ export function evaluatePuppetSkeleton(action = 'idle', t = 0, viewAngle = 'fron
 
   if (act === 'walk') {
     const ph = tNum * 8.4;
-    pelvisY = 62 - Math.abs(Math.sin(ph)) * 5;
-    torsoTilt = 0.05;
+    pelvisY = 62 - Math.abs(Math.sin(ph)) * 5.2; // ~5% of head height (104px)
+    torsoTilt = 0.06 * dirSign; // ~3.4 degrees lean (1-7 deg)
     rUpperAng = 1.48 - Math.sin(ph) * 0.42;
     rForeAng = -0.35;
     lUpperAng = 1.66 + Math.sin(ph) * 0.42;
@@ -2096,6 +2096,23 @@ export function evaluatePuppetSkeleton(action = 'idle', t = 0, viewAngle = 'fron
  *  - Angles (`viewAngle`): 'front' | 'three_quarter' | 'side' | 'back'
  *  - Modular Wardrobe: { role, outfit, hat, hair, beard, equipment, viewAngle }
  */
+export function computeDeterministicBlink(actorKey = 'actor', t = 0) {
+  const key = String(actorKey || 'actor');
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const hash = h >>> 0;
+  const interval = 0.5 + (hash % 181) / 100; // 0.50s .. 2.30s
+  const phaseOffset = ((hash >>> 8) % 100) / 100 * interval;
+  const cyclePos = ((Math.max(0, Number(t) || 0) + phaseOffset) % interval);
+  return {
+    interval: Number(interval.toFixed(2)),
+    isBlinking: cyclePos < 0.13,
+  };
+}
+
 export function drawBeanPuppet(ctx, cfg = {}) {
   const {
     x = 0,
@@ -2244,7 +2261,7 @@ export function drawBeanPuppet(ctx, cfg = {}) {
     ctx.scale(sx, sy);
     ctx.translate(0, -140);
   }
-  const INK = '#1c1917';
+  const INK = '#241726';
 
   if (!effSeated) {
     ctx.fillStyle = 'rgba(0,0,0,0.26)';
@@ -3014,10 +3031,10 @@ export function drawBeanPuppet(ctx, cfg = {}) {
     ctx.arc(0, 2, 34, Math.PI * 0.18, Math.PI * 0.82);
     ctx.stroke();
   } else {
-    const blinkPhase = (t * 1.05 + (role === 'jack' || role === 'outlaw' ? 0.9 : 0.2)) % 3.0;
+    const blinkInfo = computeDeterministicBlink(cfg.id || `${role}_${outfit}_${hat}`, t);
     const isBlinking =
       effEyeStyle === 'closed' ||
-      (blinkPhase < 0.12 && effEyeStyle !== 'shock' && effEyeStyle !== 'cry' && effEyeStyle !== 'aim');
+      (blinkInfo.isBlinking && effEyeStyle !== 'shock' && effEyeStyle !== 'cry' && effEyeStyle !== 'aim');
     const extremeWideEyes = effEyeStyle === 'shock' || effMouth === 'scream';
     const irisInk = eyeColor || INK;
 
