@@ -16,6 +16,8 @@ import {
 import {
   findNearestKitId,
   getModelManifestSync,
+  presetToSceneTheme,
+  selectPresetForStory,
 } from '../engine/setBuilder.js';
 import {
   buildProductionLicenceManifest,
@@ -55,8 +57,11 @@ function slugKey(str) {
     .slice(0, 48);
 }
 
-function inferBgThemeFromText(text, fallbackTheme = 'forest') {
+function inferBgThemeFromText(text, fallbackTheme = null) {
   const s = String(text || '').toLowerCase();
+  if (/\b(bridge|river|countryside|suspension\s+bridge)\b/.test(s)) {
+    return 'countryside_river_bridge';
+  }
   if (/\b(forest|glade|woods|jungle|trees|clearing)\b/.test(s) && !/\bwestern\s+town\b/.test(s)) {
     return 'forest';
   }
@@ -75,7 +80,7 @@ function inferBgThemeFromText(text, fallbackTheme = 'forest') {
   if (/\b(courtroom|court|judge|gavel|office|boardroom|cubicle)\b/.test(s)) {
     return 'office_courtroom';
   }
-  if (/\b(metropolis|city|downtown|street|traffic|skyscraper|building|bridge|urban|alley)\b/.test(s)) {
+  if (/\b(metropolis|city|downtown|street|traffic|skyscraper|building|urban|alley)\b/.test(s)) {
     return 'city';
   }
   if (/\b(space|orbit|cosmos|galaxy|nebula|planet|moon|starfield|sun|solar)\b/.test(s)) {
@@ -108,7 +113,8 @@ function inferBgThemeFromText(text, fallbackTheme = 'forest') {
   if (/\b(forest|woods|jungle|trees|trail|park)\b/.test(s)) {
     return 'forest';
   }
-  return fallbackTheme || 'city';
+  if (fallbackTheme) return fallbackTheme;
+  return presetToSceneTheme(selectPresetForStory(s));
 }
 
 function inferSceneMoodFromText(text, fallbackMood = 'epic') {

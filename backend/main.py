@@ -290,6 +290,43 @@ def _generate_openai_image_sync(req: ImageGenerateRequest) -> dict:
     }
 
 
+class PackageSaveRequest(BaseModel):
+    slug: str
+    story: dict
+    words: list = []
+    sfx: list = []
+    voice_wav_base64: Optional[str] = None
+
+
+@app.post("/api/package/save")
+async def api_package_save(req: PackageSaveRequest):
+    import base64
+    import json
+    import re
+    from pathlib import Path
+
+    clean_slug = re.sub(r"[^a-z0-9-]+", "-", (req.slug or "studio-story").lower()).strip("-") or "studio-story"
+    pkg_dir = Path(__file__).resolve().parent.parent / "story-packages" / clean_slug
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+
+    (pkg_dir / "story.json").write_text(json.dumps(req.story, indent=2), encoding="utf-8")
+    (pkg_dir / "words.json").write_text(json.dumps(req.words, indent=2), encoding="utf-8")
+    (pkg_dir / "sfx.json").write_text(json.dumps(req.sfx, indent=2), encoding="utf-8")
+
+    if req.voice_wav_base64:
+        raw_b64 = req.voice_wav_base64.split(",", 1)[-1]
+        (pkg_dir / "voice.wav").write_bytes(base64.b64decode(raw_b64))
+    else:
+        (pkg_dir / "voice.wav").write_bytes(b"")
+
+    return {
+        "ok": True,
+        "slug": clean_slug,
+        "path": str(pkg_dir),
+        "files": ["story.json", "voice.wav", "words.json", "sfx.json"],
+    }
+
+
 @app.post("/api/images/generate")
 async def api_images_generate(req: ImageGenerateRequest):
     try:

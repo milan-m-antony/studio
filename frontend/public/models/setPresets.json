@@ -1,0 +1,138 @@
+{
+  "town_day": {
+    "id": "town_day",
+    "tags": ["town", "city", "street", "suburban", "commercial", "day", "urban", "road"],
+    "ground": "#64748b",
+    "skyPreset": "day",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "city_commercial_building_a", "pos": [-7.0, 0, -5.0], "rotY": 0.15, "scale": 1.6 },
+      { "kit": "city_suburban_building_type_b", "pos": [7.0, 0, -5.0], "rotY": -0.15, "scale": 1.6 },
+      { "kit": "city_roads_road_straight", "pos": [0, 0, 0], "rotY": 0, "scale": 2.4 }
+    ],
+    "props": [
+      { "kit": "city_roads_light_curved", "pos": [-4.0, 0, -2.5], "rotY": 1.57, "scale": 1.1 },
+      { "kit": "city_roads_sign_highway", "pos": [4.2, 0, -2.2], "rotY": -0.3, "scale": 1.0 },
+      { "kit": "nature_tree_oak", "pos": [-5.2, 0, 1.5], "rotY": 0, "scale": 1.2 }
+    ]
+  },
+  "town_golden": {
+    "id": "town_golden",
+    "tags": ["town", "western", "frontier", "market", "golden", "sunset", "evening", "street"],
+    "ground": "#c8a26d",
+    "skyPreset": "golden",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "city_suburban_building_type_a", "pos": [-6.5, 0, -4.5], "rotY": 0.2, "scale": 1.6 },
+      { "kit": "city_commercial_building_c", "pos": [6.5, 0, -4.5], "rotY": -0.2, "scale": 1.6 },
+      { "kit": "city_roads_road_straight_half", "pos": [0, 0, 0], "rotY": 0, "scale": 2.4 }
+    ],
+    "props": [
+      { "kit": "fantasy_town_lantern", "pos": [-3.6, 0, -1.8], "rotY": 0, "scale": 1.2 },
+      { "kit": "fantasy_town_cart", "pos": [4.0, 0, -1.5], "rotY": -0.4, "scale": 1.2 },
+      { "kit": "survival_barrel", "pos": [-4.4, 0, 1.2], "rotY": 0, "scale": 1.1 }
+    ]
+  },
+  "home_interior": {
+    "id": "home_interior",
+    "tags": ["home", "house", "room", "bedroom", "living", "interior", "indoor", "domestic"],
+    "ground": "#927358",
+    "skyPreset": "day",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "furniture_floorfull", "pos": [0, 0, 0], "rotY": 0, "scale": 4.0 },
+      { "kit": "furniture_bookcaseopen", "pos": [-4.2, 0, -4.5], "rotY": 0.2, "scale": 1.6 },
+      { "kit": "furniture_beddouble", "pos": [4.2, 0, -4.5], "rotY": -0.2, "scale": 1.5 }
+    ],
+    "props": [
+      { "kit": "furniture_loungechair", "pos": [-2.8, 0, -1.8], "rotY": 0.4, "scale": 1.4 },
+      { "kit": "furniture_lamproundfloor", "pos": [3.5, 0, -2.0], "rotY": 0, "scale": 1.4 },
+      { "kit": "furniture_cabinettelevision", "pos": [0, 0, -5.2], "rotY": 0, "scale": 1.5 }
+    ]
+  },
+  "office": {
+    "id": "office",
+    "tags": ["office", "work", "desk", "corporate", "meeting", "courtroom", "computer", "business"],
+    "ground": "#7c6f64",
+    "skyPreset": "day",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "furniture_floorfull", "pos": [0, 0, 0], "rotY": 0, "scale": 4.0 },
+      { "kit": "furniture_bookcaseclosed", "pos": [-4.5, 0, -4.8], "rotY": 0.1, "scale": 1.6 },
+      { "kit": "furniture_desk", "pos": [0, 0, -3.5], "rotY": 0, "scale": 1.6 }
+    ],
+    "props": [
+      { "kit": "furniture_chairdesk", "pos": [0, 0, -2.4], "rotY": 3.14, "scale": 1.5 },
+      { "kit": "furniture_computerscreen", "pos": [0, 0.9, -3.5], "rotY": 0, "scale": 1.4 },
+      { "kit": "furniture_laptop", "pos": [2.8, 0, -3.2], "rotY": -0.4, "scale": 1.4 }
+    ]
+  },
+  "school_hall": {
+    "id": "school_hall",
+    "tags": ["school", "classroom", "hall", "lecture", "library", "study", "academy", "education"],
+    "ground": "#a89984",
+    "skyPreset": "day",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "furniture_floorfull", "pos": [0, 0, 0], "rotY": 0, "scale": 4.0 },
+      { "kit": "furniture_bookcaseclosedwide", "pos": [-4.8, 0, -5.0], "rotY": 0.15, "scale": 1.6 },
+      { "kit": "furniture_bookcaseopenlow", "pos": [4.8, 0, -5.0], "rotY": -0.15, "scale": 1.6 }
+    ],
+    "props": [
+      { "kit": "furniture_desk", "pos": [-2.2, 0, -2.5], "rotY": 0, "scale": 1.4 },
+      { "kit": "furniture_desk", "pos": [2.2, 0, -2.5], "rotY": 0, "scale": 1.4 },
+      { "kit": "furniture_chair", "pos": [-2.2, 0, -1.6], "rotY": 3.14, "scale": 1.4 }
+    ]
+  },
+  "countryside_river_bridge": {
+    "id": "countryside_river_bridge",
+    "tags": ["bridge", "river", "countryside", "nature", "crossing", "suspension", "soldier", "march", "rural", "water", "1831", "broughton"],
+    "ground": "#4d7c4f",
+    "skyPreset": "day",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "nature_bridge_stone", "pos": [0, 0.1, -3.8], "rotY": 0, "scale": 2.2 },
+      { "kit": "nature_bridge_side_stone", "pos": [-3.2, 0.1, -3.8], "rotY": 0, "scale": 2.0 },
+      { "kit": "nature_bridge_side_stone", "pos": [3.2, 0.1, -3.8], "rotY": 3.14, "scale": 2.0 }
+    ],
+    "props": [
+      { "kit": "nature_tree_oak", "pos": [-6.0, 0, -4.5], "rotY": 0.2, "scale": 1.8 },
+      { "kit": "nature_tree_pinedefaulta", "pos": [6.2, 0, -4.8], "rotY": -0.3, "scale": 1.8 },
+      { "kit": "nature_rock_largea", "pos": [-4.2, 0, 1.2], "rotY": 0.4, "scale": 1.3 }
+    ]
+  },
+  "castle_courtyard": {
+    "id": "castle_courtyard",
+    "tags": ["castle", "medieval", "fortress", "courtyard", "king", "knight", "gate", "tower", "royal"],
+    "ground": "#78716c",
+    "skyPreset": "golden",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "castle_gate", "pos": [0, 0, -7.5], "rotY": 0, "scale": 1.8 },
+      { "kit": "castle_tower_square_base", "pos": [-6.5, 0, -6.5], "rotY": 0, "scale": 1.6 },
+      { "kit": "castle_tower_square_base", "pos": [6.5, 0, -6.5], "rotY": 0, "scale": 1.6 }
+    ],
+    "props": [
+      { "kit": "castle_flag_banner_long", "pos": [-3.0, 0, -5.0], "rotY": 0, "scale": 1.2 },
+      { "kit": "castle_rocks_large", "pos": [5.5, 0, 1.0], "rotY": 0.4, "scale": 1.2 },
+      { "kit": "fantasy_town_lantern", "pos": [-3.8, 0, -1.5], "rotY": 0, "scale": 1.2 }
+    ]
+  },
+  "workshop_lab": {
+    "id": "workshop_lab",
+    "tags": ["workshop", "lab", "factory", "science", "experiment", "engineering", "machine", "invention", "industrial"],
+    "ground": "#52525b",
+    "skyPreset": "day",
+    "fogColor": "horizon",
+    "structures": [
+      { "kit": "factory_catwalk_cross", "pos": [0, 0, -5.0], "rotY": 0, "scale": 1.8 },
+      { "kit": "factory_conveyor_bars", "pos": [-4.8, 0, -3.8], "rotY": 0.2, "scale": 1.5 },
+      { "kit": "survival_workbench_anvil", "pos": [4.5, 0, -3.5], "rotY": -0.3, "scale": 1.5 }
+    ],
+    "props": [
+      { "kit": "factory_box_large", "pos": [-3.5, 0, 1.0], "rotY": 0.2, "scale": 1.1 },
+      { "kit": "factory_button_floor_round", "pos": [2.8, 0, -1.5], "rotY": 0, "scale": 1.2 },
+      { "kit": "survival_barrel", "pos": [4.2, 0, 1.4], "rotY": 0, "scale": 1.1 }
+    ]
+  }
+}

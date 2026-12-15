@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { rankCandidatesForRequirement } from '../director/assetSelector.js';
 
 let cachedManifest = null;
 let manifestLoadPromise = null;
+let cachedPresets = null;
+let presetsLoadPromise = null;
 let sharedToonGradient = null;
 const glbTemplateCache = new Map();
 const glbLoadPromises = new Map();
@@ -68,6 +71,120 @@ export function applyMutedToonMaterials(rootObj) {
     child.material = Array.isArray(orig) ? next : next[0];
   });
   return rootObj;
+}
+
+export function setSetPresets(presetsObj) {
+  cachedPresets = presetsObj && typeof presetsObj === 'object' ? presetsObj : {};
+  return cachedPresets;
+}
+
+export function getSetPresetsSync() {
+  return cachedPresets && typeof cachedPresets === 'object' ? cachedPresets : {};
+}
+
+export async function loadSetPresets(explicitPresets = null) {
+  if (explicitPresets && typeof explicitPresets === 'object') {
+    return setSetPresets(explicitPresets);
+  }
+  if (cachedPresets && Object.keys(cachedPresets).length > 0) return cachedPresets;
+  if (typeof fetch !== 'function' || typeof window === 'undefined') {
+    return {};
+  }
+  if (!presetsLoadPromise) {
+    presetsLoadPromise = fetch('/models/setPresets.json')
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((json) => setSetPresets(json))
+      .catch(() => setSetPresets({}));
+  }
+  return presetsLoadPromise;
+}
+
+export const PRESET_IDS = [
+  'town_day',
+  'town_golden',
+  'home_interior',
+  'office',
+  'school_hall',
+  'countryside_river_bridge',
+  'castle_courtyard',
+  'workshop_lab',
+];
+
+const BUILTIN_PRESET_TAGS = {
+  town_day: ['town', 'city', 'street', 'suburban', 'commercial', 'day', 'urban', 'road'],
+  town_golden: ['town', 'western', 'frontier', 'market', 'golden', 'sunset', 'street'],
+  home_interior: ['home', 'house', 'room', 'bedroom', 'living', 'interior', 'indoor'],
+  office: ['office', 'work', 'desk', 'corporate', 'meeting', 'courtroom', 'computer'],
+  school_hall: ['school', 'classroom', 'hall', 'lecture', 'library', 'study', 'academy'],
+  countryside_river_bridge: ['bridge', 'river', 'countryside', 'nature', 'crossing', 'suspension', 'soldier', 'march', 'rural', 'water'],
+  castle_courtyard: ['castle', 'medieval', 'fortress', 'courtyard', 'king', 'knight', 'gate', 'tower'],
+  workshop_lab: ['workshop', 'lab', 'factory', 'science', 'experiment', 'engineering', 'machine', 'invention'],
+};
+
+export function presetToSceneTheme(presetId) {
+  switch (presetId) {
+    case 'town_day': return 'city_street';
+    case 'town_golden': return 'western';
+    case 'home_interior': return 'workshop';
+    case 'office': return 'office_courtroom';
+    case 'school_hall': return 'classroom_hall';
+    case 'countryside_river_bridge': return 'countryside_river_bridge';
+    case 'castle_courtyard': return 'castle';
+    case 'workshop_lab': return 'workshop';
+    default: return 'town_day';
+  }
+}
+
+export function selectPresetForStory(storyText, presetsOverride = null) {
+  const presets = presetsOverride && typeof presetsOverride === 'object'
+    ? presetsOverride
+    : getSetPresetsSync();
+  const ids = Object.keys(presets).length > 0 ? Object.keys(presets) : PRESET_IDS;
+  const pseudoCatalog = ids.map((id) => ({
+    id,
+    name: id.replace(/_/g, ' '),
+    assetRole: 'background',
+    tags: Array.isArray(presets[id]?.tags) ? presets[id].tags : (BUILTIN_PRESET_TAGS[id] || [id]),
+    description: `${id.replace(/_/g, ' ')} 3d environment preset`,
+  }));
+  const ranked = rankCandidatesForRequirement(
+    { canonicalKey: 'set_preset', assetRole: 'background', label: String(storyText || ''), promptHint: String(storyText || '') },
+    pseudoCatalog
+  );
+  if (ranked.length > 0 && ranked[0].semanticScore > 0) {
+    return ranked[0].asset.id;
+  }
+  return ids.includes('town_day') ? 'town_day' : ids[0];
+}
+
+export function getSetPresetById(presetId, propsOverride = null) {
+  const presets = getSetPresetsSync();
+  const raw = presets[presetId];
+  const base = raw && typeof raw === 'object'
+    ? {
+        ground: raw.ground || '#64748b',
+        skyPreset: raw.skyPreset || 'day',
+        fogColor: raw.fogColor || 'horizon',
+        structures: Array.isArray(raw.structures) ? raw.structures.map((s) => ({ ...s, pos: [...(s.pos || [0, 0, 0])] })) : [],
+        props: Array.isArray(raw.props) ? raw.props.map((p) => ({ ...p, pos: [...(p.pos || [0, 0, 0])] })) : [],
+      }
+    : getBiomeSetSpec(presetToSceneTheme(presetId), 'day');
+
+  if (Array.isArray(propsOverride) && propsOverride.length > 0) {
+    const manifestIds = new Set(getModelManifestSync().map((m) => m.id));
+    propsOverride.slice(0, 6).forEach((kitId, idx) => {
+      if (typeof kitId !== 'string' || !kitId.trim()) return;
+      if (manifestIds.size > 0 && !manifestIds.has(kitId)) return;
+      const side = idx % 2 === 0 ? -1 : 1;
+      base.props.push({
+        kit: kitId,
+        pos: [side * (3.0 + (idx % 3) * 1.4), 0, -1.5 - Math.floor(idx / 2) * 1.8],
+        rotY: side * 0.3,
+        scale: 1.1,
+      });
+    });
+  }
+  return base;
 }
 
 export function setModelManifest(entries) {

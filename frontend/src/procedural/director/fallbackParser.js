@@ -8,7 +8,13 @@ import {
   computeNarrationWeightedTimings,
   getBeatsForTemplate,
 } from '../state/sceneState.js';
-import { getBiomeSetSpec } from '../engine/setBuilder.js';
+import {
+  getBiomeSetSpec,
+  getModelManifestSync,
+  getSetPresetById,
+  presetToSceneTheme,
+  selectPresetForStory,
+} from '../engine/setBuilder.js';
 
 function escapeRegExp(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -752,12 +758,13 @@ export function buildStoryProposalLocally(prompt, currentState, assetCatalog = n
   const isCosmic = /(space|planet|star|galaxy|mars|rocket|cosmic|alien|astronaut)/.test(p);
   const isTwoFriends = /\b(two|2)\s+(friends|adventurers|explorers|travelers|companions|partners|rangers)\b|\bduo\b|\bfriends\b/.test(p);
 
-  let sceneTheme = 'forest';
+  let sceneTheme = '';
   if (isWorkshop) sceneTheme = 'workshop';
   else if (isMarket) sceneTheme = 'market';
   else if (isArena) sceneTheme = 'arena';
   else if (isCyber) sceneTheme = 'cyber';
   else if (isCosmic) sceneTheme = 'cosmic';
+  else sceneTheme = presetToSceneTheme(selectPresetForStory(raw));
 
   let template = 'rescue';
   let title = 'Midnight Trail Rescue';
@@ -933,12 +940,15 @@ export function buildScriptFromProposalLocally(proposal) {
     const cams = ['hero_closeup', 'action_tracking', 'opponent_closeup', 'wide_establishing', 'impact_closeup', 'victory_wide'];
     const scenes = captions.map((cue, idx) => {
       const beatPhase = idx <= 1 ? 'Setup' : idx <= 3 ? 'Grind' : 'Payoff Reversal';
+      const scenePreset = selectPresetForStory(`${cue.text} ${proposal?.title || ''} ${proposal?.prompt || ''}`);
       return {
         scene: idx + 1,
         start: cue.start,
         end: cue.end,
         camera: cams[idx % cams.length],
         action: beatPhase,
+        setPreset: scenePreset,
+        setSpec: getSetPresetById(scenePreset),
         visualCue: `${beatPhase} · ${detectedMetaphor.metaphorTheme}`,
         captionText: cue.text,
         zoomStart: idx <= 1 ? 1.06 : idx <= 3 ? 1.01 : 1.03,
@@ -1186,6 +1196,19 @@ export function buildScriptFromProposalLocally(proposal) {
         : /\b(western|town|dusty\s+trail|saloon|cowboy|horse)\b/.test(lowCue)
         ? 'western'
         : inferredTheme;
+    const scenePreset = selectPresetForStory(`${cue.text} ${proposal?.title || ''} ${proposal?.prompt || ''}`);
+    const cueTokens = new Set(String(cue.text || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+    const isVehCue = /\b(car|truck|taxi|bus|ambulance|police|vehicle|drive|traffic)\b/.test(lowCue);
+    const matchingProps = getModelManifestSync()
+      .filter((m) => m && (isVehCue || m.category !== 'vehicle'))
+      .map((m) => ({
+        id: m.id,
+        hits: (m.tags || []).reduce((acc, tg) => acc + (cueTokens.has(String(tg).toLowerCase()) ? 1 : 0), 0),
+      }))
+      .filter((x) => x.hits > 0)
+      .sort((a, b) => b.hits - a.hits)
+      .slice(0, 3)
+      .map((x) => x.id);
     return {
       scene: idx + 1,
       start: cue.start,
@@ -1193,7 +1216,9 @@ export function buildScriptFromProposalLocally(proposal) {
       camera: dir.camera,
       action: dir.action,
       bgTheme: perSceneTheme,
-      setSpec: getBiomeSetSpec(perSceneTheme === 'city_street' ? 'city' : perSceneTheme, proposal?.mood || 'day'),
+      setPreset: scenePreset,
+      props: matchingProps,
+      setSpec: getSetPresetById(scenePreset, matchingProps),
       visualCue: cue.text,
       captionText: cue.text,
       zoomStart: dir.zoomStart,

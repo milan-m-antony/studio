@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StudioStoryPackage",
+  "type": "object",
+  "required": ["title", "durationSec", "facts", "analogy", "beats"],
+  "properties": {
+    "title": { "type": "string", "minLength": 1 },
+    "durationSec": { "type": "number", "exclusiveMinimum": 0 },
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["claim", "source"],
+        "properties": {
+          "claim": { "type": "string", "minLength": 1 },
+          "source": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "analogy": { "type": "string", "minLength": 1 },
+    "beats": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "text",
+          "start",
+          "end",
+          "shotType",
+          "setPreset",
+          "cast",
+          "props",
+          "emphasisWords",
+          "impact",
+          "sfx"
+        ],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "role": { "type": "string", "minLength": 1 },
+          "text": { "type": "string" },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "minimum": 0 },
+          "shotType": {
+            "type": "string",
+            "enum": ["hook_cu", "wide_est", "ms_two", "insert", "reaction_cu", "aerial", "pov"]
+          },
+          "setPreset": { "type": "string", "minLength": 1 },
+          "cast": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "props": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "emphasisWords": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "impact": { "type": "boolean" },
+          "sfx": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

@@ -27,6 +27,13 @@ export interface SetSpec {
 
 export function muteToToonPalette(colorLike: THREE.ColorRepresentation, matName?: string): THREE.Color;
 export function applyMutedToonMaterials<T extends THREE.Object3D>(rootObj: T): T;
+export const PRESET_IDS: string[];
+export function setSetPresets(presetsObj: Record<string, any>): Record<string, any>;
+export function getSetPresetsSync(): Record<string, any>;
+export function loadSetPresets(explicitPresets?: Record<string, any> | null): Promise<Record<string, any>>;
+export function presetToSceneTheme(presetId: string): string;
+export function selectPresetForStory(storyText: string, presetsOverride?: Record<string, any> | null): string;
+export function getSetPresetById(presetId: string, propsOverride?: string[] | null): SetSpec;
 export function setModelManifest(entries: ModelManifestEntry[]): ModelManifestEntry[];
 export function getModelManifestSync(): ModelManifestEntry[];
 export function loadModelManifest(explicitEntries?: ModelManifestEntry[] | null): Promise<ModelManifestEntry[]>;

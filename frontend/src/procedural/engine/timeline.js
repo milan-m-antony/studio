@@ -6,6 +6,7 @@ import {
   resolveEquipmentPuppetSlot,
 } from '../assets/assetRegistry.js';
 import { getMoodPreset } from '../state/moods.js';
+import { getSetPresetById } from './setBuilder.js';
 import {
   clampNumber,
   getActiveShotAtTime,
@@ -4421,7 +4422,12 @@ export function renderAt(
           whipPanOffset: whipOffsetNorm,
           orbitDriftX,
           orbitDriftY,
-          setSpec: activeShot?.setSpec || state.setSpec || null,
+          setSpec:
+            activeShot?.setSpec ||
+            state.setSpec ||
+            (activeShot?.setPreset || state.setPreset
+              ? getSetPresetById(activeShot?.setPreset || state.setPreset, activeShot?.props || null)
+              : null),
         },
         actors: threeStageActors,
       });
@@ -4468,9 +4474,10 @@ export function renderAt(
   }
 
   if (state && typeof state === 'object') {
+    const activePreset = activeShot?.setPreset || state.setPreset || '';
     state.__renderDiag = rendered3dCanvas
-      ? { mode: '3D', reason: '' }
-      : { mode: '2D', reason: diagReason || '2D fallback' };
+      ? { mode: '3D', reason: '', ...(activePreset ? { preset: activePreset } : {}) }
+      : { mode: '2D', reason: diagReason || '2D fallback', ...(activePreset ? { preset: activePreset } : {}) };
   }
 
   // Pass 3 & 4 (Screen-Space Composite): Atmospheric Horizon Haze & Depth-of-Field Background Separation

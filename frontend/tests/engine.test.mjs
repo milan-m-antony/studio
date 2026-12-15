@@ -108,13 +108,17 @@ import {
   inspectRenderedFramesQuality,
 } from '../src/procedural/director/productionPlanner.js';
 import { selectAssetsForStory } from '../src/procedural/director/assetSelector.js';
+import { buildStoryPackage, SHOT_TYPES, validateStoryPackage } from '../src/procedural/director/storyPackage.js';
 import * as THREE from 'three';
 import {
   buildSet,
   cullSightLineObstructions,
   findNearestKitId,
   getBiomeSetSpec,
+  getSetPresetById,
+  selectPresetForStory,
   setModelManifest,
+  setSetPresets,
 } from '../src/procedural/engine/setBuilder.js';
 import {
   enforceBiomeWeather,
@@ -2580,10 +2584,26 @@ ctx.restore();`,
   const manifestPath = path.resolve(process.cwd(), 'public/models/_manifest.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   assert.ok(Array.isArray(manifest) && manifest.length >= 80, `Expected >= 80 CC0 GLB models, got ${manifest?.length}`);
-  assert.ok(manifest.every((m) => m.licence === 'CC0-1.0' && m.id && m.file), 'Every model manifest entry must record CC0-1.0 licence');
+  assert.ok(
+    manifest.every((m) => m.licence === 'CC0-1.0' && m.id && m.file && m.category && m.genre && Array.isArray(m.footprintM) && typeof m.heightM === 'number'),
+    'Every model manifest entry must record CC0-1.0 licence, category, genre, footprintM, heightM'
+  );
+  assert.ok(
+    manifest.filter((m) => m.file.includes('/models/car/')).every((m) => m.category === 'vehicle' && m.tags.includes('vehicle')),
+    'Car Kit parts must be tagged vehicle'
+  );
   setModelManifest(manifest);
 
+  const presetsPath = path.resolve(process.cwd(), 'public/models/setPresets.json');
+  const presets = JSON.parse(fs.readFileSync(presetsPath, 'utf8'));
+  const requiredPresetIds = ['town_day', 'town_golden', 'home_interior', 'office', 'school_hall', 'countryside_river_bridge', 'castle_courtyard', 'workshop_lab'];
   const manifestIds = new Set(manifest.map((m) => m.id));
+  for (const pid of requiredPresetIds) {
+    assert.ok(presets[pid], `Missing required setPreset "${pid}"`);
+    for (const pl of [...(presets[pid].structures || []), ...(presets[pid].props || [])]) {
+      assert.ok(manifestIds.has(pl.kit), `setPresets.json["${pid}"] kit "${pl.kit}" must exist in _manifest.json`);
+    }
+  }
   for (const biome of ['western', 'city', 'castle', 'forest']) {
     const spec = getBiomeSetSpec(biome, 'day');
     for (const pl of [...spec.structures, ...spec.props]) {
@@ -2695,6 +2715,104 @@ ctx.restore();`,
   assert.equal(charRes.disposition, 'GENERATE');
   assert.ok(charRes.puppetConfig && charRes.puppetConfig.hat && charRes.puppetConfig.outfit, 'Generated character must emit closed puppetConfig');
   assert.ok(execRes.generatedBlueprints.every((bp) => !bp.drawCode), 'Phase 3 must emit zero LLM/fallback drawCode');
+}
+
+// Step 2 Closed-Vocabulary Director: Broughton Bridge selects countryside_river_bridge, never forest
+{
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const manifest = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public/models/_manifest.json'), 'utf8'));
+  const presets = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'public/models/setPresets.json'), 'utf8'));
+  setModelManifest(manifest);
+  setSetPresets(presets);
+
+  const bridgePrompt = '1831 Broughton Bridge collapse as soldiers marched in step over the river';
+  const chosenPreset = selectPresetForStory(bridgePrompt, presets);
+  assert.equal(chosenPreset, 'countryside_river_bridge', 'Broughton Bridge story must select countryside_river_bridge');
+  assert.notEqual(chosenPreset, 'forest');
+
+  const proposal = buildStoryProposalLocally(bridgePrompt, {});
+  assert.notEqual(proposal.sceneTheme, 'forest', 'Broughton Bridge proposal must not default to forest');
+  const scriptOut = buildScriptFromProposalLocally({ ...proposal, duration: 30 });
+  assert.ok(scriptOut.scenes.length >= 2);
+  assert.ok(
+    scriptOut.scenes.some((sc) => sc.setPreset === 'countryside_river_bridge'),
+    'Broughton Bridge fallback scenes must assign countryside_river_bridge setPreset'
+  );
+  const bridgeSet = getSetPresetById('countryside_river_bridge');
+  assert.ok(
+    bridgeSet.structures.some((st) => st.kit.includes('bridge')),
+    'countryside_river_bridge preset must include bridge assets'
+  );
+
+  // When nothing matches, fallback must pick a preset via assetSelector (never default blindly to forest)
+  const genericProposal = buildStoryProposalLocally('An unexplained anomaly in 1994', {});
+  assert.notEqual(genericProposal.sceneTheme, 'forest', 'Unmatched prompt must not default to forest');
+}
+
+// Step 3 Story Package Export & Schema Validation
+{
+  const pkgState = createInitialSceneState({
+    storyTitle: '1831 Broughton Bridge Collapse',
+    duration: 12,
+    facts: [{ claim: '60 soldiers marched in step across the bridge in 1831.', source: 'Historical record' }],
+    analogy: 'Like pushing a playground swing in rhythm until it flips over.',
+    sceneShots: [
+      {
+        scene: 1,
+        start: 0,
+        end: 6,
+        camera: 'hero_closeup',
+        setPreset: 'countryside_river_bridge',
+        props: ['nature_bridge_stone'],
+        captionText: 'Sixty soldiers marched',
+        actors: [{ id: 'hero_1', assetId: 'char_soldier' }],
+        sfxEvents: [{ type: 'footsteps_dirt', at: 0.3 }],
+      },
+      {
+        scene: 2,
+        start: 6,
+        end: 12,
+        camera: 'impact_closeup',
+        setPreset: 'countryside_river_bridge',
+        props: ['nature_bridge_stone'],
+        captionText: 'The bridge snapped',
+        actors: [{ id: 'hero_1', assetId: 'char_soldier' }],
+        sfxEvents: [{ type: 'wood_clatter', at: 1.98 }],
+      },
+    ],
+  });
+  pkgState.wordTimings = [
+    { word: 'Sixty', start: 0.0, end: 0.3 },
+    { word: 'soldiers', start: 0.32, end: 0.75 },
+    { word: 'marched', start: 0.78, end: 1.2 },
+    { word: 'The', start: 1.3, end: 1.5 },
+    { word: 'bridge', start: 1.52, end: 1.95 },
+    { word: 'snapped', start: 1.98, end: 2.5 },
+  ];
+
+  const pkg = buildStoryPackage(pkgState);
+  assert.equal(pkg.slug, '1831-broughton-bridge-collapse');
+  assert.equal(pkg.words.length, 6);
+  assert.equal(pkg.story.beats.length, 2);
+  assert.equal(pkg.story.beats[0].start, 0.0, 'Beat 1 start must come from words.json boundary');
+  assert.equal(pkg.story.beats[0].end, 1.2, 'Beat 1 end must come from words.json boundary');
+  assert.equal(pkg.story.beats[1].start, 1.3, 'Beat 2 start must come from words.json boundary');
+  assert.equal(pkg.story.beats[1].end, 2.5, 'Beat 2 end must come from words.json boundary');
+  assert.ok(SHOT_TYPES.includes(pkg.story.beats[0].shotType));
+  assert.ok(SHOT_TYPES.includes(pkg.story.beats[1].shotType));
+  assert.equal(pkg.story.beats[1].impact, true);
+
+  const validRes = validateStoryPackage(pkg.story);
+  assert.equal(validRes.valid, true, `Valid story package failed: ${validRes.errors.join(', ')}`);
+
+  const badStory = {
+    ...pkg.story,
+    beats: [{ ...pkg.story.beats[0], shotType: 'invalid_cam_type', end: -1 }],
+  };
+  const invalidRes = validateStoryPackage(badStory);
+  assert.equal(invalidRes.valid, false);
+  assert.ok(invalidRes.errors.length >= 2, 'Schema validation must report shotType and end < start errors');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

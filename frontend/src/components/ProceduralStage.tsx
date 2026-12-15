@@ -67,7 +67,7 @@ import {
 } from '../procedural/director/edutainmentPresets.js';
 import { exportTheatreState } from '../procedural/engine/theatreBridge.js';
 import { getStageMetrics, preloadHybridSceneAssets, renderAt } from '../procedural/engine/timeline.js';
-import { getBiomeSetSpec, loadModelManifest, preloadSetModels } from '../procedural/engine/setBuilder.js';
+import { getBiomeSetSpec, loadModelManifest, loadSetPresets, preloadSetModels } from '../procedural/engine/setBuilder.js';
 import {
   checkWebCodecsSupport,
   exportProceduralMp4,
@@ -107,6 +107,7 @@ import {
   type RefineRealtimeState,
   type RefineStage,
 } from './RefineFramePreview';
+import { buildStoryPackage, saveStoryPackage, validateStoryPackage } from '../procedural/director/storyPackage.js';
 import {
   SlideCommitExport,
   type CompletedMp4Result,
@@ -522,7 +523,7 @@ export function ProceduralStage({
       (sceneState as any).setSpec || getBiomeSetSpec(sceneState.sceneTheme || 'western', sceneState.mood || 'day'),
       ...(Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots.map((s: any) => s?.setSpec).filter(Boolean) : []),
     ];
-    void loadModelManifest()
+    void Promise.all([loadModelManifest(), loadSetPresets()])
       .then(() => preloadSetModels(specs))
       .then((n) => {
         if (!cancelled && n > 0) drawAllCanvases(timeRef.current, false);
@@ -745,24 +746,7 @@ export function ProceduralStage({
   );
 
   const effectiveRefineRealtime: RefineRealtimeState = useMemo(() => {
-    if (isExporting && exportProgress) {
-      const stage: RefineStage =
-        exportProgress.pct < 32
-          ? 'dot_matrix'
-          : exportProgress.pct < 72
-          ? 'coarse_blur'
-          : 'detail_refine';
-      return {
-        active: true,
-        stage,
-        headline: 'Rendering Final Video',
-        subtext:
-          exportProgress.stage ||
-          `Encoding frame ${exportProgress.frame} / ${exportProgress.totalFrames}`,
-        progressPct: exportProgress.pct,
-        canStop: true,
-      };
-    }
+    // Never cover the live Stage preview during background MP4 export; show a non-blocking corner pill instead.
     if (pipelinePhase && pipelinePhase.active) {
       return pipelinePhase;
     }
@@ -1024,8 +1008,7 @@ export function ProceduralStage({
           : baseState;
       const exportMetrics = getStageMetrics(exportOrientation);
 
-      setIsPlaying(false);
-      stopTtsPlayback();
+      // Keep the live Stage preview playing/visible while rendering in background to Gallery
       setExportError('');
       setLastExportResult((prev) => {
         if (prev) URL.revokeObjectURL(prev.url);
@@ -2586,7 +2569,7 @@ export function ProceduralStage({
         const exportSnapshot = applyScenePatch(sceneState, patch);
         setTimeout(() => {
           void handleExportMp4(exportSnapshot.orientation, false, exportSnapshot, finalAudioBuffer);
-        }, 250);
+        }, 1200);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Video generation failed unexpectedly';
@@ -3059,6 +3042,20 @@ export function ProceduralStage({
                 </button>
               </WarmTooltip>
             </div>
+
+            {isExporting && exportProgress && (
+              <div className="pointer-events-auto absolute left-2.5 bottom-2.5 z-20 flex items-center gap-2 rounded-full border border-amber-400/40 bg-black/80 px-3 py-1 text-[10.5px] font-semibold text-amber-200 shadow-lg backdrop-blur">
+                <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+                <span>Rendering to Gallery · {Math.round(exportProgress.pct || 0)}%</span>
+                <button
+                  type="button"
+                  onClick={() => exportAbortRef.current?.abort()}
+                  className="ml-1 rounded-full border border-white/15 px-1.5 py-0.5 text-[9.5px] text-zinc-200 hover:bg-white/10"
+                >
+                  Stop
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -3968,6 +3965,19 @@ export function ProceduralStage({
               errorMessage={exportError}
               sfxEngine={sfxRef.current}
               onCommitExport={() => void handleExportMp4()}
+              onExportRenderPackage={async () => {
+                const pkg = buildStoryPackage(sceneState);
+                const check = validateStoryPackage(pkg.story);
+                if (!check.valid) {
+                  return { ok: false, error: check.errors.join(' ') };
+                }
+                try {
+                  const res = await saveStoryPackage(pkg);
+                  return { ok: true, path: res?.path || `story-packages/${pkg.slug}` };
+                } catch (err) {
+                  return { ok: false, error: err instanceof Error ? err.message : String(err) };
+                }
+              }}
               onExportOrientation={(ori) => void handleExportMp4(ori, true)}
               onCancelExport={() => exportAbortRef.current?.abort()}
               onResetDone={() => {
