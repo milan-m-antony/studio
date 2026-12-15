@@ -71,8 +71,16 @@ const SFX_TAG_ALIASES = {
   ding: 'bell_ding',
   viral_ding: 'bell_ding',
   bell: 'bell_ding',
+  coin_clink: 'coin_clink',
   coin: 'coin_clink',
   gold: 'coin_clink',
+  thud: 'impact_hit',
+  clang: 'wood_clatter',
+  manhole_clang: 'impact_hit',
+  truck_rumble: 'thunder',
+  car_horn: 'bell_ding',
+  elevator_ding: 'bell_ding',
+  gavel: 'wood_clatter',
 };
 
 /**
@@ -166,6 +174,18 @@ export function extractStoryboardSfxCues(storyboard) {
     }
     if (sh.camera === 'blueprint_xray' || sh.speechBubble) {
       cues.push({ tag: 'pop', time: Number((st + 0.08).toFixed(3)), volume: 0.62 });
+    }
+    if (sh.camera === 'blueprint_xray' || /\b(reveal|twist|reason|aha|genius|trick)\b/.test(txt)) {
+      cues.push({ tag: 'viral_ding', time: Number((st + 0.14).toFixed(3)), volume: 0.58 });
+    }
+    if (Array.isArray(sh.inWorldAnnotations) && sh.inWorldAnnotations.length > 0) {
+      sh.inWorldAnnotations.slice(0, 3).forEach((_, annIdx) => {
+        cues.push({
+          tag: 'pop',
+          time: Number((st + span * Math.min(0.85, 0.14 + annIdx * 0.28)).toFixed(3)),
+          volume: 0.52,
+        });
+      });
     }
     if (sh.camera === 'impact_closeup' || /\b(punch|kick|strike|hit|crash|explode)\b/.test(txt)) {
       cues.push({ tag: 'impact_hit', time: Number((st + span * 0.25).toFixed(3)), volume: 0.88 });

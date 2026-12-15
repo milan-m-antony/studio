@@ -38,6 +38,7 @@ import {
   forgeEquipmentWithAI,
   forgeImageToVectorCodeWithAI,
   prepareUploadedImageForVision,
+  surgicalPatchAssetErrorWithAI,
   type UploadedImageDetection,
   type UploadedImageInfo,
 } from '../procedural/director/ollamaDirector.js';
@@ -47,11 +48,21 @@ import {
 } from '../procedural/director/assetPromptBuilder.js';
 import type { StudioSettings } from '../types';
 import {
+  autoFixDrawCodeError,
   CHARACTER_SKINS,
   compileCustomDrawCode,
   createCustomFolder,
   extractActionsFromDrawCode,
   getFolderStructure,
+  PUPPET_ACTION_GROUPS,
+  PUPPET_ACTION_LIBRARY,
+  PUPPET_BEARD_PRESETS,
+  PUPPET_BROW_PRESETS,
+  PUPPET_EYE_PRESETS,
+  PUPPET_HAIR_STYLES,
+  PUPPET_HATS,
+  PUPPET_OUTFITS,
+  PUPPET_VIEW_ANGLES,
   sanitizeCustomDrawCode,
   type AnchorPointName,
   type AssetRole,
@@ -131,8 +142,7 @@ function findRoleSeedAsset(role: AssetRole, catalog: StudioAsset[]): StudioAsset
   }
   if (role === 'character') {
     return (
-      catalog.find((a) => /kaelen\s*vance/i.test(a.name)) ||
-      catalog.find((a) => a.id === 'forest_ranger') ||
+      catalog.find((a) => a.assetRole === 'character' && a.drawCode) ||
       catalog.find((a) => a.assetRole === 'character') ||
       null
     );
@@ -158,6 +168,7 @@ const ANCHOR_OPTIONS: AnchorPointName[] = [
   'handWorld',
   'headWorld',
   'torsoWorld',
+  'hipWorld',
   'saddleWorld',
   'bridleWorld',
   'groundWorld',
@@ -188,11 +199,26 @@ export function AssetSandboxView({
   const [mood, setMood] = useState<MoodId>('forest_calm');
   const [bgMode, setBgMode] = useState<'studio' | 'checker' | 'mood'>('studio');
   const [showAnchors, setShowAnchors] = useState(false);
-  const [showHorseRig, setShowHorseRig] = useState(false);
   const [hideDummy, setHideDummy] = useState(true);
   const [testHat, setTestHat] = useState(false);
   const [testScarf, setTestScarf] = useState(false);
   const [testBackpack, setTestBackpack] = useState(false);
+  const [sandboxViewAngle, setSandboxViewAngle] = useState<'front' | 'three_quarter' | 'side' | 'back'>('front');
+  const [sandboxOutfit, setSandboxOutfit] = useState<string>('default');
+  const [sandboxHat, setSandboxHat] = useState<string>('none');
+  const [sandboxHair, setSandboxHair] = useState<string>('short');
+  const [sandboxHairColor, setSandboxHairColor] = useState<string>('#292524');
+  const [sandboxBeard, setSandboxBeard] = useState<string>('none');
+  const [sandboxEyeStyle, setSandboxEyeStyle] = useState<string>('normal');
+  const [sandboxEyeColor, setSandboxEyeColor] = useState<string>('#1c1917');
+  const [sandboxBrowStyle, setSandboxBrowStyle] = useState<string>('neutral');
+  const [sandboxEquipment, setSandboxEquipment] = useState<string>('');
+  const [sandboxCustomHeadId, setSandboxCustomHeadId] = useState<string>('');
+  const [sandboxCustomTorsoId, setSandboxCustomTorsoId] = useState<string>('');
+  const [sandboxCustomHipId, setSandboxCustomHipId] = useState<string>('');
+  const [sandboxCustomHandId, setSandboxCustomHandId] = useState<string>('');
+  const [composerMode, setComposerMode] = useState<boolean>(false);
+  const [actionGroupTab, setActionGroupTab] = useState<'locomotion' | 'postures' | 'gestures' | 'props'>('locomotion');
 
   const [editingId, setEditingId] = useState<string>('');
   const [assetRole, setAssetRole] = useState<AssetRole>('equipment');
@@ -236,6 +262,7 @@ export function AssetSandboxView({
   const [saveNotice, setSaveNotice] = useState('');
   const [codeError, setCodeError] = useState('');
   const [sandboxSilhouette, setSandboxSilhouette] = useState(false);
+  const [rightPanelTab, setRightPanelTab] = useState<'editor' | 'rig'>('editor');
   const [sandboxWarmLight, setSandboxWarmLight] = useState(false);
   const [sandboxEyebrow, setSandboxEyebrow] = useState(0);
   const [sandboxDroop, setSandboxDroop] = useState(0);
@@ -349,6 +376,28 @@ export function AssetSandboxView({
     setScaleMult(savedTf?.scale ?? seed.transform?.scale ?? 1);
     setRotationDeg(savedTf?.rotationDeg ?? seed.transform?.rotationDeg ?? 0);
     setBuiltInKind(seed.builtInKind);
+    const pc = (seed.puppetConfig && typeof seed.puppetConfig === 'object' ? seed.puppetConfig : null) as Record<string, unknown> | null;
+    if (pc) {
+      setComposerMode(true);
+      setRightPanelTab('rig');
+      setHideDummy(false);
+      if (typeof pc.outfit === 'string') setSandboxOutfit(pc.outfit);
+      if (typeof pc.hat === 'string') setSandboxHat(pc.hat);
+      if (typeof pc.hair === 'string') setSandboxHair(pc.hair);
+      if (typeof pc.hairColor === 'string') setSandboxHairColor(pc.hairColor);
+      if (typeof pc.beard === 'string') setSandboxBeard(pc.beard);
+      if (typeof pc.eyeStyle === 'string') setSandboxEyeStyle(pc.eyeStyle);
+      if (typeof pc.eyeColor === 'string') setSandboxEyeColor(pc.eyeColor);
+      if (typeof pc.browStyle === 'string') setSandboxBrowStyle(pc.browStyle);
+      if (typeof pc.equipment === 'string') setSandboxEquipment(pc.equipment);
+      if (typeof pc.customHeadAssetId === 'string') setSandboxCustomHeadId(pc.customHeadAssetId);
+      if (typeof pc.customTorsoAssetId === 'string') setSandboxCustomTorsoId(pc.customTorsoAssetId);
+      if (typeof pc.customHipAssetId === 'string') setSandboxCustomHipId(pc.customHipAssetId);
+      if (typeof pc.customHandAssetId === 'string') setSandboxCustomHandId(pc.customHandAssetId);
+      if (typeof pc.viewAngle === 'string') setSandboxViewAngle(pc.viewAngle as 'front' | 'three_quarter' | 'side' | 'back');
+    } else {
+      setComposerMode(false);
+    }
     setDrawCode(seed.drawCode && seed.drawCode.trim() ? seed.drawCode : '');
     const seed3d = typeof seed.drawCode3D === 'string' ? seed.drawCode3D : '';
     setDrawCode3D(seed3d);
@@ -467,7 +516,6 @@ export function AssetSandboxView({
     setIsBlankNewAsset(true);
     setEditingId('');
     setBuiltInKind(undefined);
-    setShowHorseRig(false);
     setHideDummy(true);
     setName('');
     setDescription('');
@@ -753,6 +801,65 @@ export function AssetSandboxView({
     return Array.from(new Set([...extracted, ...extracted3d]));
   }, [drawCode, drawCode3D, builtInKind, initialAsset]);
 
+  const composedPuppetConfig = useMemo(
+    () => ({
+      role: 'custom',
+      outfit: sandboxOutfit,
+      hat: sandboxHat,
+      hair: sandboxHair,
+      hairColor: sandboxHairColor,
+      beard: sandboxBeard,
+      eyeStyle: sandboxEyeStyle,
+      eyeColor: sandboxEyeColor,
+      browStyle: sandboxBrowStyle,
+      equipment: sandboxEquipment,
+      customHeadAssetId: sandboxCustomHeadId,
+      customTorsoAssetId: sandboxCustomTorsoId,
+      customHipAssetId: sandboxCustomHipId,
+      customHandAssetId: sandboxCustomHandId,
+      viewAngle: sandboxViewAngle,
+    }),
+    [
+      sandboxOutfit,
+      sandboxHat,
+      sandboxHair,
+      sandboxHairColor,
+      sandboxBeard,
+      sandboxEyeStyle,
+      sandboxEyeColor,
+      sandboxBrowStyle,
+      sandboxEquipment,
+      sandboxCustomHeadId,
+      sandboxCustomTorsoId,
+      sandboxCustomHipId,
+      sandboxCustomHandId,
+      sandboxViewAngle,
+    ]
+  );
+
+  const customHeadEquipOptions = useMemo(
+    () => (catalog || []).filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'headWorld' && Boolean(a.drawCode)),
+    [catalog]
+  );
+  const customTorsoEquipOptions = useMemo(
+    () => (catalog || []).filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'torsoWorld' && Boolean(a.drawCode)),
+    [catalog]
+  );
+  const customHipEquipOptions = useMemo(
+    () => (catalog || []).filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'hipWorld' && Boolean(a.drawCode)),
+    [catalog]
+  );
+  const customHandEquipOptions = useMemo(
+    () =>
+      (catalog || []).filter(
+        (a) =>
+          (a.assetRole || 'equipment') === 'equipment' &&
+          (a.anchor === 'primaryGrip' || a.anchor === 'supportGrip' || a.anchor === 'handWorld') &&
+          Boolean(a.drawCode)
+      ),
+    [catalog]
+  );
+
   const basePreviewAsset: StudioAsset = useMemo(
     () => ({
       id: editingId || 'sandbox_preview',
@@ -763,15 +870,16 @@ export function AssetSandboxView({
       tags: tagsText.split(',').map((t) => t.trim()).filter(Boolean),
       gripType,
       anchor,
-      supportedActions: codeActions,
+      supportedActions: composerMode ? PUPPET_ACTION_LIBRARY : codeActions,
       moods: ['forest_calm', 'horror', 'fantasy'],
       description: description.trim(),
       transform: { offsetX, offsetY, scale: scaleMult, rotationDeg },
       isCustom: !builtInKind,
       builtInKind,
       drawCode: builtInKind ? undefined : drawCode,
+      ...(assetRole === 'character' && composerMode ? { puppetConfig: composedPuppetConfig } : {}),
     }),
-    [editingId, name, description, assetRole, category, subCategory, tagsText, gripType, anchor, codeActions, offsetX, offsetY, scaleMult, rotationDeg, builtInKind, drawCode]
+    [editingId, name, description, assetRole, category, subCategory, tagsText, gripType, anchor, codeActions, offsetX, offsetY, scaleMult, rotationDeg, builtInKind, drawCode, composerMode, composedPuppetConfig]
   );
 
   const previewAsset: StudioAsset = useMemo(
@@ -829,6 +937,46 @@ export function AssetSandboxView({
     }
   };
 
+  const [autoFixingError, setAutoFixingError] = useState(false);
+
+  const handleAutoFixCodeError = async () => {
+    if (!codeError || !drawCode.trim() || autoFixingError) return;
+    setAutoFixingError(true);
+    try {
+      const localRes = autoFixDrawCodeError(drawCode, codeError);
+      if (localRes.fixed && !localRes.remainingError) {
+        setDrawCode(localRes.code);
+        setCodeError('');
+        sfxRef.current?.playActionTick();
+        setVisionStatus(
+          localRes.notes.length > 0 ? `Auto-fixed: ${localRes.notes.join(', ')}` : 'Auto-fixed error'
+        );
+        return;
+      }
+      const candidateCode = localRes.code || drawCode;
+      const targetErr = localRes.remainingError || codeError;
+      const cfg = await getAiCfg();
+      const aiPatch = await surgicalPatchAssetErrorWithAI(candidateCode, targetErr, {
+        baseUrl: cfg.baseUrl,
+        model: cfg.model,
+        cloudAi: cfg.cloudAi,
+      });
+      if (aiPatch.fixed && aiPatch.code) {
+        setDrawCode(aiPatch.code);
+        setCodeError('');
+        sfxRef.current?.playActionTick();
+        setVisionStatus(`AI Auto-Fixed: ${aiPatch.note}`);
+      } else {
+        if (localRes.code !== drawCode) {
+          setDrawCode(localRes.code);
+        }
+        setVisionStatus(aiPatch.note || 'Could not auto-fix this error automatically.');
+      }
+    } finally {
+      setAutoFixingError(false);
+    }
+  };
+
   useEffect(() => {
     if (!sandboxModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -867,11 +1015,25 @@ export function AssetSandboxView({
         recoilPulse: recoilRef.current,
         skinId: activeSkinId,
         showAnchors,
-        showHorseRig,
         hideDummy,
         hasHat: testHat,
         hasScarf: testScarf,
         hasBackpack: testBackpack,
+        viewAngle: sandboxViewAngle,
+        outfit: sandboxOutfit,
+        hat: sandboxHat,
+        hair: sandboxHair,
+        hairColor: sandboxHairColor,
+        beard: sandboxBeard,
+        eyeStyle: sandboxEyeStyle,
+        eyeColor: sandboxEyeColor,
+        browStyle: sandboxBrowStyle,
+        equipment: sandboxEquipment,
+        customHeadAssetId: sandboxCustomHeadId,
+        customTorsoAssetId: sandboxCustomTorsoId,
+        customHipAssetId: sandboxCustomHipId,
+        customHandAssetId: sandboxCustomHandId,
+        catalog,
         previewAsset,
         silhouetteMode: sandboxSilhouette,
         accentColor: '#ef4444',
@@ -939,7 +1101,7 @@ export function AssetSandboxView({
 
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [view3D, sandboxModalOpen, mood, bgMode, action, activeSkinId, showAnchors, showHorseRig, hideDummy, testHat, testScarf, testBackpack, previewAsset, compileCheck.error, canvasSize, sandboxSilhouette, sandboxWarmLight, sandboxEyebrow, sandboxDroop, sandboxSlump]);
+  }, [view3D, sandboxModalOpen, mood, bgMode, action, activeSkinId, showAnchors, hideDummy, testHat, testScarf, testBackpack, sandboxViewAngle, sandboxOutfit, sandboxHat, sandboxHair, sandboxHairColor, sandboxBeard, sandboxEyeStyle, sandboxEyeColor, sandboxBrowStyle, sandboxEquipment, sandboxCustomHeadId, sandboxCustomTorsoId, sandboxCustomHipId, sandboxCustomHandId, catalog, previewAsset, compileCheck.error, canvasSize, sandboxSilhouette, sandboxWarmLight, sandboxEyebrow, sandboxDroop, sandboxSlump]);
 
   const handleDownloadGlb = async (preferModal = false, format: 'glb' | 'gltf' = 'glb') => {
     const handle = preferModal && modalThreeRef.current ? modalThreeRef.current : threeRef.current;
@@ -1015,10 +1177,11 @@ export function AssetSandboxView({
           .filter(Boolean),
         gripType,
         anchor,
-        supportedActions: codeActions,
+        supportedActions: composerMode ? PUPPET_ACTION_LIBRARY : codeActions,
         transform: { offsetX, offsetY, scale: scaleMult, rotationDeg },
         drawCode: builtInKind ? '' : drawCode,
         drawCode3D: drawCode3D.trim() ? drawCode3D : undefined,
+        ...(assetRole === 'character' && composerMode ? { puppetConfig: composedPuppetConfig } : {}),
       });
       setEditingId(saved.id);
       setBuiltInKind(saved.builtInKind);
@@ -1228,7 +1391,7 @@ export function AssetSandboxView({
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-[1.08fr_1fr] gap-4 flex-1 min-h-0 h-full max-w-[1440px] w-full mx-auto">
-      {/* LEFT: Stick-Man Action Sandbox */}
+      {/* LEFT: Cutout Puppet Action Sandbox */}
       <div className="flex flex-col rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl overflow-hidden shadow-sm min-h-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/70 dark:border-white/10 px-4 py-2.5 bg-white/70 dark:bg-black/20 shrink-0">
           <div className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-zinc-100">
@@ -1301,7 +1464,7 @@ export function AssetSandboxView({
               <button
                 type="button"
                 onClick={() => setShowAnchors((v) => !v)}
-                aria-label="Show or hide sandbox markings"
+                aria-label="Show or hide socket anchors"
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
                   showAnchors
                     ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-800 dark:text-[#F5CE4E]'
@@ -1314,48 +1477,54 @@ export function AssetSandboxView({
                     ? '3D Grid On'
                     : '3D Grid Off'
                   : showAnchors
-                  ? 'Markings On'
-                  : 'Markings Hidden'}
+                  ? 'Sockets On'
+                  : 'Sockets Hidden'}
               </button>
             </WarmTooltip>
 
             {!view3D && assetRole === 'equipment' && (
-              <>
-                <WarmTooltip content="Preview equipment mounted on Horse Dummy Rig (saddleWorld / bridleWorld)" side="bottom">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowHorseRig((v) => {
-                        const next = !v;
-                        if (next) setHideDummy(false);
-                        return next;
-                      });
-                    }}
-                    className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
-                      showHorseRig
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                        : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                    }`}
-                  >
-                    Horse Rig
-                  </button>
-                </WarmTooltip>
+              <WarmTooltip content={hideDummy ? 'Puppet On: preview equipment fitted onto the Base Modular Puppet sockets across actions & angles' : 'Hide Base Modular Puppet rig'} side="bottom">
+                <button
+                  type="button"
+                  onClick={() => setHideDummy((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                    !hideDummy
+                      ? 'border-sky-400 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                      : 'border-zinc-200 dark:border-white/10 text-zinc-500'
+                  }`}
+                >
+                  <User className="h-3 w-3" />
+                  {hideDummy ? 'Puppet Off' : 'Puppet On'}
+                </button>
+              </WarmTooltip>
+            )}
 
-                <WarmTooltip content={hideDummy ? 'Show stick-figure reference dummy to test weapon/hat alignment' : 'Hide stick-figure reference dummy'} side="bottom">
-                  <button
-                    type="button"
-                    onClick={() => setHideDummy((v) => !v)}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
-                      !hideDummy
-                        ? 'border-sky-400 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                        : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                    }`}
-                  >
-                    <User className="h-3 w-3" />
-                    {hideDummy ? 'Dummy Off' : 'Dummy On'}
-                  </button>
-                </WarmTooltip>
-              </>
+            {!view3D && assetRole === 'character' && (
+              <WarmTooltip content="Mix & match Eyes, Hair, Beard, Hat, Outfit & Library Equipment into a new reusable Character" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !composerMode;
+                    setComposerMode(next);
+                    setRightPanelTab(next ? 'rig' : 'editor');
+                    if (next) {
+                      setIsBlankNewAsset(false);
+                      setBuiltInKind(undefined);
+                      if (!drawCode.trim()) {
+                        setDrawCode(`// @format: cutout_vector\n// @actions: ${PUPPET_ACTION_LIBRARY.join(', ')}\n// Composed Modular Character Puppet — wardrobe & custom equipment bindings stored in puppetConfig`);
+                      }
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
+                    composerMode
+                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                      : 'border-zinc-200 dark:border-white/10 text-zinc-500'
+                  }`}
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {composerMode ? 'Composer Active' : 'Compose Character'}
+                </button>
+              </WarmTooltip>
             )}
 
             {assetRole !== 'background' && assetRole !== 'overlay' && (
@@ -1398,7 +1567,7 @@ export function AssetSandboxView({
         </div>
 
         {/* Clean High-Contrast Full-Fit Sandbox Viewport (Default 2D or Real Three.js 3D) */}
-        <div className="flex-1 min-h-0 overflow-hidden p-3 flex items-stretch justify-stretch bg-zinc-950/35">
+        <div className="flex-1 min-h-[260px] overflow-hidden p-3 flex items-stretch justify-stretch bg-zinc-950/35">
           <div
             ref={canvasBoxRef}
             onDoubleClick={() => {
@@ -1474,6 +1643,9 @@ export function AssetSandboxView({
                         onClick={() => {
                           sfxRef.current?.playActionTick();
                           setAction(actId);
+                          if (actId === 'shoot' || actId === 'fire') {
+                            recoilRef.current = 1.0;
+                          }
                         }}
                         className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
                           action === actId
@@ -1583,119 +1755,87 @@ export function AssetSandboxView({
                 </div>
               )}
 
-              {!hideDummy && !isLayer ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-zinc-100 dark:border-white/5">
-                  <WarmTooltip content="Switch stick-figure color palette skin" side="top">
-                    <div className="flex items-center gap-2">
-                      <Palette className="h-3.5 w-3.5 text-zinc-400" />
-                      <select
-                        value={activeSkinId}
-                        onChange={(e) => onChangeSkin(e.target.value)}
-                        className="rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-3 py-1 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
-                      >
-                        {CHARACTER_SKINS.map((sk) => (
-                          <option key={sk.id} value={sk.id}>
-                            Skin: {sk.label}
-                          </option>
-                        ))}
-                      </select>
+              {(!hideDummy || assetRole === 'character') && !isLayer && (
+                <div className="space-y-2 pt-1.5 border-t border-zinc-100 dark:border-white/5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10.5px] font-bold">
+                      {PUPPET_VIEW_ANGLES.map((ang) => {
+                        const lbl = ang === 'three_quarter' ? '3/4' : ang.charAt(0).toUpperCase() + ang.slice(1);
+                        return (
+                          <button
+                            key={ang}
+                            type="button"
+                            onClick={() => {
+                              sfxRef.current?.playActionTick();
+                              setSandboxViewAngle(ang as 'front' | 'three_quarter' | 'side' | 'back');
+                            }}
+                            className={`rounded-full px-2.5 py-0.5 transition-colors ${
+                              sandboxViewAngle === ang
+                                ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        );
+                      })}
                     </div>
-                  </WarmTooltip>
 
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    {[
-                      ['Hat', testHat, setTestHat],
-                      ['Scarf', testScarf, setTestScarf],
-                      ['Backpack', testBackpack, setTestBackpack],
-                    ].map(([lbl, val, setter]) => (
-                      <WarmTooltip key={lbl as string} content={`Toggle ${lbl as string} test costume`} side="top">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRightPanelTab((tab) => (tab === 'rig' ? 'editor' : 'rig'));
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold transition-colors ${
+                          rightPanelTab === 'rig'
+                            ? 'border-[#F5CE4E] bg-[#F5CE4E] text-[#0A0B0E]'
+                            : 'border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]'
+                        }`}
+                      >
+                        <Palette className="h-3 w-3" />
+                        {rightPanelTab === 'rig' ? 'Rig Open (Right)' : 'Rig & Customize'}
+                      </button>
+
+                      {assetRole === 'character' && composerMode && (
                         <button
                           type="button"
-                          onClick={() => (setter as (fn: (v: boolean) => boolean) => void)((v) => !v)}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                            val
-                              ? 'border-emerald-400 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                              : 'border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-500'
-                          }`}
+                          onClick={() => {
+                            const charTitle =
+                              name.trim() ||
+                              `Custom ${sandboxOutfit.replace(/_/g, ' ')} Character`;
+                            if (!name.trim()) setName(charTitle);
+                            const actionHeader = `// @format: cutout_vector\n// @actions: ${PUPPET_ACTION_LIBRARY.join(', ')}\n// Composed Modular Character Puppet`;
+                            const saved = onSaveAsset({
+                              isCustom: true,
+                              assetRole: 'character',
+                              name: charTitle,
+                              description:
+                                description.trim() ||
+                                `Composed Multi-Angle Character (${sandboxOutfit}, ${sandboxHat}, ${sandboxHair}, ${sandboxBeard})`,
+                              category: category || 'Characters',
+                              subCategory: subCategory || 'Composed',
+                              tags: ['character', 'composed', 'cutout', sandboxOutfit, sandboxHat].filter(Boolean),
+                              gripType: 'companion',
+                              anchor: 'groundWorld',
+                              supportedActions: PUPPET_ACTION_LIBRARY,
+                              transform: { offsetX: 0, offsetY: 0, scale: scaleMult, rotationDeg: 0 },
+                              drawCode: drawCode.trim() || actionHeader,
+                              puppetConfig: composedPuppetConfig,
+                            });
+                            setEditingId(saved.id);
+                            onEnableInScene(saved.id);
+                            sfxRef.current?.playAiComplete(false);
+                            setSaveNotice(`Saved "${saved.name}" as New Character into Library!`);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-600 hover:bg-emerald-500 px-3 py-0.5 text-[10.5px] font-bold text-white shadow-sm"
                         >
-                          {lbl as string}
+                          <Save className="h-3 w-3" />
+                          Save as New Character
                         </button>
-                      </WarmTooltip>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => setSandboxSilhouette((v) => !v)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                        sandboxSilhouette
-                          ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-[#F5CE4E]'
-                          : 'border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-500'
-                      }`}
-                    >
-                      Silhouette
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSandboxWarmLight((v) => !v)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                        sandboxWarmLight
-                          ? 'border-amber-400 bg-amber-500/20 text-amber-400'
-                          : 'border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] text-zinc-500'
-                      }`}
-                    >
-                      Warm Light
-                    </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between pt-1.5 border-t border-zinc-100 dark:border-white/5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span>
-                    {isLayer
-                      ? `Full-scene ${assetRole} layer preview (dummy & costumes hidden)`
-                      : assetRole === 'equipment'
-                      ? 'Solo equipment preview (toggle "Dummy On" above to test on character rig)'
-                      : 'Standalone character / animal preview (toggle "Dummy On" above to test with rig)'}
-                  </span>
-                </div>
-              )}
-
-              {!hideDummy && !isLayer && (
-                <div className="grid grid-cols-3 gap-2 pt-1 text-[10px] text-zinc-500 dark:text-zinc-400">
-                  <label className="flex flex-col gap-0.5">
-                    <span>Brow ({sandboxEyebrow.toFixed(2)})</span>
-                    <input
-                      type="range"
-                      min={-1}
-                      max={1}
-                      step={0.05}
-                      value={sandboxEyebrow}
-                      onChange={(e) => setSandboxEyebrow(parseFloat(e.target.value))}
-                      className="w-full accent-[#F5CE4E]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-0.5">
-                    <span>Head Droop ({Math.round(sandboxDroop * 100)}%)</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={sandboxDroop}
-                      onChange={(e) => setSandboxDroop(parseFloat(e.target.value))}
-                      className="w-full accent-[#F5CE4E]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-0.5">
-                    <span>Slump ({Math.round(sandboxSlump * 100)}%)</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={sandboxSlump}
-                      onChange={(e) => setSandboxSlump(parseFloat(e.target.value))}
-                      className="w-full accent-[#F5CE4E]"
-                    />
-                  </label>
                 </div>
               )}
             </div>
@@ -1706,9 +1846,33 @@ export function AssetSandboxView({
       {/* RIGHT: Asset Builder + Direct Code Paste-In + Folder & Sub-Category Creator */}
       <div className="flex flex-col rounded-[26px] border border-zinc-200/80 dark:border-white/15 bg-white/80 dark:bg-[#141722]/75 backdrop-blur-xl overflow-hidden shadow-sm min-h-0">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/70 dark:border-white/10 px-4 py-2.5 bg-white/70 dark:bg-black/20 shrink-0">
-          <div className="flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-zinc-100">
-            <Code2 className="h-4 w-4 text-amber-500 dark:text-[#F5CE4E]" />
-            Asset Code Editor
+          <div className="inline-flex items-center gap-1 rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setRightPanelTab('editor')}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+                rightPanelTab === 'editor'
+                  ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+            >
+              <Code2 className="h-3 w-3" />
+              Code &amp; Forge
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRightPanelTab('rig');
+              }}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors ${
+                rightPanelTab === 'rig'
+                  ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+            >
+              <Palette className="h-3 w-3" />
+              Rig &amp; Customize
+            </button>
           </div>
           <div className="flex items-center gap-1.5">
             <WarmTooltip content="Start a blank new custom asset (clears current form)" side="bottom">
@@ -1777,7 +1941,337 @@ export function AssetSandboxView({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-2.5 min-h-0">
+        {rightPanelTab === 'rig' && (
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 min-h-0">
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+                  Skeleton Actions ({PUPPET_ACTION_LIBRARY.length})
+                </span>
+                <div className="inline-flex rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] p-0.5 text-[10px] font-bold">
+                  {(['locomotion', 'postures', 'gestures', 'props'] as const).map((grp) => (
+                    <button
+                      key={grp}
+                      type="button"
+                      onClick={() => setActionGroupTab(grp)}
+                      className={`rounded-full px-2.5 py-0.5 capitalize ${
+                        actionGroupTab === grp
+                          ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {grp}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PUPPET_ACTION_GROUPS[actionGroupTab].map((actLabel) => {
+                  const aid = actLabel.toLowerCase();
+                  return (
+                    <button
+                      key={actLabel}
+                      type="button"
+                      onClick={() => {
+                        sfxRef.current?.playActionTick();
+                        setAction(aid);
+                        if (aid === 'shoot' || aid === 'throw' || aid === 'slash') {
+                          recoilRef.current = 1.0;
+                        }
+                      }}
+                      className={`rounded-full border px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
+                        action === aid
+                          ? 'border-[#F5CE4E] bg-[#F5CE4E] text-[#0A0B0E]'
+                          : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] text-zinc-700 dark:text-zinc-300 hover:border-[#F5CE4E]/60'
+                      }`}
+                    >
+                      {actLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-3 space-y-2.5">
+              <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+                Modular Wardrobe, Face Kit &amp; Sockets
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                <select
+                  aria-label="Sandbox Puppet Eyes"
+                  value={sandboxEyeStyle}
+                  onChange={(e) => setSandboxEyeStyle(e.target.value)}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  {PUPPET_EYE_PRESETS.map((ey) => (
+                    <option key={ey} value={ey}>
+                      Eyes: {ey.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sandbox Puppet Brows"
+                  value={sandboxBrowStyle}
+                  onChange={(e) => setSandboxBrowStyle(e.target.value)}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  {PUPPET_BROW_PRESETS.map((br) => (
+                    <option key={br} value={br}>
+                      Brows: {br}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sandbox Puppet Hair"
+                  value={sandboxHair}
+                  onChange={(e) => setSandboxHair(e.target.value)}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  {PUPPET_HAIR_STYLES.map((hr) => (
+                    <option key={hr} value={hr}>
+                      Hair: {hr}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sandbox Puppet Beard"
+                  value={sandboxBeard}
+                  onChange={(e) => setSandboxBeard(e.target.value)}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  {PUPPET_BEARD_PRESETS.map((b) => (
+                    <option key={b} value={b}>
+                      Beard: {b.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sandbox Puppet Hat"
+                  value={sandboxCustomHeadId ? `asset:${sandboxCustomHeadId}` : sandboxHat}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.startsWith('asset:')) {
+                      setSandboxCustomHeadId(v.slice(6));
+                      setSandboxHat('none');
+                    } else {
+                      setSandboxCustomHeadId('');
+                      setSandboxHat(v);
+                    }
+                  }}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  {PUPPET_HATS.map((h) => (
+                    <option key={h} value={h}>
+                      Hat: {h.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                  {customHeadEquipOptions.map((eq) => (
+                    <option key={eq.id} value={`asset:${eq.id}`}>
+                      [Lib] {eq.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sandbox Puppet Outfit"
+                  value={sandboxCustomTorsoId ? `asset:${sandboxCustomTorsoId}` : sandboxOutfit}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.startsWith('asset:')) {
+                      setSandboxCustomTorsoId(v.slice(6));
+                      setSandboxOutfit('default');
+                    } else {
+                      setSandboxCustomTorsoId('');
+                      setSandboxOutfit(v);
+                    }
+                  }}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  {PUPPET_OUTFITS.map((o) => (
+                    <option key={o} value={o}>
+                      Outfit: {o.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                  {customTorsoEquipOptions.map((eq) => (
+                    <option key={eq.id} value={`asset:${eq.id}`}>
+                      [Lib] {eq.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sandbox Puppet Hip Gear"
+                  value={sandboxCustomHipId}
+                  onChange={(e) => setSandboxCustomHipId(e.target.value)}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  <option value="">Hip Socket: None</option>
+                  {customHipEquipOptions.map((eq) => (
+                    <option key={eq.id} value={eq.id}>
+                      Hip: {eq.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sandbox Puppet Held Gear"
+                  value={sandboxCustomHandId ? `asset:${sandboxCustomHandId}` : sandboxEquipment}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.startsWith('asset:')) {
+                      setSandboxCustomHandId(v.slice(6));
+                      setSandboxEquipment('');
+                    } else {
+                      setSandboxCustomHandId('');
+                      setSandboxEquipment(v);
+                    }
+                  }}
+                  className="rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1.5 font-semibold text-zinc-800 dark:text-zinc-200"
+                >
+                  <option value="">Held: None</option>
+                  {['wrench', 'blueprint_roll', 'gavel', 'mic', 'crowbar', 'tape_measure', 'clipboard', 'wheel', 'mallet', 'chalk'].map((eq) => (
+                    <option key={eq} value={eq}>
+                      Held: {eq.replace(/_/g, ' ')}
+                    </option>
+                  ))}
+                  {customHandEquipOptions.map((eq) => (
+                    <option key={eq.id} value={`asset:${eq.id}`}>
+                      [Lib] {eq.name}
+                    </option>
+                  ))}
+                </select>
+
+                <div className="flex items-center justify-around rounded-xl border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-2.5 py-1">
+                  <label className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-zinc-600 dark:text-zinc-300">
+                    Eyes
+                    <input
+                      type="color"
+                      value={sandboxEyeColor}
+                      onChange={(e) => setSandboxEyeColor(e.target.value)}
+                      className="h-4 w-5 rounded border-0 bg-transparent p-0 cursor-pointer"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-zinc-600 dark:text-zinc-300">
+                    Hair
+                    <input
+                      type="color"
+                      value={sandboxHairColor}
+                      onChange={(e) => setSandboxHairColor(e.target.value)}
+                      className="h-4 w-5 rounded border-0 bg-transparent p-0 cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Palette className="h-3.5 w-3.5 text-zinc-400" />
+                  <select
+                    value={activeSkinId}
+                    onChange={(e) => onChangeSkin(e.target.value)}
+                    className="rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] px-3 py-1 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
+                  >
+                    {CHARACTER_SKINS.map((sk) => (
+                      <option key={sk.id} value={sk.id}>
+                        Skin: {sk.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {[
+                    ['Hat', testHat, setTestHat],
+                    ['Scarf', testScarf, setTestScarf],
+                    ['Backpack', testBackpack, setTestBackpack],
+                  ].map(([lbl, val, setter]) => (
+                    <button
+                      key={lbl as string}
+                      type="button"
+                      onClick={() => (setter as (fn: (v: boolean) => boolean) => void)((v) => !v)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                        val
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                          : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] text-zinc-500'
+                      }`}
+                    >
+                      {lbl as string}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setSandboxSilhouette((v) => !v)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                      sandboxSilhouette
+                        ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-[#F5CE4E]'
+                        : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] text-zinc-500'
+                    }`}
+                  >
+                    Silhouette
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSandboxWarmLight((v) => !v)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                      sandboxWarmLight
+                        ? 'border-amber-400 bg-amber-500/20 text-amber-400'
+                        : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] text-zinc-500'
+                    }`}
+                  >
+                    Warm Light
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 pt-1 text-[10.5px] text-zinc-500 dark:text-zinc-400">
+                <label className="flex flex-col gap-0.5">
+                  <span>Brow ({sandboxEyebrow.toFixed(2)})</span>
+                  <input
+                    type="range"
+                    min={-1}
+                    max={1}
+                    step={0.05}
+                    value={sandboxEyebrow}
+                    onChange={(e) => setSandboxEyebrow(parseFloat(e.target.value))}
+                    className="w-full accent-[#F5CE4E]"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span>Head Droop ({Math.round(sandboxDroop * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={sandboxDroop}
+                    onChange={(e) => setSandboxDroop(parseFloat(e.target.value))}
+                    className="w-full accent-[#F5CE4E]"
+                  />
+                </label>
+                <label className="flex flex-col gap-0.5">
+                  <span>Slump ({Math.round(sandboxSlump * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={sandboxSlump}
+                    onChange={(e) => setSandboxSlump(parseFloat(e.target.value))}
+                    className="w-full accent-[#F5CE4E]"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className={rightPanelTab === 'rig' ? 'hidden' : 'flex-1 overflow-y-auto p-3.5 space-y-2.5 min-h-0'}>
           {/* AI Forge & Vision Studio (Upload + Prompt / Live Edit) */}
           <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A]/90 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -1977,20 +2471,15 @@ export function AssetSandboxView({
                 <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                 <span className="font-mono text-[11px] break-words">{codeError}</span>
               </div>
-              {sanitizeCustomDrawCode(drawCode).sanitized && (
+              {drawCode.trim() && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const res = sanitizeCustomDrawCode(drawCode);
-                    setDrawCode(res.code);
-                    sfxRef.current?.playActionTick();
-                    setVisionStatus(
-                      res.notes.length > 0 ? `Auto-fixed: ${res.notes.join(', ')}` : 'Cleaned code syntax'
-                    );
-                  }}
-                  className="shrink-0 rounded-full bg-red-600/90 hover:bg-red-500 px-2.5 py-0.5 text-[10px] font-bold text-white"
+                  disabled={autoFixingError}
+                  onClick={() => void handleAutoFixCodeError()}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-full bg-red-600/90 hover:bg-red-500 disabled:opacity-60 px-2.5 py-0.5 text-[10px] font-bold text-white"
                 >
-                  Auto-Fix
+                  {autoFixingError ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : null}
+                  {autoFixingError ? 'Fixing...' : 'Auto-Fix Error'}
                 </button>
               )}
             </div>

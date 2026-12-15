@@ -157,6 +157,27 @@ SFX_TAG_CONFIG: dict[str, dict[str, Any]] = {
         "wiki_queries": ["coins clink"],
         "max_dur": 1.2,
     },
+    "thud": {
+        "kenney_patterns": ["impactsoft", "impactplate_medium", "impactpunch"],
+        "wiki_queries": ["heavy thud drop sound"],
+        "max_dur": 1.4,
+    },
+    "manhole_clang": {
+        "kenney_patterns": ["impactplate_heavy", "impactmetal", "metal_heavy"],
+        "wiki_queries": ["metal manhole cover clang", "heavy metal clang"],
+        "max_dur": 1.8,
+    },
+    "car_horn": {
+        "kenney_patterns": ["confirmation", "maximize"],
+        "wiki_queries": ["car horn honk sound"],
+        "max_dur": 1.5,
+        "prefer_wikimedia": True,
+    },
+    "elevator_ding": {
+        "kenney_patterns": ["confirmation", "maximize", "jingle"],
+        "wiki_queries": ["elevator bell ding"],
+        "max_dur": 1.4,
+    },
 }
 
 STRICT_CC0_PD_REGEX = re.compile(

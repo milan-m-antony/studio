@@ -1,4 +1,10 @@
-import { compileCustomDrawCode, extractActionsFromDrawCode, getAssetCatalog } from '../assets/assetRegistry.js';
+import {
+  compileCustomDrawCode,
+  extractActionsFromDrawCode,
+  getAssetCatalog,
+  getSkinPreset,
+  resolveEquipmentPuppetSlot,
+} from '../assets/assetRegistry.js';
 import { getMoodPreset } from '../state/moods.js';
 import {
   clampNumber,
@@ -41,13 +47,19 @@ import {
 } from './fx.js';
 import {
   drawBlueprintXRayScene,
+  drawBulletTracer,
+  drawComicBurst,
   drawCutoutPerspectiveBackdrop,
+  drawDetailedBottle,
   drawEnvironmentBackdrop,
   drawEnvironmentForeground,
   drawEnvironmentStateOverlay,
+  drawInWorldAnnotations,
   drawLightweightCarActor,
   drawLightweightCrowdActor,
   drawProgressiveBike,
+  drawRealisticCloud,
+  drawWaterTower,
   easeInOutCubic,
   lerp,
   smoothstep,
@@ -59,13 +71,16 @@ import {
   expShakeDecay,
   findActiveWhisperWord,
   hatSpringOffset,
+  headSnapBounce,
   impactFlashIntensity,
   interpolate,
   isWordSpeakingAtTime,
   noise1D,
+  snapExpo,
   spring,
   springOvershoot,
   squashStretch,
+  whipPanStepAtTime,
 } from './motionHelpers.js';
 import { renderThreeStageFrame } from './threeStageRenderer.js';
 import {
@@ -1134,7 +1149,9 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
   ctx.textBaseline = 'middle';
 
-  const maxBoxW = W * (isPortrait ? 0.90 : 0.84);
+  // Keep centered 1-3 bold words strictly inside YouTube Shorts safe zone (above bottom 380px, left of right 180px)
+  const safeRightX = isPortrait ? W - 184 : W - 40;
+  const maxBoxW = isPortrait ? Math.min(W * 0.64, (safeRightX - W * 0.5) * 2) : W * 0.84;
   const chunkText = chunkWords.join(' ');
   const lines = wrapCaptionLines(ctx, chunkText, maxBoxW - 28 * scale);
   if (lines.length === 0) {
@@ -1154,21 +1171,22 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   }
   const boxW = Math.min(maxBoxW, longestLineW + padX * 2);
   const boxH = textBlockH + padY * 2;
-  const safeZoneMaxY = isPortrait ? 1380 : H * 0.86;
+  const safeZoneMaxY = isPortrait ? Math.min(1380, H - 390) : H * 0.86;
   const rawCenterY =
     Number.isFinite(Number(state.captionY)) && Number(state.captionY) > 0
       ? Number(state.captionY)
       : style === 'center'
       ? H * 0.48
       : isPortrait
-      ? H * 0.71
+      ? H * 0.69
       : H * 0.86;
   const centerY = Math.min(safeZoneMaxY - boxH * 0.5, rawCenterY);
+  const centerX = isPortrait ? Math.min(safeRightX - boxW * 0.5, W * 0.5) : W * 0.5;
 
   const isBorderlessCutoutCaption =
     style === 'bold' || state.visualStyle === 'edutainment_cutout' || state.visualStyle === 'auto';
   if (!isBorderlessCutoutCaption) {
-    const bx = W / 2 - boxW / 2;
+    const bx = centerX - boxW / 2;
     const by = centerY - boxH / 2;
     ctx.fillStyle = 'rgba(6, 9, 16, 0.80)';
     ctx.strokeStyle = 'rgba(245, 206, 78, 0.32)';
@@ -1201,22 +1219,31 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
     );
     const totalLineW =
       lineWidths.reduce((acc, w) => acc + w, 0) + spaceW * Math.max(0, lineWords.length - 1);
-    let cursorX = W / 2 - totalLineW / 2;
+    let cursorX = centerX - totalLineW / 2;
 
     for (let wi = 0; wi < lineWords.length; wi++) {
-      const word = lineWords[wi];
+      const rawWord = lineWords[wi];
+      const word = isBorderlessCutoutCaption ? rawWord.toUpperCase() : rawWord;
       const wWidth = lineWidths[wi];
       const isActiveWord = globalWordCursor === activeWordLocalIdx;
       const isPastWord = globalWordCursor < activeWordLocalIdx;
-      if (style === 'bold' && typeof ctx.strokeText === 'function') {
-        ctx.strokeText(word, cursorX, ly);
+      const wordPop = isActiveWord ? 1.12 : 1.0;
+      ctx.save();
+      ctx.translate(cursorX + wWidth * 0.5, ly);
+      ctx.scale(wordPop, wordPop);
+      if (isBorderlessCutoutCaption || style === 'bold') {
+        ctx.lineWidth = Math.max(4, 6.8 * scale);
+        if (typeof ctx.strokeText === 'function') {
+          ctx.strokeText(word, -wWidth * 0.5, 0);
+        }
       }
       if (isLightBoard) {
         ctx.fillStyle = isActiveWord ? vsMeta.accent : isPastWord ? '#0f172a' : '#334155';
       } else {
-        ctx.fillStyle = isActiveWord ? '#F5CE4E' : isPastWord ? '#F8FAFC' : 'rgba(226, 232, 240, 0.88)';
+        ctx.fillStyle = isActiveWord ? '#facc15' : isPastWord ? '#ffffff' : 'rgba(241, 245, 249, 0.92)';
       }
-      ctx.fillText(word, cursorX, ly);
+      ctx.fillText(word, -wWidth * 0.5, 0);
+      ctx.restore();
       cursorX += wWidth + spaceW;
       globalWordCursor++;
     }
@@ -1476,56 +1503,62 @@ export function computeShotCamera({
 } = {}) {
   const cam = shotObj?.camera || 'wide_establishing';
   const focalHint = shotObj?.focalEntity || 'auto';
+  const isTensionHold = Boolean(shotObj?.holdStill || shotObj?.tensionHold);
+  const hasPunchlineHold = /\b(but|until|except|suddenly|zero|instead|never)\b/i.test(
+    `${shotObj?.captionText || ''} ${shotObj?.narration || ''}`
+  );
+  // Move-Hold pacing: smooth glide during narration, crisp dead-still hold on punchline beats
+  const camDriftP = isTensionHold ? 0 : hasPunchlineHold && prog > 0.72 ? 0.72 : prog;
   let z = zoom;
   let px = W * 0.5;
   let py = groundY - 50 * scale;
 
   switch (cam) {
     case 'wide_isolation':
-      z = hasDiscreteShots ? lerp(0.94, 1.0, easeInOutCubic(prog)) : 0.95;
-      px = W * 0.5;
+      z = hasDiscreteShots ? lerp(0.94, 1.03, easeInOutCubic(camDriftP)) : 0.95;
+      px = W * 0.5 + (isTensionHold ? 0 : (camDriftP - 0.5) * 26);
       py = groundY - 56 * scale;
       break;
     case 'wide_establishing':
       z = hasDiscreteShots
         ? activeShot?.scene === 1
-          ? lerp(1.22, 1.08, easeInOutCubic(prog))
-          : lerp(1.04, 1.18, easeInOutCubic(prog))
+          ? lerp(1.16, 1.04, easeInOutCubic(camDriftP))
+          : lerp(1.02, 1.14, easeInOutCubic(camDriftP))
         : 1.02;
       px = clampNumber(lerp(W * 0.5, lerp(helperScreenX, focalTargetX, 0.5), 0.45), W * 0.2, W * 0.8, W * 0.5);
       py = groundY - 46 * scale;
       break;
     case 'hero_closeup':
-      z = hasDiscreteShots ? lerp(1.52, 1.72, smoothstep(0, 1, prog)) : 1.56;
+      z = hasDiscreteShots ? lerp(1.52, 1.72, smoothstep(0, 1, camDriftP)) : 1.56;
       px = clampNumber(helperScreenX + 6 * scale, W * 0.18, W * 0.82, W * 0.45);
       py = groundY - 58 * heroScaleMul * scale;
       break;
     case 'opponent_closeup': {
-      z = hasDiscreteShots ? lerp(1.48, 1.68, smoothstep(0, 1, prog)) : 1.52;
+      z = hasDiscreteShots ? lerp(1.48, 1.68, smoothstep(0, 1, camDriftP)) : 1.52;
       px = clampNumber(focalTargetX - 4 * scale, W * 0.18, W * 0.82, W * 0.58);
       const oppHeightOffset = focalHint === 'prop' ? 26 : focalHint === 'companion' ? 38 : 52;
       py = groundY - oppHeightOffset * compScale;
       break;
     }
     case 'action_tracking':
-      z = hasDiscreteShots ? lerp(1.22, 1.38, easeInOutCubic(prog)) : 1.24;
+      z = hasDiscreteShots ? lerp(1.22, 1.38, easeInOutCubic(camDriftP)) : 1.24;
       px = clampNumber(lerp(helperScreenX, focalTargetX, 0.44), W * 0.2, W * 0.8, W * 0.5);
       py = groundY - 48 * scale;
       break;
     case 'impact_closeup':
-      z = hasDiscreteShots ? lerp(1.46, 1.64, smoothstep(0, 0.45, prog)) : 1.48;
+      z = hasDiscreteShots ? lerp(1.46, 1.64, smoothstep(0, 0.45, camDriftP)) : 1.48;
       px = clampNumber(lerp(helperScreenX, focalTargetX, 0.56), W * 0.2, W * 0.8, W * 0.5);
       py = groundY - 46 * scale;
       break;
     case 'blueprint_xray':
     case 'split_compare':
-      z = 1.0;
+      z = lerp(1.0, 1.05, easeInOutCubic(camDriftP));
       px = W * 0.5;
       py = H * 0.5;
       break;
     case 'victory_wide':
     default:
-      z = hasDiscreteShots && cam === 'victory_wide' ? lerp(1.08, 1.0, easeInOutCubic(prog)) : 1.0;
+      z = hasDiscreteShots && cam === 'victory_wide' ? lerp(1.09, 1.01, easeInOutCubic(camDriftP)) : lerp(1.0, 1.06, camDriftP);
       px = clampNumber(lerp(W * 0.5, lerp(helperScreenX, focalTargetX, 0.45), 0.3), W * 0.2, W * 0.8, W * 0.5);
       py = groundY - 50 * scale;
       break;
@@ -1921,6 +1954,28 @@ export function renderAt(
       };
       try {
         ctx.save();
+        const stageClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        const stageEaseOut = (p) => 1 - Math.pow(1 - stageClamp(p, 0, 1), 3);
+        const stageEaseInOut = (p) => {
+          const u = stageClamp(p, 0, 1);
+          return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+        };
+        const drawTownBackdrop = (camShift = 0, showChurch = true) =>
+          drawCutoutPerspectiveBackdrop(
+            ctx,
+            metrics,
+            t,
+            camShift,
+            state.mood,
+            activeShot?.bgTheme || state.bgTheme || 'western',
+            { showChurch }
+          );
+        const drawBlueprintCutaway = (lt, loadedCount = 5, hammerDrops = false) =>
+          drawBlueprintXRayScene(ctx, metrics, t, Number(lt) || 0, activeShot?.blueprintSpec || {
+            title: loadedCount === 6 ? 'ALL 6 LOADED — HAMMER ON ROUND' : 'MECHANICAL CROSS-SECTION',
+            loadedCount,
+            hammerDrops,
+          });
         compiledStage.fn(ctx, {
           width: W,
           height: H,
@@ -1934,6 +1989,22 @@ export function renderAt(
           palette,
           activeShot,
           glowCtx,
+          clamp: stageClamp,
+          lerp,
+          easeOut: stageEaseOut,
+          easeInOut: stageEaseInOut,
+          drawBeanPuppet,
+          drawCartoonCharacter: drawBeanPuppet,
+          drawCutoutPerspectiveBackdrop,
+          drawTownBackdrop,
+          drawBlueprintXRayScene,
+          drawBlueprintCutaway,
+          drawDetailedRevolver,
+          drawDetailedBottle,
+          drawBulletTracer,
+          drawComicBurst,
+          drawRealisticCloud,
+          drawWaterTower,
           renderCustomActor,
           drawBubble: (bx, by, txt, sc) => drawComicSpeechBubble(ctx, bx, by, txt, sc ?? scale, W * 0.72, 'down'),
           drawRimLight: () => {},
@@ -2344,6 +2415,14 @@ export function renderAt(
     activeShot?.bgTheme ||
     (isWorkshopScene && !/\b(outside|road|highway|forest|mountain|cyber)\b/.test(shotText)
       ? 'workshop'
+      : /\b(manhole|sidewalk|crosswalk|pavement|avenue|curb|traffic|city\s*street)\b/.test(shotText)
+      ? 'city_street'
+      : /\b(elevator|lift|lobby|floor\s+button|close\s+door)\b/.test(shotText)
+      ? 'elevator_lobby'
+      : /\b(airplane|airline|aircraft|cabin|cockpit|seatbelt|fuselage|aisle)\b/.test(shotText)
+      ? 'airplane_cabin'
+      : /\b(courtroom|court|judge|gavel|boardroom|office|cubicle)\b/.test(shotText)
+      ? 'office_courtroom'
       : /\b(arena|ring|box|fight|duel|clash|colosseum)\b/.test(shotText)
       ? 'arena'
       : /\b(market|bazaar|stall|vendor|shop|town\s+square)\b/.test(shotText)
@@ -2800,6 +2879,12 @@ export function renderAt(
           puppetMeta?.role ||
           (/jack|outlaw|villain|rival/i.test(actor.label || actor.id || '')
             ? 'jack'
+            : /engineer|inspector/i.test(actor.label || '')
+            ? 'engineer'
+            : /driver|trucker|worker/i.test(actor.label || '')
+            ? 'driver'
+            : /mayor|boss|ceo/i.test(actor.label || '')
+            ? 'mayor'
             : /barber/i.test(actor.label || '')
             ? 'barber'
             : /undertaker/i.test(actor.label || '')
@@ -2813,29 +2898,65 @@ export function renderAt(
             : 'sheriff');
         const pupS = scale * actorScale * 1.08;
         const isOppLeft = facing === 'left';
+        const shotLocalActorT = Math.max(0, t - Number(activeShot?.start ?? 0));
+        const poseSnapU = snapExpo(shotLocalActorT, 5 / 60);
+        const actorFacialKfs = Array.isArray(activeShot?.facialKeyframes) ? activeShot.facialKeyframes : null;
+        let actorFacial = null;
+        let actorFacialStartT = 0;
+        if (actorFacialKfs && actorFacialKfs.length > 0) {
+          for (const kf of actorFacialKfs) {
+            const kt = Number(kf?.tLocal ?? 0);
+            if (shotLocalActorT >= kt) {
+              actorFacial = kf;
+              actorFacialStartT = kt;
+            }
+          }
+        }
+        const actorHeadBounce = headSnapBounce(shotLocalActorT - actorFacialStartT, 7.5);
         const puppetCfg = {
           x,
           groundY: y,
           anchorGround: true,
           s: pupS,
           role: inferRole,
+          outfit: puppetMeta?.outfit || '',
+          hat: puppetMeta?.hat || '',
+          hair: puppetMeta?.hair || '',
+          hairColor: puppetMeta?.hairColor || '#292524',
+          beard: puppetMeta?.beard || '',
+          eyeColor: puppetMeta?.eyeColor || '#1c1917',
+          equipment: puppetMeta?.equipment || null,
+          action: puppetMeta?.action || actor?.action || activeShot?.action || 'idle',
+          catalog: assetCatalog || getAssetCatalog(),
+          customHeadAssetId: puppetMeta?.customHeadAssetId || '',
+          customTorsoAssetId: puppetMeta?.customTorsoAssetId || '',
+          customHipAssetId: puppetMeta?.customHipAssetId || '',
+          customHandAssetId: puppetMeta?.customHandAssetId || '',
+          viewAngle: puppetMeta?.viewAngle || (isOppLeft ? 'three_quarter' : 'front'),
+          headBounce: puppetMeta?.headBounce ?? actorHeadBounce,
           t,
           facing: isOppLeft ? -1 : 1,
           eyeStyle:
             puppetMeta?.eyeStyle ||
+            actorFacial?.eyeStyle ||
             (/\b(smug|squint)\b/.test(shotText) ? 'squint' : /\b(laugh|happy)\b/.test(shotText) ? 'happy' : /\b(shock|panic|gasp)\b/.test(shotText) ? 'shock' : /\b(cry|tears)\b/.test(shotText) ? 'cry' : /\b(aim|shoot)\b/.test(shotText) ? 'aim' : 'normal'),
           browStyle:
             puppetMeta?.browStyle ||
+            actorFacial?.browStyle ||
             (/\b(smug)\b/.test(shotText) ? 'smug' : /\b(laugh)\b/.test(shotText) ? 'laugh' : /\b(shock|gasp|surprise)\b/.test(shotText) ? 'raised' : /\b(angry|duel|shoot|frown)\b/.test(shotText) ? 'furrowed' : 'neutral'),
           mouthStyle:
             puppetMeta?.mouthStyle ||
+            actorFacial?.mouthStyle ||
             (/\b(laugh|funny)\b/.test(shotText) ? 'laugh' : /\b(scream|pain|hurt)\b/.test(shotText) ? 'scream' : /\b(smug|smirk)\b/.test(shotText) ? 'smirk' : /\b(kiss)\b/.test(shotText) ? 'kiss' : /\b(shock|gasp)\b/.test(shotText) ? 'open_o' : activeSpeaker && activeShot?.speaker === actor.role ? 'talk' : 'flat'),
-          lookX: puppetMeta?.lookX ?? (isOppLeft ? -3 : 3),
+          lookX: puppetMeta?.lookX ?? actorFacial?.lookX ?? (isOppLeft ? -3 : 3),
           lookY: puppetMeta?.lookY ?? 0,
-          rUpperAng: puppetMeta?.rUpperAng ?? (isOppLeft ? 1.85 : -1.1),
-          rForeAng: puppetMeta?.rForeAng ?? -0.45,
-          lUpperAng: puppetMeta?.lUpperAng ?? 1.85,
-          lForeAng: puppetMeta?.lForeAng ?? -0.25,
+          rUpperAng:
+            puppetMeta?.rUpperAng !== undefined
+              ? lerp(isOppLeft ? 1.55 : -0.6, puppetMeta.rUpperAng, poseSnapU)
+              : undefined,
+          rForeAng: puppetMeta?.rForeAng,
+          lUpperAng: puppetMeta?.lUpperAng,
+          lForeAng: puppetMeta?.lForeAng,
           gun: Boolean(puppetMeta?.gun || /\b(gun|revolver|shoot|duel|draw|holster|aim)\b/.test(shotText)),
           gunAngle: puppetMeta?.gunAngle ?? (isOppLeft ? 0.04 : -1.45),
           gunFlipX: puppetMeta?.gunFlipX ?? isOppLeft,
@@ -2868,6 +2989,49 @@ export function renderAt(
         }
         const puppetAnchors = drawBeanPuppet(ctx, puppetCfg);
         actorPosMap.set(actorKey, { x, y, scale: actorScale, facing, anchors: puppetAnchors });
+        return;
+      }
+      if (actorAsset?.puppetConfig && typeof actorAsset.puppetConfig === 'object') {
+        renderedCustomActorIds.add(actorAsset.id);
+        const evalRes = evaluateActorAction(
+          actor,
+          actorAsset,
+          shotProg,
+          shotText,
+          activeShot?.action || 'idle',
+          state.mood
+        );
+        const manualAct = state.customAssetActions?.[actorAsset.id];
+        const actToUse = manualAct || evalRes.action;
+        const puppetCfg = {
+          ...(actorAsset.puppetConfig || {}),
+          ...(puppetMeta || {}),
+          x,
+          groundY: y,
+          anchorGround: true,
+          s: scale * actorScale * 0.85,
+          t,
+          action: actToUse,
+          viewAngle: actor.viewAngle || puppetMeta?.viewAngle || actorAsset.puppetConfig.viewAngle || (facing === 'left' ? 'side' : 'three_quarter'),
+          facing: facing === 'left' ? -1 : 1,
+          catalog: assetCatalog || getAssetCatalog(),
+          isTalking: Boolean(activeSpeaker && activeShot?.speaker === actor.role),
+        };
+        if (useThreeWorld) {
+          threeStageActors.push({
+            screenX: x,
+            elevPx: Math.max(0, groundY - y),
+            z3d: facing === 'left' ? -0.32 : 0.22,
+            scaleMul: actorScale,
+            drawIntoCanvas: (c2d, cw, ch) => {
+              drawBeanPuppet(c2d, { ...puppetCfg, x: cw * 0.5, groundY: ch - 18, anchorGround: true, s: (ch / 340) * 1.05 });
+            },
+          });
+          actorPosMap.set(actorKey, { x, y, scale: actorScale, facing });
+          return;
+        }
+        const compAnchors = drawBeanPuppet(ctx, puppetCfg);
+        actorPosMap.set(actorKey, { x, y, scale: actorScale, facing, anchors: compAnchors });
         return;
       }
       if (actorAsset?.drawCode) {
@@ -2903,12 +3067,13 @@ export function renderAt(
                 camX: 0,
                 t,
                 scale: (ch / 220) * (isCutoutActor ? 0.66 : 0.96),
-                state: assetState,
+                state: { ...assetState, viewAngle: actor.viewAngle || puppetMeta?.viewAngle || (facing === 'left' ? 'side' : 'three_quarter') },
                 palette,
                 action: actToUse,
                 actionProgress: evalRes.actionProgress,
                 squashY: actorSquash.scaleY,
                 leanRad: /\b(run|sprint|dash|fly)\b/.test(actToUse) ? (facing === 'left' ? -0.1 : 0.1) : 0,
+                viewAngle: actor.viewAngle || puppetMeta?.viewAngle || (facing === 'left' ? 'side' : 'three_quarter'),
                 yawDeg: facing === 'left' ? -90 : 90,
                 glowCtx: null,
               });
@@ -2924,12 +3089,13 @@ export function renderAt(
             camX,
             t,
             scale: scale * actorScale * customH,
-            state: assetState,
+            state: { ...assetState, viewAngle: actor.viewAngle || puppetMeta?.viewAngle || (facing === 'left' ? 'side' : 'three_quarter') },
             palette,
             action: actToUse,
             actionProgress: evalRes.actionProgress,
             squashY: actorSquash.scaleY,
             leanRad: /\b(run|sprint|dash|fly)\b/.test(actToUse) ? (facing === 'left' ? -0.1 : 0.1) : 0,
+            viewAngle: actor.viewAngle || puppetMeta?.viewAngle || (facing === 'left' ? 'side' : 'three_quarter'),
             yawDeg: facing === 'left' ? -90 : 90,
             glowCtx,
           });
@@ -3564,6 +3730,46 @@ export function renderAt(
         actorPosMap.set('hero_1', { x: heroDrawX, y: effectiveHeroY, scale: heroScaleMul, facing: 'right' });
         renderedCustomActorIds.add(heroOverrideChar.id);
         const isHeroCutout = /\bcutout_25d\b/.test(String(heroOverrideChar.drawCode || ''));
+        if (heroOverrideChar.puppetConfig && typeof heroOverrideChar.puppetConfig === 'object') {
+          const heroCompCfg = {
+            ...(heroOverrideChar.puppetConfig || {}),
+            ...(heroActorSpec?.puppetConfig || {}),
+            x: heroDrawX,
+            groundY: effectiveHeroY,
+            anchorGround: true,
+            s: heroS * 1.08,
+            t,
+            action: resolvedHeroAct,
+            viewAngle: heroActorSpec?.viewAngle || heroOverrideChar.puppetConfig.viewAngle || state.viewAngle || 'three_quarter',
+            facing: heroActorSpec?.facing === 'left' ? -1 : 1,
+            catalog: assetCatalog || getAssetCatalog(),
+            gunRecoil: recoilT,
+            muzzleFlash: recoilT > 0.35 ? recoilT : 0,
+            isTalking: isWordSpeakingAtTime(state.wordTimings, t, activeSpeaker === 'hero' || state.captionEnabled),
+          };
+          if (useThreeWorld) {
+            threeStageActors.push({
+              screenX: heroDrawX,
+              elevPx: Math.max(0, groundY - effectiveHeroY),
+              z3d: 0.25,
+              scaleMul: heroScaleMul,
+              drawIntoCanvas: (c2d, cw, ch) => {
+                drawBeanPuppet(c2d, { ...heroCompCfg, x: cw * 0.5, groundY: ch - 18, anchorGround: true, s: (ch / 340) * 1.05 });
+              },
+            });
+            return {
+              primaryGrip: { x: heroDrawX + 16 * heroS, y: effectiveHeroY - 46 * heroS },
+              supportGrip: { x: heroDrawX + 8 * heroS, y: effectiveHeroY - 44 * heroS },
+              handWorld: { x: heroDrawX + 14 * heroS, y: effectiveHeroY - 44 * heroS },
+              lanternHandWorld: { x: heroDrawX - 10 * heroS, y: effectiveHeroY - 42 * heroS },
+              hipWorld: { x: heroDrawX - 12 * heroS, y: effectiveHeroY - 38 * heroS },
+              headWorld: { x: heroDrawX, y: effectiveHeroY - 78 * heroS },
+              torsoWorld: { x: heroDrawX, y: effectiveHeroY - 52 * heroS },
+              groundWorld: { x: heroDrawX, y: effectiveHeroY },
+            };
+          }
+          return drawBeanPuppet(ctx, heroCompCfg);
+        }
         if (useThreeWorld) {
           threeStageActors.push({
             screenX: heroDrawX,
@@ -3580,13 +3786,14 @@ export function renderAt(
                 camX: 0,
                 t,
                 scale: (ch / 220) * (isHeroCutout ? 0.66 : 0.96),
-                state: assetState,
+                state: { ...assetState, viewAngle: heroActorSpec?.viewAngle || heroActorSpec?.puppetConfig?.viewAngle || state.viewAngle || 'three_quarter' },
                 palette,
                 action: resolvedHeroAct,
                 actionProgress: seqEval ? seqEval.actionProgress : shotProg,
                 recoilPulse: recoilT,
                 squashY: heroSquash.scaleY,
                 leanRad: heroLeanRad,
+                viewAngle: heroActorSpec?.viewAngle || heroActorSpec?.puppetConfig?.viewAngle || state.viewAngle || 'three_quarter',
                 glowCtx: null,
               });
             },
@@ -3601,13 +3808,14 @@ export function renderAt(
             camX,
             t,
             scale: heroS * 1.15,
-            state: assetState,
+            state: { ...assetState, viewAngle: heroActorSpec?.viewAngle || heroActorSpec?.puppetConfig?.viewAngle || state.viewAngle || 'three_quarter' },
             palette,
             action: resolvedHeroAct,
             actionProgress: seqEval ? seqEval.actionProgress : shotProg,
             recoilPulse: recoilT,
             squashY: heroSquash.scaleY,
             leanRad: heroLeanRad,
+            viewAngle: heroActorSpec?.viewAngle || heroActorSpec?.puppetConfig?.viewAngle || state.viewAngle || 'three_quarter',
             glowCtx,
           });
         }
@@ -3637,7 +3845,13 @@ export function renderAt(
             (heroActorSpec?.puppetConfig && typeof heroActorSpec.puppetConfig === 'object' ? heroActorSpec.puppetConfig : null) ||
             (activeShot?.puppetConfig && typeof activeShot.puppetConfig === 'object' ? activeShot.puppetConfig : null);
           const inferredHeroRole =
-            /\b(cowboy|sheriff|gunslinger|western)\b/.test(storyContext)
+            /\b(manhole|city\s+engineer|engineer|safety\s+inspector)\b/.test(storyContext)
+              ? 'engineer'
+              : /\b(truck\s+driver|driver)\b/.test(storyContext)
+              ? 'driver'
+              : /\b(mayor|politician|judge|courtroom)\b/.test(storyContext)
+              ? 'mayor'
+              : /\b(cowboy|sheriff|gunslinger|western)\b/.test(storyContext)
               ? 'sheriff'
               : /\b(artisan|potter|clay|mesopotamia|wheel|ancient|bronze|blacksmith|caveman|gronk)\b/.test(storyContext)
               ? 'artisan'
@@ -3655,7 +3869,9 @@ export function renderAt(
           const heroRole = hp?.role || inferredHeroRole;
           const storyMentionsGun = /\b(gun|revolver|six-shooter|rifle|pistol|duel|shootout)\b/.test(storyContext);
           const defaultStoryProp =
-            /\b(wheel|axle|potter)\b/.test(storyContext)
+            /\b(manhole|blueprint|diagonal|engineering)\b/.test(storyContext)
+              ? 'blueprint_roll'
+              : /\b(wheel|axle|potter)\b/.test(storyContext)
               ? 'wheel'
               : /\b(hammer|mallet|craft|forge)\b/.test(storyContext)
               ? 'mallet'
@@ -3666,10 +3882,21 @@ export function renderAt(
           const shotLocalT = Math.max(0, t - Number(activeShot?.start ?? 0));
           const facialKfs = Array.isArray(activeShot?.facialKeyframes) ? activeShot.facialKeyframes : null;
           let activeFacial = null;
+          let facialChangeStartT = 0;
           if (facialKfs && facialKfs.length > 0) {
             for (const kf of facialKfs) {
-              if (shotLocalT >= Number(kf?.tLocal ?? 0)) activeFacial = kf;
+              const kt = Number(kf?.tLocal ?? 0);
+              if (shotLocalT >= kt) {
+                activeFacial = kf;
+                facialChangeStartT = kt;
+              }
             }
+          }
+          const heroHeadBounce = headSnapBounce(shotLocalT - facialChangeStartT, 7.5);
+          const poseSnapHero = snapExpo(shotLocalT, 5 / 60);
+          let wardrobeFromEquip = {};
+          for (const eqAsset of customEquip) {
+            wardrobeFromEquip = resolveEquipmentPuppetSlot(eqAsset, wardrobeFromEquip);
           }
           const hatSpring = hatSpringOffset(
             hasDiscreteShots ? shotLocalT : recoilT > 0.1 ? 0.08 : -1,
@@ -3679,13 +3906,29 @@ export function renderAt(
             ? anticipationCurve(smoothstep(0.04, 0.42, shotProg), 0.18, 0.14)
             : 0;
           const heroPuppetCfg = {
+            ...wardrobeFromEquip,
             x: alignedHeroScreenX,
             groundY: effectiveHeroY,
             anchorGround: true,
             s: heroS * 1.08,
-            role: heroRole,
+            role: hp?.role || wardrobeFromEquip.role || heroRole,
+            outfit: hp?.outfit || wardrobeFromEquip.outfit || '',
+            hat: hp?.hat || wardrobeFromEquip.hat || '',
+            hair: hp?.hair || wardrobeFromEquip.hair || '',
+            hairColor: hp?.hairColor || wardrobeFromEquip.hairColor || '#292524',
+            beard: hp?.beard || wardrobeFromEquip.beard || '',
+            eyeColor: hp?.eyeColor || wardrobeFromEquip.eyeColor || '#1c1917',
+            equipment: hp?.equipment || wardrobeFromEquip.equipment || null,
+            action: seqAct || activeShot?.action || (isRunning ? 'run' : isWalking ? 'walk' : 'idle'),
+            catalog: assetCatalog || getAssetCatalog(),
+            customHeadAssetId: hp?.customHeadAssetId || wardrobeFromEquip.customHeadAssetId || '',
+            customTorsoAssetId: hp?.customTorsoAssetId || wardrobeFromEquip.customTorsoAssetId || '',
+            customHipAssetId: hp?.customHipAssetId || wardrobeFromEquip.customHipAssetId || '',
+            customHandAssetId: hp?.customHandAssetId || wardrobeFromEquip.customHandAssetId || '',
+            viewAngle: hp?.viewAngle || wardrobeFromEquip.viewAngle || heroActorSpec?.viewAngle || 'front',
+            headBounce: hp?.headBounce ?? heroHeadBounce,
             t: t * tMult,
-            facing: 1,
+            facing: heroActorSpec?.facing === 'left' ? -1 : 1,
             eyeStyle:
               hp?.eyeStyle ||
               activeFacial?.eyeStyle ||
@@ -3700,8 +3943,11 @@ export function renderAt(
               (/\b(smug|smirk)\b/.test(shotText) ? 'smirk' : /\b(laugh)\b/.test(shotText) ? 'laugh' : /\b(shock|gasp)\b/.test(shotText) ? 'open_o' : activeSpeaker === 'hero' || activeWordInfo ? 'talk' : 'flat'),
             lookX: hp?.lookX ?? activeFacial?.lookX ?? Math.sin(t * 1.8) * 3,
             lookY: hp?.lookY ?? 0,
-            rUpperAng: hp?.rUpperAng ?? (drawSnap ? -1.1 - drawSnap * 0.45 : -1.1),
-            rForeAng: hp?.rForeAng ?? (drawSnap ? -0.45 + drawSnap * 0.35 : -0.45),
+            rUpperAng:
+              hp?.rUpperAng !== undefined
+                ? lerp(-0.5, hp.rUpperAng, poseSnapHero)
+                : (drawSnap ? -1.1 - drawSnap * 0.45 : undefined),
+            rForeAng: hp?.rForeAng ?? (drawSnap ? -0.45 + drawSnap * 0.35 : undefined),
             gun: Boolean(hp?.gun ?? (effectiveShotgun || storyMentionsGun)),
             gunAngle: hp?.gunAngle ?? (aimT > 0.3 ? -0.02 + (drawSnap - 1) * 0.14 : -1.45),
             gunFlipX: Boolean(hp?.gunFlipX),
@@ -4094,9 +4340,14 @@ export function renderAt(
   ctx.restore();
 
   // Synchronous Lit 3D WebGL Compositing ("2D Cartoon in Lit 3D World") + seamless 2D fallback
+  const whipCutAge = hasDiscreteShots && shotIndex > 0 ? Math.max(0, t - Number(activeShot?.start ?? 0)) : 99;
+  const whipStep = whipPanStepAtTime(whipCutAge, shotIndex % 2 === 0 ? 1 : -1, W / 1080);
+  const whipOffsetNorm = whipStep.offsetPx / Math.max(1, W);
+  const isTensionHoldShot = Boolean(activeShot?.holdStill || activeShot?.tensionHold);
+  const orbitDriftX = isTensionHoldShot ? 0 : Math.sin(t * 0.42) * 0.16;
+  const orbitDriftY = isTensionHoldShot ? 0 : Math.cos(t * 0.34) * 0.08;
+
   if (useThreeWorld) {
-    const whipCutAge = hasDiscreteShots && shotIndex > 0 ? Math.max(0, t - Number(activeShot?.start ?? 0)) : 99;
-    const whipOffset = whipCutAge < 0.16 ? (1 - whipCutAge / 0.16) * (shotIndex % 2 === 0 ? 1 : -1) : 0;
     const glCanvas = renderThreeStageFrame({
       width: W,
       height: H,
@@ -4111,7 +4362,9 @@ export function renderAt(
         shakeY,
         camTiltRad,
         shotCam,
-        whipPanOffset: whipOffset,
+        whipPanOffset: whipOffsetNorm,
+        orbitDriftX,
+        orbitDriftY,
       },
       actors: threeStageActors,
     });
@@ -4119,7 +4372,7 @@ export function renderAt(
       ctx.drawImage(glCanvas, 0, 0, W, H);
     } else {
       ctx.save();
-      ctx.translate(shakeX + breathX, shakeY + breathY);
+      ctx.translate(shakeX + breathX + whipStep.offsetPx, shakeY + breathY);
       if (Math.abs(effShotZoom - 1.0) > 0.005 || Math.abs(camTiltRad) > 0.001) {
         ctx.translate(pivotX, pivotY);
         if (Math.abs(camTiltRad) > 0.001) ctx.rotate(camTiltRad);
@@ -4130,6 +4383,13 @@ export function renderAt(
         showChurch: shotCam !== 'impact_closeup',
         scrollSpeed: /\b(gallop|ride|charge|chase)\b/.test(shotText) ? 260 : 0,
       });
+      // Pass 3 & 4 (2D Fallback): Atmospheric horizon haze + Depth-of-field background separation veil
+      const hazeG = ctx.createLinearGradient(0, groundY - 220 * scale, 0, groundY + 60 * scale);
+      hazeG.addColorStop(0, 'rgba(254, 243, 199, 0)');
+      hazeG.addColorStop(0.65, 'rgba(254, 243, 199, 0.14)');
+      hazeG.addColorStop(1, 'rgba(15, 23, 42, 0.08)');
+      ctx.fillStyle = hazeG;
+      ctx.fillRect(-W * 0.2, groundY - 220 * scale, W * 1.4, 280 * scale);
       for (const act of threeStageActors) {
         const sRatio = scale * 0.53;
         ctx.save();
@@ -4142,7 +4402,19 @@ export function renderAt(
     }
   }
 
-  // Multi-Pass Offscreen Bloom Composite
+  // Pass 3 & 4 (Screen-Space Composite): Atmospheric Horizon Haze & Depth-of-Field Background Separation
+  if (!isBlueprintCutawayShot && !isLightBoardStyle) {
+    ctx.save();
+    const horizonHaze = ctx.createLinearGradient(0, H * 0.25, 0, groundY + 40 * scale);
+    horizonHaze.addColorStop(0, 'rgba(148, 163, 184, 0.06)');
+    horizonHaze.addColorStop(0.55, 'rgba(254, 243, 199, 0.11)');
+    horizonHaze.addColorStop(1, 'rgba(15, 23, 42, 0)');
+    ctx.fillStyle = horizonHaze;
+    ctx.fillRect(0, H * 0.25, W, groundY + 40 * scale - H * 0.25);
+    ctx.restore();
+  }
+
+  // Pass 5 & 6: Warm Bloom & Screen-Blend Glow Pass
   if (glowCanvas && glowCtx && state.bloomEnabled !== false) {
     const bloomAlpha = clampNumber(state.bloomIntensity, 0, 1.5, 0.65) * 0.68;
     if (bloomAlpha > 0.01) {
@@ -4157,9 +4429,29 @@ export function renderAt(
     }
   }
 
-  // Render scene interactions (beams/strikes) & FX events after all actors have resolved world positions
+  // Pass 7: Scene Interactions, FX & In-World Projected Annotations (Thought Bubbles, Dimensions, Stress Arrows, Badges)
   if (hasDiscreteShots && activeShot) {
     renderSceneInteractionsAndFx(ctx, glowCtx, metrics, activeShot, shotProg, t, actorPosMap);
+    drawInWorldAnnotations(ctx, metrics, activeShot, t, localShotTime);
+  }
+
+  // Pass 8: Floating Dust / Steam Particles over world depth
+  if (!isBlueprintCutawayShot && !isLightBoardStyle) {
+    ctx.save();
+    const isStreetSteam = resolvedShotTheme === 'city_street';
+    for (let pi = 0; pi < 18; pi++) {
+      const seed = (pi * 37.3 + 11.1) % 1;
+      const px = ((seed * W + t * (14 + (pi % 4) * 5)) % (W + 40)) - 20;
+      const py = isStreetSteam
+        ? groundY - ((t * 32 + pi * 42) % (H * 0.45))
+        : H * 0.18 + ((pi * 83 + Math.sin(t * 0.8 + pi) * 18) % (H * 0.56));
+      const pr = isStreetSteam ? (5 + (pi % 4) * 3) * scale * 0.45 : (1.5 + (pi % 3) * 0.8) * scale * 0.5;
+      ctx.fillStyle = isStreetSteam ? 'rgba(226, 232, 240, 0.14)' : 'rgba(254, 243, 199, 0.28)';
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   // Kinetic Edge Speed Lines strictly on heavy combat impacts (outer edge vignette only)
@@ -4222,6 +4514,17 @@ export function renderAt(
     ctx.restore();
   }
 
+  // Pass 9: Subtle Warm/Cool Color Grade + Vignette
+  if (!isBlueprintCutawayShot && !isLightBoardStyle) {
+    ctx.save();
+    const gradeGrad = ctx.createLinearGradient(0, 0, 0, H);
+    gradeGrad.addColorStop(0, 'rgba(14, 165, 233, 0.04)');
+    gradeGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0)');
+    gradeGrad.addColorStop(1, 'rgba(245, 158, 11, 0.05)');
+    ctx.fillStyle = gradeGrad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
   drawDynamicVignette(ctx, W, H, effectiveVignetteStrength);
   drawLetterboxBars(ctx, W, H, effectiveLetterboxEnabled, state.letterboxAmount ?? 0.09, isPortrait);
 
@@ -4238,23 +4541,19 @@ export function renderAt(
     ctx.restore();
   }
 
-  // Subtle V5-style whip-pan motion blur streaks & dissolve pulse on discrete scene cuts
-  if (hasDiscreteShots && shotIndex > 0) {
-    const cutElapsed = Math.max(0, t - Number(activeShot?.start ?? 0));
-    if (cutElapsed < 0.16) {
-      const pCut = 1 - cutElapsed / 0.16;
-      ctx.save();
-      ctx.fillStyle = `rgba(120, 82, 42, ${(pCut * 0.22).toFixed(3)})`;
-      ctx.fillRect(0, 0, W, H);
-      // Horizontal whip-pan streak bars matching cowboy.mp4 cut smear
-      ctx.fillStyle = `rgba(255, 248, 225, ${(pCut * 0.24).toFixed(3)})`;
-      for (let si = 0; si < 7; si++) {
-        const sy = (H * (0.12 + si * 0.13)) % H;
-        const sh = (10 + (si % 3) * 8) * scale;
-        ctx.fillRect(0, sy, W, sh);
-      }
-      ctx.restore();
+  // Subtle 5-frame decelerating whip-pan motion blur streaks on discrete scene cuts
+  if (hasDiscreteShots && shotIndex > 0 && whipStep.blurAlpha > 0.01) {
+    const pCut = whipStep.blurAlpha;
+    ctx.save();
+    ctx.fillStyle = `rgba(15, 23, 42, ${(pCut * 0.16).toFixed(3)})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = `rgba(255, 248, 225, ${(pCut * 0.28).toFixed(3)})`;
+    for (let si = 0; si < 7; si++) {
+      const sy = (H * (0.12 + si * 0.13)) % H;
+      const sh = (10 + (si % 3) * 8) * scale;
+      ctx.fillRect(0, sy, W, sh);
     }
+    ctx.restore();
   }
 
   if (activeVisualStyle === 'b5_explainer') {
@@ -4351,6 +4650,22 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
     hasHat = false,
     hasScarf = false,
     hasBackpack = false,
+    viewAngle = 'front',
+    outfit = 'default',
+    hat = 'none',
+    hair = 'short',
+    hairColor = '#292524',
+    beard = 'none',
+    eyeStyle = 'normal',
+    eyeColor = '#1c1917',
+    browStyle = 'neutral',
+    mouthStyle = 'flat',
+    equipment = '',
+    customHeadAssetId = '',
+    customTorsoAssetId = '',
+    customHipAssetId = '',
+    customHandAssetId = '',
+    catalog = null,
     previewAsset = null,
     emotion = null,
     silhouetteMode = false,
@@ -4358,10 +4673,14 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
     lightSource = null,
     rimLightEnabled = false,
     rimLightColor = '#fde68a',
-    yawDeg = 90,
+    yawDeg = null,
   } = opts || {};
 
-  const normYawDeg = Number.isFinite(Number(yawDeg)) ? ((Number(yawDeg) % 360) + 360) % 360 : 90;
+  const viewAngleToYaw = { front: 0, three_quarter: 45, side: 90, back: 180 };
+  const resolvedDefaultYaw = viewAngleToYaw[String(viewAngle || 'front').toLowerCase()] ?? 0;
+  const normYawDeg = Number.isFinite(Number(yawDeg)) && yawDeg !== null
+    ? ((Number(yawDeg) % 360) + 360) % 360
+    : resolvedDefaultYaw;
   const yawRad = (normYawDeg * Math.PI) / 180;
   const cosYaw = Math.cos(yawRad);
   const sinYaw = Math.sin(yawRad);
@@ -4377,6 +4696,11 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
     yawRad,
     cosYaw,
     sinYaw,
+    viewAngle,
+    outfit,
+    hat,
+    hair,
+    beard,
   };
 
   const metrics = {
@@ -4384,7 +4708,7 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
     height,
     isPortrait: false,
     scale: Math.min(width / 460, height / 320) * 1.15,
-    groundY: height * 0.78,
+    groundY: height * 0.84,
   };
   const palette = getMoodPreset(mood);
   const { scale, groundY } = metrics;
@@ -4446,39 +4770,75 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
     }
 
     const isAim = action === 'aim' || action === 'fire';
-    const twoHand = previewAsset?.gripType === 'two_hand_rifle';
-    anchors = drawHelperStickMan(ctx, {
-      t: seconds * (action === 'trot' ? 1.45 : 1.0),
-      helperScreenX: width * 0.46,
-      groundY,
-      scale,
-      isRiding: showHorseRig,
-      isWalking: isMoving && !showHorseRig,
-      crouchT: 0,
-      braceBack: 0,
-      rescueBlend: 0,
-      celebrateT: 0,
-      horseAnchors,
-      fallenGraspHandWorld: { x: width * 0.65, y: groundY - 20 * scale },
-      hasBackpack,
-      hasTwoHandTool: twoHand || isAim,
-      aimT: isAim ? 1.0 : 0.25,
-      recoilT: recoilPulse,
-      skinId,
-      palette,
-      emotion: sandboxState.emotion,
-      silhouetteMode: sandboxState.silhouetteMode,
-      accentColor: sandboxState.accentColor,
-      rimLightEnabled: sandboxState.rimLightEnabled,
-      rimLightColor: sandboxState.rimLightColor,
-      lightSource: sandboxState.lightSource,
-      facing: sinYaw < -0.02 ? -1 : 1,
-    });
+    const skinObj = getSkinPreset(skinId);
+    if (showHorseRig) {
+      const twoHand = previewAsset?.gripType === 'two_hand_rifle';
+      anchors = drawHelperStickMan(ctx, {
+        t: seconds * (action === 'trot' ? 1.45 : 1.0),
+        helperScreenX: width * 0.46,
+        groundY,
+        scale,
+        isRiding: true,
+        isWalking: false,
+        crouchT: 0,
+        braceBack: 0,
+        rescueBlend: 0,
+        celebrateT: 0,
+        horseAnchors,
+        fallenGraspHandWorld: { x: width * 0.65, y: groundY - 20 * scale },
+        hasBackpack,
+        hasTwoHandTool: twoHand || isAim,
+        aimT: isAim ? 1.0 : 0.25,
+        recoilT: recoilPulse,
+        skinId,
+        palette,
+        emotion: sandboxState.emotion,
+        silhouetteMode: sandboxState.silhouetteMode,
+        accentColor: sandboxState.accentColor,
+        rimLightEnabled: sandboxState.rimLightEnabled,
+        rimLightColor: sandboxState.rimLightColor,
+        lightSource: sandboxState.lightSource,
+        facing: sinYaw < -0.02 ? -1 : 1,
+      });
+    } else {
+      const eb = Number(sandboxState.emotion?.eyebrowTilt || 0);
+      const isEquipPreviewWithDummy = previewRole === 'equipment' && Boolean(previewAsset);
+      anchors = drawBeanPuppet(ctx, {
+        x: isEquipPreviewWithDummy ? width * 0.5 : width * 0.46,
+        groundY,
+        anchorGround: true,
+        s: scale * 0.7,
+        role: 'engineer',
+        outfit: outfit || 'default',
+        hat: hasHat ? (hat && hat !== 'none' ? hat : 'hard_hat') : (hat || 'none'),
+        hair: hair || 'short',
+        hairColor: hairColor || '#292524',
+        beard: beard || 'none',
+        eyeColor: eyeColor || '#1c1917',
+        equipment: equipment || null,
+        catalog: catalog || getAssetCatalog(),
+        customHeadAssetId,
+        customTorsoAssetId,
+        customHipAssetId,
+        customHandAssetId,
+        action,
+        viewAngle: viewAngle || 'front',
+        t: seconds,
+        facing: sinYaw < -0.02 ? -1 : 1,
+        walkT: isMoving ? seconds : -1,
+        gunRecoil: recoilPulse,
+        muzzleFlash: recoilPulse > 0.3 ? recoilPulse : 0,
+        eyeStyle: eyeStyle && eyeStyle !== 'normal' ? eyeStyle : isAim ? 'aim' : eb > 0.3 ? 'shock' : eb < -0.3 ? 'squint' : 'normal',
+        browStyle: browStyle && browStyle !== 'neutral' ? browStyle : eb > 0.25 ? 'raised' : eb < -0.25 ? 'furrowed' : 'neutral',
+        mouthStyle: mouthStyle && mouthStyle !== 'flat' ? mouthStyle : action === 'celebrate' || action === 'laugh' ? 'laugh' : isAim ? 'smirk' : 'flat',
+        customBodyColor: skinId !== 'default' ? skinObj?.primary : null,
+      });
+    }
 
     if (hasScarf) {
       drawExplorerScarf(ctx, anchors.torsoWorld, scale, seconds, palette);
     }
-    if (hasHat) {
+    if (hasHat && showHorseRig) {
       drawRangerHat(ctx, anchors.headWorld, scale);
     }
   }
@@ -4571,6 +4931,23 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
         ctx.stroke();
       }
       ctx.restore();
+    } else if (previewRole === 'character' && previewAsset?.puppetConfig && typeof previewAsset.puppetConfig === 'object') {
+      const charX = hideDummy ? width * 0.5 : width * 0.64;
+      const compResAnchors = drawBeanPuppet(ctx, {
+        ...(previewAsset.puppetConfig || {}),
+        x: charX,
+        groundY,
+        anchorGround: true,
+        s: scale * 0.7,
+        t: seconds,
+        action,
+        viewAngle: sandboxState.viewAngle || previewAsset.puppetConfig.viewAngle || 'front',
+        facing: sinYaw < -0.02 ? -1 : 1,
+        gunRecoil: recoilPulse,
+        muzzleFlash: recoilPulse > 0.3 ? recoilPulse : 0,
+        catalog: catalog || getAssetCatalog(),
+      });
+      anchors = anchors || compResAnchors;
     } else if (previewRole === 'character' && previewAsset.drawCode) {
       const charX = hideDummy ? width * 0.5 : width * 0.64;
       if (showAnchors) {
@@ -4594,6 +4971,7 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
         palette,
         state: sandboxState,
         action,
+        viewAngle: sandboxState.viewAngle,
         recoilPulse,
         glowCtx,
         yawDeg: normYawDeg,
@@ -4615,25 +4993,25 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
       });
       if (ovRes.error) runtimeError = ovRes.error;
     } else if (previewRole === 'equipment') {
-      const equipScale = anchors ? scale : scale * 1.45;
+      const equipScale = anchors ? scale : scale * 2.15;
       const equipAnchors = anchors
         ? { ...anchors, ...(horseAnchors || {}) }
         : {
-            primaryGrip: { x: width * 0.5, y: height * 0.54 },
-            supportGrip: { x: width * 0.44, y: height * 0.54 },
-            handWorld: { x: width * 0.5, y: height * 0.54 },
-            lanternHandWorld: { x: width * 0.5, y: height * 0.54 },
-            headWorld: { x: width * 0.5, y: height * 0.46 },
+            primaryGrip: { x: width * 0.5, y: height * 0.52 },
+            supportGrip: { x: width * 0.44, y: height * 0.52 },
+            handWorld: { x: width * 0.5, y: height * 0.52 },
+            lanternHandWorld: { x: width * 0.5, y: height * 0.52 },
+            headWorld: { x: width * 0.5, y: height * 0.48 },
             torsoWorld: { x: width * 0.5, y: height * 0.52 },
             groundWorld: { x: width * 0.5, y: groundY },
-            muzzlePoint: { x: width * 0.5 + 24 * equipScale, y: height * 0.54 },
+            muzzlePoint: { x: width * 0.5 + 24 * equipScale, y: height * 0.52 },
           };
       if (previewAsset.isCustom || previewAsset.drawCode) {
         const res = renderCustomAssetAtAnchor(
           ctx,
           previewAsset,
           equipAnchors,
-          { t: seconds, scale: equipScale, palette, recoilPulse, action, width, height, groundY, camX, state: sandboxState, glowCtx, yawDeg: normYawDeg }
+          { t: seconds, scale: equipScale, palette, recoilPulse, action, viewAngle: sandboxState.viewAngle, width, height, groundY, camX, state: sandboxState, glowCtx, yawDeg: normYawDeg }
         );
         runtimeError = res.error || '';
       } else if (previewAsset.builtInKind === 'shotgun') {

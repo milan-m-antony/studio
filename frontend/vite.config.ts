@@ -114,7 +114,7 @@ async function ensureTtsBackendRunning(): Promise<boolean> {
       const pyBin = findBackendPython(backendDir);
       const child = spawn(
         pyBin,
-        ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', '8000'],
+        ['main.py'],
         {
           cwd: backendDir,
           detached: false,

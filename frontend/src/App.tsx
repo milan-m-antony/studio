@@ -851,7 +851,7 @@ export function App() {
                 <FolderOpen className="h-4 w-4" />
               </button>
             </WarmTooltip>
-            <WarmTooltip content="Asset Lab & Stick-Man Action Sandbox" side="top">
+            <WarmTooltip content="Asset Lab & Cutout Puppet Sandbox" side="top">
               <button
                 type="button"
                 onClick={() => openSandbox(null)}

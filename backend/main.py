@@ -1,17 +1,13 @@
-"""Lightweight local Edge-TTS service for Studio."""
+"""Commercial-safe local Kokoro-82M + Faster-Whisper + CC0 SFX service for Studio."""
 
 from __future__ import annotations
 
 import asyncio
 import os
-import re
-import subprocess
-import tempfile
-import wave
+import sys
 from pathlib import Path
 from typing import Optional
 
-import edge_tts
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
@@ -35,7 +31,7 @@ VOICE_ROTATION = [
     "bm_george",
 ]
 
-app = FastAPI(title="Studio Local TTS API", version="1.0.0")
+app = FastAPI(title="Studio Local Kokoro Audio API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -48,57 +44,6 @@ app.add_middleware(
 class TtsSynthesizeRequest(BaseModel):
     text: str
     voice: Optional[str] = None
-
-
-def _get_audio_duration(wav_path: Path) -> float:
-    with wave.open(str(wav_path), "rb") as wf:
-        frames = wf.getnframes()
-        rate = wf.getframerate()
-        return round(frames / float(rate), 3) if rate else 0.0
-
-
-async def _run_edge_tts(text: str, voice: str, out_mp3: Path) -> None:
-    communicate = edge_tts.Communicate(text=text, voice=voice)
-    await communicate.save(str(out_mp3))
-
-
-def _synthesize_wav_sync(script_text: str, voice: Optional[str] = None) -> tuple[bytes, str, float]:
-    chosen_voice = voice if voice and voice != "auto" else VOICE_ROTATION[0]
-    clean = re.sub(r"[^\w\s.,!?;:'\"()\-%$/&]", " ", script_text)
-    clean = " ".join(clean.strip().split())
-    if not clean:
-        raise ValueError("TTS script text cannot be empty.")
-
-    with tempfile.TemporaryDirectory(prefix="studio_tts_") as tmp:
-        out_dir = Path(tmp)
-        raw_mp3 = out_dir / "voice_raw.mp3"
-        clean_wav = out_dir / "voice.wav"
-        asyncio.run(_run_edge_tts(clean, chosen_voice, raw_mp3))
-
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-i",
-            str(raw_mp3),
-            "-af",
-            "silenceremove=start_periods=1:start_threshold=-45dB:"
-            "stop_periods=-1:stop_duration=0.25:stop_threshold=-45dB,aresample=48000",
-            "-ac",
-            "1",
-            "-c:a",
-            "pcm_s16le",
-            str(clean_wav),
-        ]
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if os.name == "nt" else 0,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"FFmpeg WAV conversion failed: {proc.stderr.strip()}")
-        duration = _get_audio_duration(clean_wav)
-        return clean_wav.read_bytes(), chosen_voice, duration
 
 
 @app.get("/api/health")
@@ -145,35 +90,21 @@ def api_settings():
 async def api_tts_synthesize(req: TtsSynthesizeRequest):
     try:
         # Commercial-safe default: Kokoro-82M Apache-2.0 local TTS + silence trim
-        try:
-            bundle = await asyncio.to_thread(synthesize_kokoro_bundle, req.text, req.voice)
-            import base64 as _b64
+        bundle = await asyncio.to_thread(synthesize_kokoro_bundle, req.text, req.voice)
+        import base64 as _b64
 
-            return Response(
-                content=_b64.b64decode(bundle["wavBase64"]),
-                media_type="audio/wav",
-                headers={
-                    "X-TTS-Engine": "kokoro-82m",
-                    "X-TTS-License": "Apache-2.0",
-                    "X-TTS-Voice": bundle["voice"],
-                    "X-TTS-Duration": f"{bundle['duration']:.3f}",
-                },
-            )
-        except Exception:
-            wav_bytes, chosen_voice, duration = await asyncio.to_thread(
-                _synthesize_wav_sync, req.text, req.voice
-            )
-            return Response(
-                content=wav_bytes,
-                media_type="audio/wav",
-                headers={
-                    "X-TTS-Engine": "edge-tts-fallback",
-                    "X-TTS-Voice": chosen_voice,
-                    "X-TTS-Duration": f"{duration:.3f}",
-                },
-            )
+        return Response(
+            content=_b64.b64decode(bundle["wavBase64"]),
+            media_type="audio/wav",
+            headers={
+                "X-TTS-Engine": "kokoro-82m",
+                "X-TTS-License": "Apache-2.0",
+                "X-TTS-Voice": bundle["voice"],
+                "X-TTS-Duration": f"{bundle['duration']:.3f}",
+            },
+        )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(status_code=500, detail=f"Kokoro-82M TTS synthesis failed: {exc}")
 
 
 class KokoroBundleRequest(BaseModel):
@@ -354,3 +285,14 @@ async def api_images_generate(req: ImageGenerateRequest):
         return await asyncio.to_thread(_generate_openai_image_sync, req)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    # Guard pythonw.exe (sys.stdout/stderr == None) so Uvicorn never fails calling isatty()
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    uvicorn.run(app, host="127.0.0.1", port=8000, use_colors=False, access_log=False)

@@ -77,10 +77,13 @@ export function enforceFlipXOnTransform(obj) {
 export function enforceCaptionSafeZone(state) {
   const fixes = [];
   let changed = false;
+  const W = state?.orientation === '16:9' ? 1920 : 1080;
   const H = state?.orientation === '16:9' ? 1080 : 1920;
-  const maxSafeY = state?.orientation === '16:9' ? 980 : 1420; // strictly < 1440 on 1080x1920
+  // Strictly above bottom 380px (y <= 1540) and <= 1440 caption baseline on 1080x1920
+  const maxSafeY = state?.orientation === '16:9' ? 980 : 1420;
+  const maxRightPct = state?.orientation === '16:9' ? 0.94 : Number(((W - 180) / W).toFixed(3));
   const requestedY = Number(state?.captionY);
-  const defaultSafeY = state?.orientation === '16:9' ? 920 : 1380;
+  const defaultSafeY = state?.orientation === '16:9' ? 920 : 1320;
   const captionSafeY = Number.isFinite(requestedY)
     ? Math.min(maxSafeY, Math.max(240, requestedY))
     : defaultSafeY;
@@ -88,7 +91,7 @@ export function enforceCaptionSafeZone(state) {
   if (Number.isFinite(requestedY) && requestedY >= 1440 && state?.orientation !== '16:9') {
     state.captionY = captionSafeY;
     changed = true;
-    fixes.push(`Clamped captionY from ${requestedY} into Shorts safe zone (${captionSafeY} < 1440).`);
+    fixes.push(`Clamped captionY from ${requestedY} into Shorts safe zone (${captionSafeY} < 1440, above bottom 380px).`);
   } else if (!Number.isFinite(requestedY) && state?.orientation !== '16:9') {
     state.captionY = captionSafeY;
   }
@@ -97,12 +100,41 @@ export function enforceCaptionSafeZone(state) {
     state.speechBubbles = state.speechBubbles.map((b, i) => {
       if (!b || typeof b !== 'object') return b;
       const yp = Number(b.yPct);
-      if (Number.isFinite(yp) && yp * H >= 1440) {
+      const xp = Number(b.xPct);
+      let nextB = b;
+      if (Number.isFinite(yp) && yp * H >= Math.min(1440, H - 380)) {
         changed = true;
-        fixes.push(`Clamped speechBubble[${i}].yPct from ${yp.toFixed(2)} into y < 1440.`);
-        return { ...b, yPct: Number((1380 / H).toFixed(3)) };
+        fixes.push(`Clamped speechBubble[${i}].yPct from ${yp.toFixed(2)} above bottom 380px safe zone.`);
+        nextB = { ...nextB, yPct: Number((1340 / H).toFixed(3)) };
       }
-      return b;
+      if (Number.isFinite(xp) && xp > maxRightPct) {
+        changed = true;
+        fixes.push(`Clamped speechBubble[${i}].xPct left of right 180px margin.`);
+        nextB = { ...nextB, xPct: maxRightPct };
+      }
+      return nextB;
+    });
+  }
+
+  if (Array.isArray(state?.sceneShots)) {
+    state.sceneShots = state.sceneShots.map((sh, sIdx) => {
+      if (!sh || !Array.isArray(sh.annotations)) return sh;
+      const nextAnns = sh.annotations.map((ann) => {
+        if (!ann || typeof ann !== 'object') return ann;
+        const clamped = { ...ann };
+        if (Number.isFinite(Number(clamped.yPct)) && Number(clamped.yPct) * H >= H - 380) {
+          clamped.yPct = Number(((H - 420) / H).toFixed(3));
+          changed = true;
+          fixes.push(`Clamped Scene ${sh.scene || sIdx + 1} annotation yPct above bottom 380px.`);
+        }
+        if (Number.isFinite(Number(clamped.xPct)) && Number(clamped.xPct) > maxRightPct) {
+          clamped.xPct = maxRightPct;
+          changed = true;
+          fixes.push(`Clamped Scene ${sh.scene || sIdx + 1} annotation xPct left of right 180px.`);
+        }
+        return clamped;
+      });
+      return { ...sh, annotations: nextAnns };
     });
   }
 

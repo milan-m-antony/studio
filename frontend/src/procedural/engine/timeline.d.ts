@@ -66,6 +66,11 @@ export function renderSandboxDummy(
     hasHat?: boolean;
     hasScarf?: boolean;
     hasBackpack?: boolean;
+    viewAngle?: 'front' | 'three_quarter' | 'side' | 'back';
+    outfit?: string;
+    hat?: string;
+    hair?: string;
+    beard?: string;
     previewAsset?: StudioAsset | null;
     emotion?: CharacterEmotionState | null;
     silhouetteMode?: boolean;

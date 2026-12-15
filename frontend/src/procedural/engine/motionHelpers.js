@@ -310,3 +310,67 @@ export function isWordSpeakingAtTime(wordTimings, t, fallbackSpeech = false) {
   }
   return Boolean(fallbackSpeech);
 }
+
+/**
+ * 5-Frame Snappy Exponential Move + Dead-Still Hold:
+ * Completes ~72% of motion inside the first 4-5 frames @ 60fps (`0.0833s`),
+ * then settles dead-still at `1.0` by `~0.14s` with zero mushy wobbling.
+ */
+export function snapExpo(dtSinceTrigger, fiveFrameSec = 5 / 60) {
+  const dt = Number(dtSinceTrigger);
+  if (!Number.isFinite(dt) || dt <= 0) return 0;
+  const f5 = Math.max(0.04, Number(fiveFrameSec) || 5 / 60);
+  const settleEnd = f5 * 1.65;
+  if (dt >= settleEnd) return 1;
+  if (dt <= f5) {
+    // At dt = f5, 1 - exp(-1.275) ≈ 0.7206 (~72% in first 5 frames)
+    const u = dt / f5;
+    return Math.min(1, (1 - Math.exp(-1.275 * u)) / (1 - Math.exp(-1.275)) * 0.72);
+  }
+  const restU = (dt - f5) / Math.max(0.01, settleEnd - f5);
+  return 0.72 + 0.28 * (1 - Math.pow(1 - restU, 3));
+}
+
+/**
+ * Crisp `easeOutBack` head-bounce impulse for 0-frame facial expression snaps.
+ * Returns local vertical head offset in puppet px (settles cleanly to 0 after ~0.16s).
+ */
+export function headSnapBounce(dtSinceChange, amp = 7.5) {
+  const dt = Number(dtSinceChange);
+  if (!Number.isFinite(dt) || dt < 0 || dt > 0.24) return 0;
+  const dur = 0.16;
+  if (dt >= dur) return 0;
+  const p = dt / dur;
+  // Impulse down/up settling crisp via easeOutBack envelope
+  const curve = 1 - easeOutBack(p, 1.9);
+  return Number((curve * Number(amp || 7.5)).toFixed(2));
+}
+
+/**
+ * 5-Frame Decelerating Whip-Pan Velocity/Offset Curve (`49 -> 46 -> 39 -> 32 -> 23 -> 0 px/frame` @ 1080p).
+ * Returns pixel offset `px` (signed) plus normalized blur intensity [0..1] for horizontal streaks.
+ */
+const WHIP_FRAME_VELOCITIES = [49, 46, 39, 32, 23, 0];
+export function whipPanStepAtTime(dtSinceCut, dir = 1, scaleW = 1.0) {
+  const dt = Number(dtSinceCut);
+  if (!Number.isFinite(dt) || dt < 0 || dt >= 6 / 60) {
+    return { offsetPx: 0, speedPxPerFrame: 0, blurAlpha: 0 };
+  }
+  const f = dt * 60;
+  const idx = Math.min(4, Math.floor(f));
+  const frac = f - idx;
+  const v0 = WHIP_FRAME_VELOCITIES[idx];
+  const v1 = WHIP_FRAME_VELOCITIES[idx + 1];
+  const speed = v0 + (v1 - v0) * frac;
+  // Remaining displacement until lock (sum of remaining steps)
+  let rem = speed * (1 - frac);
+  for (let i = idx + 1; i < WHIP_FRAME_VELOCITIES.length; i++) {
+    rem += WHIP_FRAME_VELOCITIES[i];
+  }
+  const sDir = dir < 0 ? -1 : 1;
+  return {
+    offsetPx: rem * sDir * (Number(scaleW) || 1),
+    speedPxPerFrame: speed,
+    blurAlpha: Math.max(0, Math.min(1, speed / 49)),
+  };
+}

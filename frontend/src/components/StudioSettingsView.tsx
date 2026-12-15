@@ -180,7 +180,7 @@ export const StudioSettingsView: React.FC<Props> = ({
         setTestingVoice(false);
       };
       source.start(0);
-      setStatusMessage(`Playing Edge-TTS sample (${voiceForSample}).`);
+      setStatusMessage(`Playing Kokoro-82M sample (${voiceForSample}).`);
       return;
     } catch {
       // Offline / local preview fallback using browser speechSynthesis

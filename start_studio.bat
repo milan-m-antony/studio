@@ -44,19 +44,19 @@ if /I "%~1"=="--console" goto :FOREGROUND_MODE
 REM Silent background mode (zero visible PowerShell/CMD windows!)
 set "VBS_BG=%TEMP%\studio_hidden_launch.vbs"
 if exist "backend\.venv\Scripts\pythonw.exe" (
-    echo [1/2] Starting Edge-TTS backend silently in background ^(port 8000^)...
+    echo [1/2] Starting Kokoro/Whisper/SFX audio backend silently in background ^(port 8000^)...
     (
         echo Set WshShell = CreateObject("WScript.Shell"^)
         echo WshShell.CurrentDirectory = "%~dp0"
-        echo WshShell.Run """%~dp0backend\.venv\Scripts\pythonw.exe"" -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000", 0, False
+        echo WshShell.Run """%~dp0backend\.venv\Scripts\pythonw.exe"" backend\main.py", 0, False
     ) > "%VBS_BG%"
     wscript //nologo "%VBS_BG%"
 ) else if exist "backend\.venv\Scripts\python.exe" (
-    echo [1/2] Starting Edge-TTS backend silently in background ^(port 8000^)...
+    echo [1/2] Starting Kokoro/Whisper/SFX audio backend silently in background ^(port 8000^)...
     (
         echo Set WshShell = CreateObject("WScript.Shell"^)
         echo WshShell.CurrentDirectory = "%~dp0"
-        echo WshShell.Run """%~dp0backend\.venv\Scripts\python.exe"" -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000", 0, False
+        echo WshShell.Run """%~dp0backend\.venv\Scripts\python.exe"" backend\main.py", 0, False
     ) > "%VBS_BG%"
     wscript //nologo "%VBS_BG%"
 ) else (
@@ -80,11 +80,11 @@ exit /b 0
 
 :FOREGROUND_MODE
 if exist "backend\.venv\Scripts\pythonw.exe" (
-    echo [1/2] Starting optional Edge-TTS backend silently on http://127.0.0.1:8000 ...
-    start "" /B "backend\.venv\Scripts\pythonw.exe" -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
+    echo [1/2] Starting Kokoro/Whisper/SFX audio backend silently on http://127.0.0.1:8000 ...
+    start "" /B "backend\.venv\Scripts\pythonw.exe" backend\main.py
 ) else if exist "backend\.venv\Scripts\python.exe" (
-    echo [1/2] Starting optional Edge-TTS backend on http://127.0.0.1:8000 ...
-    start "" /B "backend\.venv\Scripts\python.exe" -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
+    echo [1/2] Starting Kokoro/Whisper/SFX audio backend on http://127.0.0.1:8000 ...
+    start "" /B "backend\.venv\Scripts\python.exe" backend\main.py
 )
 echo [2/2] Starting Studio on http://localhost:5173 ...
 pushd frontend

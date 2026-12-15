@@ -9,7 +9,7 @@ import {
   syncShotLocksAndHashes,
   VISUAL_STYLES,
 } from '../src/procedural/state/sceneState.js';
-import { buildCowboyFiveBulletsPreset } from '../src/procedural/director/edutainmentPresets.js';
+import { buildCowboyFiveBulletsPreset, buildManholeRoundTrapPreset } from '../src/procedural/director/edutainmentPresets.js';
 import {
   buildStoryProposalLocally,
   buildScriptFromProposalLocally,
@@ -25,6 +25,7 @@ import {
   proposeStoryWithAI,
   parseDirectStoryJsonPrompt,
   buildExternalStoryScriptPrompt,
+  autoDressPuppetForSceneText,
 } from '../src/procedural/director/ollamaDirector.js';
 import {
   getAssetCatalog,
@@ -36,8 +37,26 @@ import {
   pruneUnstarredAssets,
   upgradeStarredAssetsToCutoutStyle,
   compileCustomDrawCode,
+  autoFixDrawCodeError,
+  resolveEquipmentPuppetSlot,
+  PUPPET_OUTFITS,
+  PUPPET_HATS,
+  PUPPET_HAIR_STYLES,
+  PUPPET_EYE_PRESETS,
+  PUPPET_BROW_PRESETS,
+  PUPPET_BEARD_PRESETS,
+  PUPPET_ACTION_LIBRARY,
+  PUPPET_VIEW_ANGLES,
 } from '../src/procedural/assets/assetRegistry.js';
-import { computeShotCamera, getStageMetrics, renderAt } from '../src/procedural/engine/timeline.js';
+import { drawBeanPuppet, evaluatePuppetSkeleton } from '../src/procedural/engine/characters.js';
+import {
+  drawBulletTracer,
+  drawComicBurst,
+  drawDetailedBottle,
+  drawRealisticCloud,
+  drawWaterTower,
+} from '../src/procedural/engine/environment.js';
+import { computeShotCamera, getStageMetrics, renderAt, renderSandboxDummy } from '../src/procedural/engine/timeline.js';
 import { renderThreeStageFrame } from '../src/procedural/engine/threeStageRenderer.js';
 import { validateAndPatchStoryboard } from '../src/procedural/director/validateStoryboard.js';
 import { extractStoryboardSfxCues, normalizeSfxTag } from '../src/procedural/engine/sfxResolver.js';
@@ -47,7 +66,10 @@ import {
   expShakeDecay,
   findActiveWhisperWord,
   hatSpringOffset,
+  headSnapBounce,
   impactFlashIntensity,
+  snapExpo,
+  whipPanStepAtTime,
 } from '../src/procedural/engine/motionHelpers.js';
 import {
   ZZFX_VIRAL_PRESETS,
@@ -78,7 +100,12 @@ import {
   enforceBiomeWeather,
   evaluateScenePhysicsAt,
 } from '../src/procedural/engine/physicsSolver.js';
-import { resolveStructuredEditIntent } from '../src/procedural/director/editRouter.js';
+import {
+  buildDynamicEditChips,
+  buildDynamicForgeChips,
+  resolveStructuredEditIntent,
+} from '../src/procedural/director/editRouter.js';
+import { renderCustomAssetAtAnchor } from '../src/procedural/engine/assets.js';
 import {
   analyzeAssetCodeFeatures,
   buildAssetChatPrompt,
@@ -1415,8 +1442,8 @@ The traveler bolts out into the rainy alley.`;
   assert.equal(bellParsed.scenes[4].bgTheme, 'city', 'Rainy alley escape scene must preserve bgTheme=city');
 
   const cowboyBp = buildEquipmentBlueprintLocally('lone cowboy gunslinger', { assetRole: 'character' });
-  assert.ok(cowboyBp.drawCode.includes('layered_25d'), 'Generated cowboy character must use layered_25d anatomy');
-  assert.ok(/createLinearGradient|createRadialGradient/.test(cowboyBp.drawCode), 'Generated cowboy must include gradient shading');
+  assert.ok(cowboyBp.drawCode.includes('cutout_vector'), 'Generated cowboy character must use Multi-Angle cutout_vector format');
+  assert.ok(/\bviewAngle\b/.test(cowboyBp.drawCode), 'Generated cowboy must support 4-angle viewAngle rotation');
   assert.ok(extractActionsFromDrawCode(cowboyBp.drawCode).length >= 3, 'Generated cowboy must declare multiple actions');
 
   // 20. Visual Style Presets (A1.1, A1.2, A2.1, A2.2, B5, B9, Story Pack 2.5D)
@@ -1879,6 +1906,435 @@ VOICE: Control the fire inside you before it runs wild.`;
   const wHit = findActiveWhisperWord([{ word: 'five', start: 1.2, end: 1.6 }], 1.4);
   assert.equal(wHit?.word, 'five');
   assert.ok((wHit?.jawOpen ?? 0) > 0.8);
+}
+
+{
+  // 32. Multi-Angle Face Kit Puppet, Equipment Slot Binding, 5-Frame Snap/WhipPan, Everyday 3D Themes & Manhole Preset
+  assert.ok(
+    ['front', 'three_quarter', 'side', 'back'].every((v) => PUPPET_VIEW_ANGLES.includes(v)),
+    'All 4 puppet viewing angles must be supported'
+  );
+  assert.ok(PUPPET_OUTFITS.includes('engineer_vest') && PUPPET_HATS.includes('hard_hat'));
+
+  const slotResolved = resolveEquipmentPuppetSlot({
+    name: 'Engineer Safety Vest & Hard Hat with Wrench',
+    assetRole: 'equipment',
+    subCategory: 'Gear',
+    tags: ['engineer_vest', 'hard_hat', 'wrench'],
+    drawCode: 'ctx.fillRect(0,0,10,10);',
+  });
+  assert.equal(slotResolved.outfit, 'engineer_vest');
+  assert.equal(slotResolved.hat, 'hard_hat');
+  assert.equal(slotResolved.equipment, 'wrench');
+
+  assert.ok(snapExpo(5 / 60) >= 0.70 && snapExpo(5 / 60) <= 0.78, '5-frame snapExpo must hit ~72% in first 5 frames');
+  assert.equal(snapExpo(0.16), 1.0, 'snapExpo must settle dead-still at 1.0 after move');
+  assert.ok(Math.abs(headSnapBounce(0.02)) > 0 && headSnapBounce(0.25) === 0, 'headSnapBounce must fire on switch and settle to 0');
+  assert.equal(whipPanStepAtTime(0).speedPxPerFrame, 49, '5-frame whip-pan starts at ~49 px/frame');
+  assert.equal(whipPanStepAtTime(6 / 60).offsetPx, 0, '5-frame whip-pan locks cleanly after frame 5');
+
+  const manholePatch = buildManholeRoundTrapPreset(getAssetCatalog());
+  const manholeState = applyScenePatch(createInitialSceneState(), manholePatch);
+  const manholeWords = manholeState.ttsText.trim().split(/\s+/).filter(Boolean).length;
+  assert.ok(manholeState.duration >= 45 && manholeState.duration <= 65, 'Manhole preset must target 45-65s Shorts window');
+  assert.ok(manholeWords >= 115 && manholeWords <= 160, `Manhole preset words (${manholeWords}) must fall in 115-160 target`);
+  assert.equal(manholeState.sceneTheme, 'city_street');
+  assert.equal(manholeState.endingQuote, '', 'Act 4 twist cuts smoothly without a dry ending comparison card');
+  const seenAngles = new Set();
+  for (const sh of manholeState.sceneShots) {
+    for (const act of sh.actors || []) {
+      if (act.puppetConfig?.viewAngle) seenAngles.add(act.puppetConfig.viewAngle);
+    }
+  }
+  assert.equal(seenAngles.size, 4, 'Manhole preset must exercise all 4 viewAngles (front/three_quarter/side/back)');
+
+  for (const sampleT of [1.0, 5.0, 11.0, 24.0, 31.0, 38.0, 50.0]) {
+    const mCtx = createMockCtx();
+    renderAt(mCtx, 1080, 1920, sampleT, manholeState, false, null, getAssetCatalog());
+    assert.equal(mCtx.getSaveDepth(), 0, `Manhole renderAt(${sampleT}) must balance saveDepth === 0`);
+  }
+
+  for (const everydayTheme of ['city_street', 'elevator_lobby', 'airplane_cabin', 'office_courtroom']) {
+    const tState = applyScenePatch(createInitialSceneState(), {
+      storyTitle: `Everyday ${everydayTheme} Test`,
+      sceneTheme: everydayTheme,
+      visualStyle: 'edutainment_cutout',
+      duration: 12,
+      sceneShots: [
+        { scene: 1, start: 0, end: 6, bgTheme: everydayTheme, camera: 'wide_establishing', action: 'Walk', captionText: 'Test everyday set' },
+        { scene: 2, start: 6, end: 12, bgTheme: everydayTheme, camera: 'hero_closeup', action: 'Talk', captionText: 'Loop back' },
+      ],
+    });
+    const tCtx = createMockCtx();
+    renderAt(tCtx, 1080, 1920, 3.0, tState, false, null, getAssetCatalog());
+    assert.equal(tCtx.getSaveDepth(), 0, `Everyday set "${everydayTheme}" must render cleanly`);
+  }
+
+  // Regex action extraction for forged characters using `/walk|run/.test(_act)` without manual tag headers
+  const forgedActs = extractActionsFromDrawCode(`
+    const _act = String(action || 'idle').toLowerCase();
+    const _isWalk = /walk|run|march/.test(_act);
+    const _isAttack = /attack|slash|sword|fight/.test(_act);
+    const _isLaugh = /laugh|taunt|cheer/.test(_act);
+  `);
+  assert.ok(
+    forgedActs.includes('Walk') && forgedActs.includes('Attack') && forgedActs.includes('Laugh'),
+    `extractActionsFromDrawCode must detect regex .test(_act) actions (got ${forgedActs.join(', ')})`
+  );
+
+  // Verify Sandbox Multi-Angle Puppet Rig (`hideDummy: false`) renders cleanly in Node without ReferenceError
+  for (const ang of ['front', 'three_quarter', 'side', 'back']) {
+    const sbCtx = createMockCtx();
+    const sbRes = renderSandboxDummy(sbCtx, 640, 480, 1.2, {
+      hideDummy: false,
+      viewAngle: ang,
+      outfit: 'captain_coat',
+      hat: 'crown',
+      beard: 'full',
+      skinId: 'default',
+    });
+    assert.equal(sbRes.runtimeError, '', `renderSandboxDummy(hideDummy:false, ${ang}) must have zero runtime errors`);
+    assert.equal(sbCtx.getSaveDepth(), 0, `renderSandboxDummy(${ang}) must balance saveDepth === 0`);
+  }
+
+  // Verify injected math helpers (`lerp`, `clamp`), 4-angle propagation, surgical Auto-Fix, and prompt cleanup
+  const angleSeen = [];
+  const customLerpCode = `
+// @format: cutout_vector
+// @actions: Idle, Slash
+const act = String(action || 'idle').toLowerCase();
+const angle = String(viewAngle || state?.viewAngle || 'front').toLowerCase();
+state.__capturedAngle = angle;
+const armPos = lerp(0, 24 * scale, act === 'slash' ? 1 : 0.2);
+const safeW = clamp(armPos, 0, 50);
+ctx.save();
+ctx.fillRect(-safeW * 0.5, -40 * scale, safeW + 4, 40 * scale);
+ctx.restore();
+`;
+  const customCharAsset = {
+    id: 'test_multiangle_lerp_char',
+    name: 'Test MultiAngle Char',
+    assetRole: 'character',
+    drawCode: customLerpCode,
+  };
+  for (const ang of ['front', 'three_quarter', 'side', 'back']) {
+    const cCtx = createMockCtx();
+    const res = renderSandboxDummy(cCtx, 640, 480, 1.0, {
+      hideDummy: true,
+      action: 'slash',
+      viewAngle: ang,
+      previewAsset: customCharAsset,
+    });
+    assert.equal(res.runtimeError, '', `Custom Slash+lerp+viewAngle=${ang} must execute with zero runtime error`);
+    assert.equal(cCtx.getSaveDepth(), 0);
+    angleSeen.push(ang);
+  }
+  assert.deepEqual(angleSeen, ['front', 'three_quarter', 'side', 'back']);
+
+  // Also test surgical autoFixDrawCodeError on `lerp is not defined` without mutating surrounding lines
+  const brokenSlashCode = `// @format: cutout_vector\n// @actions: Idle, Slash\nconst markerKeepMe = 42;\nconst xArm = lerp(0, 10, 0.5);\nctx.fillRect(0, -10, xArm, 10);`;
+  const fixedRes = autoFixDrawCodeError(brokenSlashCode, 'ReferenceError: lerp is not defined');
+  assert.equal(fixedRes.fixed, true, 'autoFixDrawCodeError must surgically fix missing lerp');
+  assert.equal(fixedRes.remainingError, '', 'Patched code must compile cleanly');
+  assert.ok(fixedRes.code.includes('const markerKeepMe = 42;'), 'Surgical auto-fix must preserve surrounding code unchanged');
+  assert.ok(fixedRes.code.includes('const lerp ='), 'Surgical auto-fix must inject missing lerp helper');
+
+  // Verify Copy AI Prompt exposes 4 viewing angles, omits legacy hardcoded superhero actions & old sample code dumps
+  const legacyCharSample = {
+    id: 'legacy_25d_sample',
+    name: 'Legacy Sample Guy',
+    assetRole: 'character',
+    drawCode: `// @format: cutout_25d\n// @actions: Idle, Walk, Run\nctx.fillStyle = '#1c1917';\n${'ctx.fillRect(0,0,10,10);\n'.repeat(25)}`,
+  };
+  const chatPrompt = buildAssetChatPrompt({
+    role: 'character',
+    assetName: 'Roman Engineer',
+    catalog: [legacyCharSample],
+    starredIds: ['legacy_25d_sample'],
+  });
+  assert.ok(chatPrompt.includes("'front'") && chatPrompt.includes("'three_quarter'") && chatPrompt.includes("'side'") && chatPrompt.includes("'back'"), 'Copy AI Prompt must instruct all 4 viewAngles cleanly');
+  assert.ok(chatPrompt.includes('lerp(a, b, p)'), 'Copy AI Prompt must document injected lerp math helper');
+  assert.ok(!chatPrompt.includes('Fly, Punch, Kick, Heat_Vision'), 'Copy AI Prompt must NOT include hardcoded superhero action template');
+  assert.ok(!chatPrompt.includes('ctx.fillRect(0,0,10,10)'), 'Copy AI Prompt must NOT inject outdated cutout_25d/pre-angle sample code');
+}
+
+// 31. Unified Puppet Skeleton, 29-Action Library, Socket-Fit Equipment, Smart Dummy On, Character Composer & Story Auto-Dressing
+{
+  assert.ok(PUPPET_ACTION_LIBRARY.length === 29, `Expected all 29 canonical skeleton actions, got ${PUPPET_ACTION_LIBRARY.length}`);
+  for (const actName of PUPPET_ACTION_LIBRARY) {
+    for (const ang of PUPPET_VIEW_ANGLES) {
+      const skel = evaluatePuppetSkeleton(actName, 0.85, ang, actName === 'Shoot' ? 0.8 : 0);
+      assert.ok(Number.isFinite(skel.bones.pelvis.y) && Number.isFinite(skel.localSockets.primaryGrip.x), `Skeleton failed for ${actName} @ ${ang}`);
+      assert.ok(skel.localSockets.headWorld && skel.localSockets.torsoWorld && skel.localSockets.hipWorld && skel.localSockets.groundWorld, 'All standardized sockets must exist');
+      const dCtx = createMockCtx();
+      const anchors = drawBeanPuppet(dCtx, { x: 200, groundY: 400, anchorGround: true, s: 1.0, action: actName, viewAngle: ang, t: 0.85 });
+      assert.equal(dCtx.getSaveDepth(), 0, `drawBeanPuppet saveDepth must balance for ${actName} @ ${ang}`);
+      assert.ok(anchors.hipWorld && anchors.torsoWorld && anchors.headWorld && anchors.primaryGrip && anchors.supportGrip && anchors.groundWorld, `drawBeanPuppet must return all 6 sockets for ${actName}`);
+    }
+  }
+
+  // Smart Dummy On Preview with Custom Cowboy Hat (`headWorld`) & Dual-Anchor Revolver + Holster (`hipWorld` <-> `primaryGrip`)
+  const cowboyHatAsset = {
+    id: 'test_custom_cowboy_hat',
+    name: 'Cutout Cowboy Hat',
+    assetRole: 'equipment',
+    anchor: 'headWorld',
+    gripType: 'headwear',
+    drawCode: `// @format: cutout_vector\n// @actions: Idle, Walk\nctx.fillStyle = '#92400e';\nctx.strokeStyle = '#1c1917';\nctx.lineWidth = 4 * scale;\nctx.beginPath();\nctx.ellipse(0, -34 * scale, (viewAngle === 'side' ? 54 : 68) * scale, 10 * scale, 0, 0, Math.PI * 2);\nctx.fill(); ctx.stroke();`,
+  };
+  let holsterDrawnCount = 0;
+  let weaponDrawnState = [];
+  const revolverHolsterAsset = {
+    id: 'test_custom_revolver_holster',
+    name: 'Revolver + Holster',
+    assetRole: 'equipment',
+    anchor: 'hipWorld',
+    secondaryAnchor: 'primaryGrip',
+    gripType: 'single_hand',
+    tags: ['revolver', 'holster', 'western'],
+    drawCode: `// @format: cutout_vector\n// @actions: Idle, Walk, Aim, Shoot\nctx.save();\nctx.fillStyle = '#78350f';\nctx.fillRect((anchors.hipLocal?.x || 0) - 8, (anchors.hipLocal?.y || 0) - 6, 16, 22);\nconst drawn = Boolean(state.isWeaponDrawn || /aim|shoot/.test(String(action || '')));
+ctx.fillStyle = drawn ? '#facc15' : '#475569';
+ctx.fillRect((drawn ? (anchors.gripLocal?.x || 0) : (anchors.hipLocal?.x || 0)), (drawn ? (anchors.gripLocal?.y || 0) : (anchors.hipLocal?.y || 0)) - 3, 22, 6);
+ctx.restore();`,
+  };
+
+  for (const act of ['idle', 'shoot']) {
+    for (const ang of ['front', 'side']) {
+      const sCtx = createMockCtx();
+      const res = renderSandboxDummy(sCtx, 640, 480, 0.5, {
+        hideDummy: false,
+        action: act,
+        viewAngle: ang,
+        recoilPulse: act === 'shoot' ? 0.9 : 0,
+        previewAsset: revolverHolsterAsset,
+      });
+      assert.equal(res.runtimeError, '', `Revolver+Holster Dummy On failed (${act}/${ang}): ${res.runtimeError}`);
+      assert.equal(sCtx.getSaveDepth(), 0);
+      holsterDrawnCount++;
+      weaponDrawnState.push(`${act}:${ang}`);
+
+      const hCtx = createMockCtx();
+      const hRes = renderSandboxDummy(hCtx, 640, 480, 0.5, {
+        hideDummy: false,
+        action: act,
+        viewAngle: ang,
+        previewAsset: cowboyHatAsset,
+      });
+      assert.equal(hRes.runtimeError, '', `Cowboy Hat Dummy On failed (${act}/${ang}): ${hRes.runtimeError}`);
+      assert.equal(hCtx.getSaveDepth(), 0);
+    }
+  }
+  assert.equal(holsterDrawnCount, 4);
+  assert.deepEqual(weaponDrawnState, ['idle:front', 'idle:side', 'shoot:front', 'shoot:side']);
+
+  // Composed Character Puppet ("Save as New Character" binding Hat + Outfit + Hip Revolver Holster) renders cleanly in Stage & Sandbox
+  const composedChar = {
+    id: 'composed_cowboy_hero',
+    name: 'Composed Western Sheriff',
+    isCustom: true,
+    assetRole: 'character',
+    category: 'Characters',
+    subCategory: 'Composed',
+    anchor: 'groundWorld',
+    gripType: 'companion',
+    supportedActions: PUPPET_ACTION_LIBRARY,
+    drawCode: `// @format: cutout_vector\n// @actions: ${PUPPET_ACTION_LIBRARY.join(', ')}\n// Composed Modular Character`,
+    puppetConfig: {
+      role: 'custom',
+      outfit: 'cowboy_vest',
+      hat: 'none',
+      hair: 'short',
+      beard: 'sheriff_stash',
+      eyeStyle: 'squint',
+      browStyle: 'furrowed',
+      customHeadAssetId: cowboyHatAsset.id,
+      customHipAssetId: revolverHolsterAsset.id,
+      viewAngle: 'three_quarter',
+    },
+  };
+  const extendedCatalog = [...getAssetCatalog(), cowboyHatAsset, revolverHolsterAsset, composedChar];
+  const compSandboxCtx = createMockCtx();
+  const compSb = renderSandboxDummy(compSandboxCtx, 640, 480, 1.0, {
+    hideDummy: true,
+    action: 'point',
+    viewAngle: 'three_quarter',
+    catalog: extendedCatalog,
+    previewAsset: composedChar,
+  });
+  assert.equal(compSb.runtimeError, '', 'Composed Character asset must preview cleanly in Sandbox');
+  assert.equal(compSandboxCtx.getSaveDepth(), 0);
+
+  const compStageState = applyScenePatch(createInitialSceneState(), {
+    storyTitle: 'Western Duel Test',
+    visualStyle: 'edutainment_cutout',
+    enabledAssetIds: [composedChar.id],
+    duration: 12,
+    sceneShots: [
+      {
+        scene: 1,
+        start: 0,
+        end: 12,
+        bgTheme: 'western',
+        camera: 'wide_establishing',
+        action: 'Point',
+        captionText: 'Sheriff points toward the saloon.',
+        actors: [{ id: 'hero_1', assetId: composedChar.id, role: 'character', action: 'Point', viewAngle: 'three_quarter' }],
+      },
+    ],
+  });
+  const stageCtx = createMockCtx();
+  renderAt(stageCtx, 1080, 1920, 4.0, compStageState, false, null, extendedCatalog);
+  assert.equal(stageCtx.getSaveDepth(), 0, 'Stage renderAt must render composed character cleanly');
+
+  // Verify Prompt Updates Across All 4 Section Tabs + Auto-Dressing Integration
+  const charP = buildAssetChatPrompt({ role: 'character', assetName: 'Sheriff' });
+  const equipP = buildAssetChatPrompt({ role: 'equipment', assetName: 'Revolver + Holster', anchor: 'hipWorld' });
+  const bgP = buildAssetChatPrompt({ role: 'background', assetName: 'Saloon Street' });
+  const ovP = buildAssetChatPrompt({ role: 'overlay', assetName: 'Stress Gauge Callout' });
+  assert.ok(charP.includes('hipWorld') && charP.includes('headWorld') && charP.includes('Point'), 'Character prompt must list standardized sockets & gestures');
+  assert.ok(equipP.includes('hipWorld') && equipP.includes('primaryGrip') && equipP.includes('anchors.hipLocal') && equipP.includes('flipX'), 'Equipment prompt must instruct socket fitting + dual-anchor holster + flipX');
+  assert.ok(bgP.includes('Three.js 3D') && bgP.includes('#1d4ed8'), 'Background prompt must explain Lit 3D & Blueprint compatibility');
+  assert.ok(ovP.includes('Thought Bubbles') && ovP.includes('y < 1440'), 'Overlay prompt must cover infographic callouts & safe bounds');
+
+  const equipOnlyCatalog = [...getAssetCatalog(), cowboyHatAsset, revolverHolsterAsset];
+  const dressedBase = autoDressPuppetForSceneText('The sheriff checks his cowboy hat and revolver holster outside the saloon.', equipOnlyCatalog);
+  assert.equal(dressedBase.outfit, 'sheriff_coat', 'Story auto-dressing must infer sheriff_coat outfit');
+  assert.equal(dressedBase.hat, 'cowboy', 'Story auto-dressing must pick cowboy hat');
+  assert.equal(dressedBase.customHeadAssetId, cowboyHatAsset.id, 'Story auto-dressing must equip saved custom Cowboy Hat from Library');
+  assert.equal(dressedBase.customHipAssetId, revolverHolsterAsset.id, 'Story auto-dressing must equip saved custom Revolver + Holster from Library');
+
+  const dressedComposed = autoDressPuppetForSceneText('The sheriff enters the saloon.', extendedCatalog);
+  assert.equal(dressedComposed.outfit, 'cowboy_vest', 'Story auto-dressing must auto-pick matching saved Composed Character outfit');
+  assert.equal(dressedComposed.customHeadAssetId, cowboyHatAsset.id, 'Composed character custom hat socket preserved');
+  assert.equal(dressedComposed.customHipAssetId, revolverHolsterAsset.id, 'Composed character custom hip holster socket preserved');
+
+  // Verify zero paper-sticker squashing on non-yaw equipment (Front view) + Ricks toothy 'grin' mouth across 4 angles
+  const lanternAsset = {
+    id: 'test_lantern_prop',
+    name: 'Frontier Lantern',
+    assetRole: 'equipment',
+    anchor: 'handWorld',
+    drawCode: `ctx.fillStyle = '#f59e0b'; ctx.fillRect(-10, -14, 20, 28);`,
+  };
+  const lCtx = createMockCtx();
+  const lScaleCalls = [];
+  const origScale = lCtx.scale.bind(lCtx);
+  lCtx.scale = (sx, sy) => {
+    lScaleCalls.push([sx, sy]);
+    return origScale(sx, sy);
+  };
+  renderCustomAssetAtAnchor(lCtx, lanternAsset, { handWorld: { x: 200, y: 200 } }, { scale: 1.5, viewAngle: 'front', action: 'idle' });
+  assert.ok(
+    lScaleCalls.some(([sx, sy]) => Math.abs(sx) === Math.abs(sy) && Math.abs(sx) >= 1.49),
+    `Equipment must render un-squashed horizontally on front view (scales: ${JSON.stringify(lScaleCalls)})`
+  );
+  for (const ang of PUPPET_VIEW_ANGLES) {
+    const gCtx = createMockCtx();
+    drawBeanPuppet(gCtx, { x: 300, groundY: 500, s: 1.0, action: 'idle', mouthStyle: 'grin', viewAngle: ang });
+    assert.equal(gCtx.getSaveDepth(), 0, `drawBeanPuppet grin mouth failed saveDepth at viewAngle=${ang}`);
+  }
+
+  // Verify dynamic story-aware Edit & Forge chips (zero hardcoded 16:9 Wide or baked demos)
+  const emptyEdit = buildDynamicEditChips(createInitialSceneState());
+  assert.ok(!emptyEdit.some((c) => /16:9/i.test(c.label)), 'Shorts Edit chips must never suggest 16:9 Wide');
+  const cowboyEdit = buildDynamicEditChips({ storyTitle: 'The Last Gunslinger', ttsText: 'A sheriff faces outlaws in a dusty frontier saloon.', sceneShots: [{ title: 'Saloon Standoff' }], duration: 45, cameraZoom: 1 });
+  assert.ok(cowboyEdit.some((c) => /Saloon/i.test(c.label)), 'Edit chips must adapt to active Cowboy story');
+  const warshipForge = buildDynamicForgeChips({ storyTitle: 'Why Warships Were Painted Like Zebras', ttsText: 'Navy sailors spotted torpedo ships across the ocean.', sceneShots: [{ title: 'Ocean Patrol' }] }, 'equipment');
+  assert.ok(warshipForge.some((c) => /Naval|Officer/i.test(c.label)), 'Forge chips must adapt to active Warship story');
+  const emptyForge = buildDynamicForgeChips(createInitialSceneState(), 'equipment');
+  assert.ok(!emptyForge.some((c) => /Potter|Six-Shooter|Slatted Barrel/i.test(c.label)), 'Empty Forge must not hardcode stale demo assets');
+
+  // Verify reference-grade Cutout helpers + storyStageCode helper injection
+  const refCtx = createMockCtx();
+  drawRealisticCloud(refCtx, 300, 320, 1.0, 1.2, 0.5);
+  drawWaterTower(refCtx, 360, 920, 0.85);
+  drawDetailedBottle(refCtx, 420, 1140, '#15803d', '#fef3c7', -1);
+  drawDetailedBottle(refCtx, 540, 1140, '#b45309', '#fef3c7', 0.45);
+  drawBulletTracer(refCtx, 280, 1120, 540, 1080, 0.5);
+  drawComicBurst(refCtx, 420, 1240, 'BANG!', 1.0, 0.8);
+  assert.equal(refCtx.getSaveDepth(), 0, 'Reference-grade Cutout helpers must balance saveDepth');
+
+  const dioramaState = applyScenePatch(createInitialSceneState(), {
+    storyTitle: 'Diorama Helper Test',
+    duration: 12,
+    orientation: '9:16',
+    storyStageCode: `
+      drawTownBackdrop(0, true);
+      drawWaterTower(320, 900, 0.85);
+      drawBeanPuppet(ctx, { x: 520, y: 1180, s: 2.4, role: 'sheriff', mouthStyle: 'grin', t });
+      drawDetailedBottle(ctx, 760, 1140, '#15803d', '#fef3c7', clamp(t / 4, -1, 0.8));
+      drawBulletTracer(ctx, 560, 1120, 760, 1080, 0.5);
+      drawComicBurst(ctx, 760, 1020, 'BANG!', 0.9, easeOut(0.7));
+    `,
+  });
+  const dCtx = createMockCtx();
+  renderAt(dCtx, 1080, 1920, 1.2, dioramaState, false, null, getAssetCatalog());
+  assert.equal(dCtx.getSaveDepth(), 0, 'storyStageCode must execute Studio Cutout helpers cleanly');
+
+  // Verify all 6 Ricks Cutout reference-code starter assets render cleanly in Sandbox
+  const ricksIds = [
+    'ricks_cutout_sheriff',
+    'ricks_cutout_outlaw',
+    'ricks_cutout_revolver',
+    'ricks_cutout_bottle',
+    'ricks_cutout_frontier_town',
+    'ricks_cutout_bang_fx',
+  ];
+  const fullCatalog = getAssetCatalog();
+  for (const rId of ricksIds) {
+    const rAsset = fullCatalog.find((a) => a.id === rId);
+    assert.ok(rAsset, `Missing Ricks Cutout starter asset: ${rId}`);
+    const rCtx = createMockCtx();
+    const rRes = renderSandboxDummy(rCtx, 640, 480, 0.8, {
+      hideDummy: true,
+      action: rAsset.supportedActions?.[0]?.toLowerCase() || 'idle',
+      catalog: fullCatalog,
+      previewAsset: rAsset,
+    });
+    assert.equal(rRes.runtimeError, '', `Ricks Cutout asset ${rId} failed in Sandbox: ${rRes.runtimeError}`);
+    assert.equal(rCtx.getSaveDepth(), 0, `Ricks Cutout asset ${rId} saveDepth mismatch`);
+  }
+
+  // Verify Ricks Clips upgrades: 1-3 word uppercase kinetic captions, Move-Hold camera, micro-SFX on annotations/reveals, & new 3D biomes
+  const capCtx = createMockCtx();
+  const ricksState = applyScenePatch(createInitialSceneState(), {
+    storyTitle: 'Why Warships Were Painted Like Zebras',
+    duration: 12,
+    orientation: '9:16',
+    captionEnabled: true,
+    captionStyle: 'bold',
+    visualStyle: 'edutainment_cutout',
+    voiceCues: [{ start: 0, end: 4, text: 'Navies painted giant warships like zebras until submarines panicked.' }],
+    sceneShots: [
+      {
+        scene: 1,
+        start: 0,
+        end: 6,
+        bgTheme: 'ocean_ship',
+        camera: 'wide_establishing',
+        captionText: 'Navies painted warships until submarines panicked.',
+        inWorldAnnotations: [{ kind: 'badge', text: '!' }],
+        actors: [{ id: 'hero_1', role: 'character', action: 'Point' }],
+      },
+      {
+        scene: 2,
+        start: 6,
+        end: 12,
+        bgTheme: 'military_camp',
+        camera: 'blueprint_xray',
+        captionText: 'The optical trick broke rangefinders.',
+      },
+    ],
+  });
+  renderAt(capCtx, 1080, 1920, 1.5, ricksState, false, null, fullCatalog);
+  assert.equal(capCtx.getSaveDepth(), 0, 'Ricks Clips kinetic captions & new biomes must render cleanly');
+  const sfxList = extractStoryboardSfxCues(ricksState);
+  assert.ok(sfxList.some((c) => c.tag === 'pop') && sfxList.some((c) => c.tag === 'viral_ding'), 'Micro-SFX must trigger on annotations and reveals');
+  const camEarly = computeShotCamera({ shotObj: ricksState.sceneShots[0], prog: 0.4 });
+  const camHold = computeShotCamera({ shotObj: ricksState.sceneShots[0], prog: 0.85 });
+  const camHoldEnd = computeShotCamera({ shotObj: ricksState.sceneShots[0], prog: 0.99 });
+  assert.equal(camHold.z, camHoldEnd.z, 'Move-Hold camera must hold zoom steady on punchline settle');
+  assert.notEqual(camEarly.z, camHold.z, 'Move-Hold camera must animate smoothly before punchline hold');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

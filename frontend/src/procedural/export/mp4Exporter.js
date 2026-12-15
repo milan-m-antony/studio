@@ -184,7 +184,7 @@ export async function exportProceduralMp4({
     pct: 2,
     width,
     height,
-    stage: 'Decoding 2.5D image layers & depth maps...',
+    stage: 'Preparing Lit 3D Cutout layers & audio...',
   });
   await Promise.race([
     preloadHybridSceneAssets(state),

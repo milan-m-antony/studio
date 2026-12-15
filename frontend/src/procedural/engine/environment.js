@@ -1694,6 +1694,74 @@ export function drawCutoutPerspectiveBackdrop(
   const cxShift = (vW - 1080) * 0.5;
   ctx.translate(cxShift, 0);
 
+  if (sceneTheme === 'city_street' || sceneTheme === 'city') {
+    const skyUrban = ctx.createLinearGradient(0, -300, 0, 1120);
+    skyUrban.addColorStop(0, isNightOrHorror ? '#0f172a' : '#2563eb');
+    skyUrban.addColorStop(0.6, isNightOrHorror ? '#1e293b' : '#60a5fa');
+    skyUrban.addColorStop(1, isNightOrHorror ? '#334155' : '#dbeafe');
+    ctx.fillStyle = skyUrban;
+    ctx.fillRect(-900, -700, vW + 1800, vH + 1400);
+    // Perspective asphalt avenue & sidewalk curbs with dark toon seams
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-900, 1080, vW + 1800, vH + 400);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-400, 1080);
+    ctx.lineTo(290, 1080);
+    ctx.lineTo(-10, vH + 200);
+    ctx.lineTo(-400, vH + 200);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(1480, 1080);
+    ctx.lineTo(790, 1080);
+    ctx.lineTo(1090, vH + 200);
+    ctx.lineTo(1480, vH + 200);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Side toon-inked city blocks + manhole lid on street
+    [
+      [-60, 420, 260, 740, '#b45309'],
+      [880, 380, 260, 780, '#475569'],
+    ].forEach(([bx, by, bw, bh, col]) => {
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5;
+      ctx.fillRect(bx - camOffset * 0.25, by, bw, bh);
+      ctx.strokeRect(bx - camOffset * 0.25, by, bw, bh);
+    });
+    ctx.fillStyle = '#64748b';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(540 - camOffset * 0.3, 1340, 115, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (sceneTheme === 'elevator_lobby' || sceneTheme === 'airplane_cabin' || sceneTheme === 'office_courtroom') {
+    const isLobby = sceneTheme === 'elevator_lobby';
+    const isCabin = sceneTheme === 'airplane_cabin';
+    ctx.fillStyle = isLobby ? '#e2e8f0' : isCabin ? '#cbd5e1' : '#92400e';
+    ctx.fillRect(-900, -700, vW + 1800, vH + 1400);
+    ctx.fillStyle = isLobby ? '#cbd5e1' : isCabin ? '#1e3a8a' : '#78350f';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 5;
+    ctx.fillRect(-400, 1080, vW + 800, vH + 200);
+    ctx.strokeRect(-400, 1080, vW + 800, vH + 200);
+    ctx.fillStyle = isLobby ? '#94a3b8' : isCabin ? '#334155' : '#b45309';
+    ctx.fillRect(360 - camOffset * 0.2, 620, 360, 460);
+    ctx.strokeRect(360 - camOffset * 0.2, 620, 360, 460);
+    ctx.restore();
+    return;
+  }
+
   // Oversized gradient sky so camera pans/zooms/shakes never expose borders
   const sky = ctx.createLinearGradient(0, -400, 0, 1160);
   if (isNightOrHorror) {
@@ -1722,11 +1790,11 @@ export function drawCutoutPerspectiveBackdrop(
   ctx.fillStyle = sunG;
   ctx.fillRect(-600, 300, vW + 1200, 1000);
 
-  // Sculpted cumulus clouds with slow drift
+  // Realistic sunlit cumulus clouds with slow parallax drift
   const drift = (t * 10) % 1600;
-  drawCutoutSculptedCloud(ctx, 240 - camOffset * 0.1 + drift * 0.18, 340, 1.05);
-  drawCutoutSculptedCloud(ctx, 790 - camOffset * 0.1 + drift * 0.14, 280, 1.25);
-  drawCutoutSculptedCloud(ctx, 520 - camOffset * 0.08 + drift * 0.1, 450, 0.85);
+  drawRealisticCloud(ctx, 240 - camOffset * 0.1 + drift * 0.18, 340, 1.05, t, 1.1);
+  drawRealisticCloud(ctx, 790 - camOffset * 0.1 + drift * 0.14, 280, 1.25, t, 2.7);
+  drawRealisticCloud(ctx, 520 - camOffset * 0.08 + drift * 0.1, 450, 0.85, t, 4.3);
 
   // Far mountain ridge
   ctx.fillStyle = isNightOrHorror ? 'rgba(30, 41, 59, 0.72)' : 'rgba(148, 128, 145, 0.45)';
@@ -2467,5 +2535,458 @@ export function drawBlueprintXRayScene(ctx, metrics, t = 0, localT = 0, spec = n
   ctx.stroke();
   ctx.restore();
 
+  ctx.restore();
+}
+
+/**
+ * Draws In-World Engineering / Loophole Explanations right inside the active 3D scene:
+ *  - Projected Thought Bubbles (e.g. "AUTO PILOT")
+ *  - Dimension Callouts & Stress Arrows (e.g. "60 cm WIDTH", "85 cm DIAGONAL", "+5 cm", "90 deg STRESS")
+ *  - Floating Badges ("!", "OK", "NO", "THUD!")
+ * Keeps all graphics strictly above bottom 380px & inside Shorts safe zones.
+ */
+export function drawInWorldAnnotations(ctx, metrics, shotObj, t = 0, localT = 0) {
+  const annotations = Array.isArray(shotObj?.annotations) ? shotObj.annotations : [];
+  if (annotations.length === 0) return;
+
+  const { width: W, height: H, isPortrait, scale } = metrics;
+  const safeMaxY = isPortrait ? H - 390 : H * 0.85;
+  const safeMaxX = isPortrait ? W - 188 : W - 64;
+
+  ctx.save();
+  for (let i = 0; i < annotations.length; i++) {
+    const ann = annotations[i];
+    if (!ann || typeof ann !== 'object') continue;
+    const popAge = Math.max(0, localT - Number(ann.delaySec || 0));
+    if (localT < Number(ann.delaySec || 0)) continue;
+    const popScale = popAge < 0.14 ? 0.72 + (popAge / 0.14) * 0.28 : 1.0;
+
+    if (ann.kind === 'manhole_diagram') {
+      const cx = clamp(Number(ann.xPct ?? 0.5) * W, 160, safeMaxX - 100);
+      const cy = clamp(Number(ann.yPct ?? 0.34) * H, 220, safeMaxY - 120);
+      const isSquare = ann.shape !== 'round';
+      const tipRot = isSquare ? 0.78 + Math.sin(t * 3.4) * 0.08 : 0;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(popScale, popScale);
+      // Translucent schematic plate floating inside world
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+      ctx.strokeStyle = isSquare ? '#f87171' : '#34d399';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(-210, -145, 420, 290, 22);
+      ctx.fill();
+      ctx.stroke();
+
+      if (isSquare) {
+        // 60cm opening vs 85cm diagonal drop trap
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(-110, -85, 220, 200);
+        // Diagonal red measurement line
+        ctx.strokeStyle = '#ef4444';
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(-110, -85);
+        ctx.lineTo(110, 115);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Tipping square lid falling along diagonal
+        ctx.save();
+        ctx.rotate(tipRot);
+        ctx.fillStyle = '#64748b';
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 4;
+        ctx.fillRect(-75, -75, 150, 150);
+        ctx.strokeRect(-75, -75, 150, 150);
+        ctx.restore();
+      } else {
+        // Round cover: constant 60cm diameter in every angle — physically cannot fall in
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 10, 92, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(0, 10, 96, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Constant diameter arrow
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-96, 10);
+        ctx.lineTo(96, 10);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (ann.kind === 'thought_bubble') {
+      const tx = clamp(Number(ann.xPct ?? 0.45) * W, 150, safeMaxX - 110);
+      const ty = clamp(Number(ann.yPct ?? 0.28) * H, 160, safeMaxY - 80);
+      const txt = String(ann.text || 'AUTO PILOT').toUpperCase();
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.scale(popScale, popScale);
+      const fs = Math.round(14 * scale);
+      ctx.font = `800 ${fs}px Inter, system-ui, sans-serif`;
+      const tw = typeof ctx.measureText === 'function' ? ctx.measureText(txt).width : txt.length * fs * 0.58;
+      const bw = Math.min(W * 0.56, tw + 36);
+      const bh = 46 * (scale * 0.55);
+      // Thought trail circles
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 3;
+      [
+        [-bw * 0.18, bh * 0.85, 8],
+        [-bw * 0.24, bh * 1.15, 5],
+      ].forEach(([cx0, cy0, r0]) => {
+        ctx.beginPath();
+        ctx.arc(cx0, cy0, r0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      ctx.beginPath();
+      ctx.roundRect(-bw * 0.5, -bh * 0.5, bw, bh, 22);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 0, 1);
+      ctx.restore();
+    } else if (ann.kind === 'dimension' || ann.kind === 'stress_arrow') {
+      const x1 = clamp(Number(ann.x1Pct ?? 0.28) * W, 60, safeMaxX - 30);
+      const y1 = clamp(Number(ann.y1Pct ?? 0.42) * H, 150, safeMaxY - 30);
+      const x2 = clamp(Number(ann.x2Pct ?? 0.68) * W, 60, safeMaxX - 30);
+      const y2 = clamp(Number(ann.y2Pct ?? 0.42) * H, 150, safeMaxY - 30);
+      const col = ann.color || (ann.kind === 'stress_arrow' ? '#ef4444' : '#fde047');
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = Math.max(3, 3.2 * scale);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      // Arrowheads
+      const headLen = 14 * scale * 0.65;
+      [
+        [x2, y2, ang],
+        ...(ann.kind === 'dimension' ? [[x1, y1, ang + Math.PI]] : []),
+      ].forEach(([hx, hy, ha]) => {
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(hx - headLen * Math.cos(ha - 0.45), hy - headLen * Math.sin(ha - 0.45));
+        ctx.lineTo(hx - headLen * Math.cos(ha + 0.45), hy - headLen * Math.sin(ha + 0.45));
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      const mx = (x1 + x2) * 0.5;
+      const my = (y1 + y2) * 0.5 - 16 * scale * 0.6;
+      const lbl = String(ann.label || '').toUpperCase();
+      if (lbl) {
+        const fs = Math.round(13.5 * scale);
+        ctx.font = `900 ${fs}px ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#090d16';
+        if (typeof ctx.strokeText === 'function') ctx.strokeText(lbl, mx, my);
+        ctx.fillText(lbl, mx, my);
+      }
+      ctx.restore();
+    } else if (ann.kind === 'badge') {
+      const bx = clamp(Number(ann.xPct ?? 0.5) * W, 90, safeMaxX - 50);
+      const by = clamp(Number(ann.yPct ?? 0.25) * H, 150, safeMaxY - 40);
+      const txt = String(ann.text || '!').toUpperCase();
+      const tone = ann.tone || (txt === '✔' || txt === 'SAFE' ? 'ok' : txt === '🚫' || txt === 'THUD!' ? 'danger' : 'warn');
+      const fill = tone === 'ok' ? '#16a34a' : tone === 'danger' ? '#dc2626' : '#f59e0b';
+
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.scale(popScale, popScale);
+      const fs = Math.round(16 * scale);
+      ctx.font = `900 ${fs}px Inter, system-ui, sans-serif`;
+      const tw = typeof ctx.measureText === 'function' ? ctx.measureText(txt).width : txt.length * fs * 0.65;
+      const bw = Math.max(46, tw + 26);
+      const bh = 40;
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(-bw * 0.5, -bh * 0.5, bw, bh, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 0, 1);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Multi-puff cumulus cloud with sunlit radial highlights and volumetric underbelly shading.
+ */
+export function drawRealisticCloud(ctx, cx, cy, scale = 1, t = 0, seed = 0) {
+  ctx.save();
+  const floatY = cy + Math.sin(t * 0.55 + seed) * 6;
+  ctx.translate(cx, floatY);
+  ctx.scale(scale, scale);
+
+  const puffs = [
+    { x: -135, y: 12, r: 56 },
+    { x: -82, y: -14, r: 78 },
+    { x: -15, y: -36, r: 96 },
+    { x: 64, y: -18, r: 82 },
+    { x: 126, y: 8, r: 62 },
+    { x: 25, y: 16, r: 72 },
+    { x: -55, y: 18, r: 66 },
+  ];
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+  puffs.forEach((p) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y - 4, p.r + 8, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  const baseGrad = ctx.createLinearGradient(0, -105, 0, 65);
+  baseGrad.addColorStop(0, '#ffffff');
+  baseGrad.addColorStop(0.58, '#f8fafc');
+  baseGrad.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = baseGrad;
+  puffs.forEach((p) => {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  if (typeof ctx.createRadialGradient === 'function') {
+    const hiGrad = ctx.createRadialGradient(-20, -65, 10, -10, -35, 120);
+    hiGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+    hiGrad.addColorStop(0.7, 'rgba(254, 249, 195, 0.55)');
+    hiGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = hiGrad;
+    [puffs[1], puffs[2], puffs[3]].forEach((p) => {
+      ctx.beginPath();
+      ctx.arc(p.x - 6, p.y - 10, p.r * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  const bellyGrad = ctx.createLinearGradient(0, 5, 0, 58);
+  bellyGrad.addColorStop(0, 'rgba(148, 163, 184, 0)');
+  bellyGrad.addColorStop(1, 'rgba(100, 116, 139, 0.32)');
+  ctx.fillStyle = bellyGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 26, 175, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Timber-braced wooden water tower with iron hoops and conical roof.
+ */
+export function drawWaterTower(ctx, x, y, s = 1) {
+  const INK = '#1c1917';
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  [
+    [-38, 12, -52, 130],
+    [38, 12, 52, 130],
+    [-14, 12, -20, 130],
+    [14, 12, 20, 130],
+  ].forEach(([x1, y1, x2, y2]) => {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  });
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.moveTo(-44, 58);
+  ctx.lineTo(44, 58);
+  ctx.moveTo(-48, 96);
+  ctx.lineTo(48, 96);
+  ctx.moveTo(-44, 58);
+  ctx.lineTo(48, 96);
+  ctx.moveTo(44, 58);
+  ctx.lineTo(-48, 96);
+  ctx.stroke();
+
+  const tankGrad = ctx.createLinearGradient(-56, -75, 56, 15);
+  tankGrad.addColorStop(0, '#b45309');
+  tankGrad.addColorStop(0.55, '#78350f');
+  tankGrad.addColorStop(1, '#451a03');
+  ctx.fillStyle = tankGrad;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(-54, -72, 108, 86, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(28, 25, 23, 0.45)';
+  ctx.lineWidth = 2;
+  for (let sx = -40; sx <= 40; sx += 16) {
+    ctx.beginPath();
+    ctx.moveTo(sx, -70);
+    ctx.lineTo(sx, 12);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#334155';
+  [-54, -22, 6].forEach((hy) => {
+    ctx.fillRect(-56, hy, 112, 7);
+    ctx.strokeRect(-56, hy, 112, 7);
+  });
+
+  ctx.fillStyle = '#3f3f46';
+  ctx.beginPath();
+  ctx.moveTo(-64, -72);
+  ctx.lineTo(0, -118);
+  ctx.lineTo(64, -72);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Detailed cutout glass bottle supporting intact and shattering glass states (`brokenProg` >= 0).
+ */
+export function drawDetailedBottle(ctx, x, y, col = '#15803d', labelCol = '#fef3c7', brokenProg = -1) {
+  const INK = '#1c1917';
+  if (brokenProg < 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = col;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(-24, 0);
+    ctx.lineTo(-24, -68);
+    ctx.quadraticCurveTo(-24, -88, -10, -96);
+    ctx.lineTo(-10, -128);
+    ctx.lineTo(10, -128);
+    ctx.lineTo(10, -96);
+    ctx.quadraticCurveTo(24, -88, 24, -68);
+    ctx.lineTo(24, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(-7, -138, 14, 11);
+    ctx.strokeRect(-7, -138, 14, 11);
+    ctx.fillStyle = labelCol;
+    ctx.fillRect(-20, -64, 40, 40);
+    ctx.strokeRect(-20, -64, 40, 40);
+    ctx.fillStyle = '#991b1b';
+    ctx.fillRect(-14, -56, 28, 7);
+    ctx.restore();
+  } else if (brokenProg < 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = col;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-24, 0);
+    ctx.lineTo(-24, -14);
+    ctx.lineTo(-10, -6);
+    ctx.lineTo(4, -16);
+    ctx.lineTo(24, -8);
+    ctx.lineTo(24, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    for (let i = 0; i < 12; i++) {
+      const a = -2.8 + i * 0.5;
+      const dist = brokenProg * (160 + (i % 3) * 60);
+      const sx = x + Math.cos(a) * dist;
+      const sy = y - 65 + Math.sin(a) * dist + brokenProg * brokenProg * 230;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(brokenProg * 11 + i);
+      ctx.fillStyle = i % 3 === 0 ? labelCol : col;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-11, -7);
+      ctx.lineTo(13, 0);
+      ctx.lineTo(-4, 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+/**
+ * Glowing tracer streak between two points (`prog` in `0..1`).
+ */
+export function drawBulletTracer(ctx, x1, y1, x2, y2, prog) {
+  if (prog < 0 || prog > 1) return;
+  const bx = lerp(x1, x2, prog);
+  const by = lerp(y1, y2, prog);
+  const tail = Math.max(0, prog - 0.35);
+  const tx = lerp(x1, x2, tail);
+  const ty = lerp(y1, y2, tail);
+  const g = ctx.createLinearGradient(tx, ty, bx, by);
+  g.addColorStop(0, 'rgba(251, 191, 36, 0)');
+  g.addColorStop(1, 'rgba(254, 249, 195, 0.98)');
+  ctx.save();
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(tx, ty);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Spiky cutout comic starburst (`BANG!`, `POP!`, `CRACK!`) with pop scale animation.
+ */
+export function drawComicBurst(ctx, x, y, text = 'BANG!', scale = 1, prog = 1, fill = '#facc15', textCol = '#dc2626') {
+  const p = clamp(prog, 0, 1);
+  const pop = 1 - Math.pow(1 - p, 3);
+  if (pop <= 0.02) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale * pop, scale * pop);
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = '#1c1917';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const r = i % 2 === 0 ? 155 : 82;
+    const a = (i * Math.PI) / 8;
+    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = textCol;
+  ctx.font = '900 58px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(text || 'BANG!'), 0, 4);
   ctx.restore();
 }

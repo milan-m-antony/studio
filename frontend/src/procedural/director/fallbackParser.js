@@ -1645,51 +1645,89 @@ ctx.fillStyle = gGrad; ctx.fillRect(-W * 0.35, gY, W * 1.7, H * 0.65);`,
       gripType: isOutlaw ? 'opponent' : 'hero_override',
       supportedActions: ['Idle', 'Walk', 'Run', 'Draw', 'Shoot', 'Dodge', 'Disarm', 'Stumble'],
       tags: ['western', isOutlaw ? 'outlaw' : 'cowboy', 'gunslinger', 'cutout'],
-      description: `Detailed cutout side-profile ${isOutlaw ? 'Outlaw Gunslinger with bandana' : 'Cowboy with Stetson hat, duster coat & holster'}.`,
-      drawCode: `// @format: layered_25d
+      description: `Multi-Angle Face Kit cutout ${isOutlaw ? 'Outlaw Gunslinger with bandana' : 'Cowboy with Stetson hat, duster coat & holster'} supporting front, 3/4, side & back views.`,
+      drawCode: `// @format: cutout_vector
 // @actions: Idle, Walk, Run, Draw, Shoot, Dodge, Disarm, Stumble
+const s = (typeof scale === 'number' && scale > 0) ? scale : 1;
+const H = 96 * s;
+const lw = Math.max(1.8, 0.06 * H);
 const act = String(action || 'idle').toLowerCase();
+const angle = String((typeof viewAngle !== 'undefined' ? viewAngle : state?.viewAngle || helpers?.viewAngle) || 'front').toLowerCase();
+const isBack = angle === 'back';
+const isSide = angle === 'side';
+const isThreeQ = angle === 'three_quarter';
+const faceShiftX = isSide ? 0.24 * H : isThreeQ ? 0.11 * H : 0;
+const torsoW = isSide ? 11 * s : isThreeQ ? 15 * s : 17 * s;
+const hipW = isSide ? 2.5 * s : 6 * s;
 const isMove = act === 'walk' || act === 'run';
 const phase = t * (act === 'run' ? 11 : 6);
-const stride = isMove ? Math.sin(phase) * (act === 'run' ? 12 : 8) * scale : 0;
-const dodgeY = act === 'dodge' ? 13 * scale : act === 'stumble' ? 16 * scale : 0;
-const lean = act === 'stumble' ? -0.36 : act === 'run' ? 0.16 : act === 'dodge' ? 0.22 : 0;
-const bob = (isMove ? Math.abs(Math.sin(phase)) * 2.8 : Math.sin(t * 2.2) * 1.2) * scale + dodgeY;
+const stride = isMove ? Math.sin(phase) * (act === 'run' ? 12 : 8) * s : 0;
+const dodgeY = act === 'dodge' ? 13 * s : act === 'stumble' ? 16 * s : 0;
+const lean = act === 'stumble' ? -0.34 : act === 'run' ? 0.16 : act === 'dodge' ? 0.22 : 0;
+const bob = (isMove ? Math.abs(Math.sin(phase)) * 2.8 : Math.sin(t * 2.2) * 1.1) * s - dodgeY;
+const ink = '#1c1917';
 ctx.save();
-ctx.fillStyle = 'rgba(0,0,0,0.38)';
-ctx.beginPath(); ctx.ellipse(0, 1.5 * scale, 16 * scale, 4.2 * scale, 0, 0, Math.PI * 2); ctx.fill();
-// Far leg & boot
-ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 4.6 * scale; ctx.lineCap = 'round';
-ctx.beginPath(); ctx.moveTo(-2 * scale, -24 * scale + bob); ctx.lineTo(-4 * scale - stride, 0); ctx.stroke();
-ctx.save(); ctx.translate(0, -24 * scale + bob); ctx.rotate(lean);
-// Duster coat torso
-const coat = ctx.createLinearGradient(-10 * scale, -26 * scale, 10 * scale, 4 * scale);
-coat.addColorStop(0, '${isOutlaw ? '#3f3f46' : '#78350f'}'); coat.addColorStop(1, '${isOutlaw ? '#18181b' : '#451a03'}');
-ctx.fillStyle = coat; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5 * scale;
-ctx.beginPath(); ctx.roundRect(-8.5 * scale, -26 * scale, 17 * scale, 30 * scale, 4 * scale); ctx.fill(); ctx.stroke();
-// Holster & belt
-ctx.fillStyle = '#0f172a'; ctx.fillRect(-8.5 * scale, -7 * scale, 17 * scale, 3.6 * scale);
-ctx.fillStyle = '#f59e0b'; ctx.fillRect(2 * scale, -7.5 * scale, 4.5 * scale, 4.5 * scale);
-// Neckerchief / Bandana
-ctx.fillStyle = '${isOutlaw ? '#991b1b' : '#b45309'}';
-ctx.beginPath(); ctx.moveTo(-4 * scale, -25 * scale); ctx.lineTo(7 * scale, -24 * scale); ctx.lineTo(0, -18 * scale); ctx.closePath(); ctx.fill(); ctx.stroke();
-// Head + wide-brim Stetson hat
-ctx.fillStyle = '#fed7aa'; ctx.beginPath(); ctx.arc(1 * scale, -35 * scale, 8.2 * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-ctx.fillStyle = '${isOutlaw ? '#18181b' : '#451a03'}';
-ctx.beginPath(); ctx.ellipse(1 * scale, -41 * scale, 15 * scale, 3.2 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-ctx.beginPath(); ctx.roundRect(-7 * scale, -50 * scale, 16 * scale, 9 * scale, 3 * scale); ctx.fill(); ctx.stroke();
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+ctx.fillStyle = 'rgba(0,0,0,0.35)';
+ctx.beginPath(); ctx.ellipse(0, 1.5 * s, 16 * s, 4.2 * s, 0, 0, Math.PI * 2); ctx.fill();
+// Legs
+ctx.strokeStyle = ink; ctx.lineWidth = lw;
+ctx.beginPath(); ctx.moveTo(-hipW, -27 * s - bob); ctx.lineTo(-hipW - stride * 0.8, -3 * s); ctx.stroke();
+ctx.beginPath(); ctx.moveTo(hipW, -27 * s - bob); ctx.lineTo(hipW + stride * 0.8, -3 * s); ctx.stroke();
+// Torso duster capsule
+ctx.save(); ctx.translate(0, -44 * s - bob); ctx.rotate(lean);
+ctx.fillStyle = '${isOutlaw ? '#3f3f46' : '#78350f'}';
+ctx.strokeStyle = ink; ctx.lineWidth = 3.2 * s;
+ctx.beginPath(); ctx.roundRect(-torsoW * 0.88, -16 * s, torsoW * 1.76, 33 * s, 11 * s); ctx.fill(); ctx.stroke();
+if (!isBack) {
+  ctx.fillStyle = '#0f172a'; ctx.fillRect(-torsoW * 0.84, 5 * s, torsoW * 1.68, 4 * s);
+  ctx.fillStyle = '#f59e0b'; ctx.fillRect(faceShiftX * 0.25 - 2.5 * s, 4.5 * s, 5 * s, 5 * s);
+  ctx.fillStyle = '${isOutlaw ? '#991b1b' : '#b45309'}';
+  ctx.beginPath(); ctx.moveTo(faceShiftX - 6 * s, -15 * s); ctx.lineTo(faceShiftX + 7 * s, -14 * s); ctx.lineTo(faceShiftX, -7 * s); ctx.closePath(); ctx.fill(); ctx.stroke();
+} else {
+  ctx.beginPath(); ctx.moveTo(0, -13 * s); ctx.lineTo(0, 14 * s); ctx.lineWidth = 1.8 * s; ctx.stroke();
+}
 ctx.restore();
-// Near leg & boot
-ctx.strokeStyle = '#334155'; ctx.lineWidth = 5 * scale;
-ctx.beginPath(); ctx.moveTo(1 * scale, -24 * scale + bob); ctx.lineTo(2 * scale + stride, 0); ctx.stroke();
-// Near arm (draws/shoots revolver on draw/shoot/disarm)
-const armRaise = act === 'shoot' || act === 'draw' || act === 'disarm' ? -43 * scale : -29 * scale;
-ctx.strokeStyle = '${isOutlaw ? '#52525b' : '#92400e'}'; ctx.lineWidth = 4.2 * scale;
-ctx.beginPath(); ctx.moveTo(1 * scale, -44 * scale + bob); ctx.lineTo(14 * scale, armRaise + bob); ctx.stroke();
-if (act === 'shoot' || act === 'draw') {
-  ctx.fillStyle = '#475569'; ctx.fillRect(13 * scale, armRaise + bob - 2.5 * scale, 11 * scale, 3.6 * scale);
+// Face Kit Head + Stetson Hat
+ctx.save(); ctx.translate(0, -76 * s - bob);
+const hr = 19 * s;
+ctx.fillStyle = '#fafaf9'; ctx.strokeStyle = ink; ctx.lineWidth = 3.4 * s;
+ctx.beginPath(); ctx.arc(0, 0, hr, 0, Math.PI * 2); ctx.fill();
+ctx.save(); ctx.clip();
+ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+ctx.beginPath(); ctx.arc(0, 5 * s, hr, 0, Math.PI * 2); ctx.arc(0, -2.5 * s, hr * 0.96, 0, Math.PI * 2, true); ctx.fill('evenodd');
+if (isBack) { ctx.fillStyle = '#292524'; ctx.fillRect(-hr, -hr, hr * 2, hr * 1.7); }
+ctx.restore(); ctx.stroke();
+if (!isBack) {
+  const eyeH = (t % 3.1) > 2.96 ? 0.6 * s : 3.3 * s;
+  ctx.fillStyle = ink;
+  if (isSide) {
+    ctx.beginPath(); ctx.ellipse(faceShiftX, -2.5 * s, 2.2 * s, eyeH, 0, 0, Math.PI * 2); ctx.fill();
+  } else {
+    const sp = isThreeQ ? 5.2 * s : 6.2 * s;
+    ctx.beginPath(); ctx.ellipse(faceShiftX - sp, -2.5 * s, 2.2 * s, eyeH, 0, 0, Math.PI * 2);
+    ctx.ellipse(faceShiftX + sp, -2.5 * s, 2.2 * s, eyeH, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.lineWidth = 2.2 * s;
+  ctx.beginPath(); ctx.moveTo(faceShiftX - 4 * s, 6 * s); ctx.lineTo(faceShiftX + 4 * s, 6 * s); ctx.stroke();
+}
+ctx.fillStyle = '${isOutlaw ? '#18181b' : '#451a03'}'; ctx.strokeStyle = ink; ctx.lineWidth = 3 * s;
+ctx.beginPath(); ctx.ellipse(0, -11 * s, (isSide ? 18 : 26) * s, 4.8 * s, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+ctx.beginPath(); ctx.roundRect(-13 * s, -24 * s, 26 * s, 13 * s, 4 * s); ctx.fill(); ctx.stroke();
+ctx.restore();
+// Gun arm with solid ink ball hand
+const armRaise = act === 'shoot' || act === 'draw' || act === 'disarm' ? -54 * s : -30 * s;
+const handX = isSide ? 16 * s : torsoW + 5 * s;
+ctx.strokeStyle = ink; ctx.lineWidth = lw;
+ctx.beginPath(); ctx.moveTo(isSide ? 2 * s : torsoW * 0.85, -52 * s - bob); ctx.lineTo(handX, armRaise - bob); ctx.stroke();
+ctx.fillStyle = ink; ctx.beginPath(); ctx.arc(handX, armRaise - bob, 3.4 * s, 0, Math.PI * 2); ctx.fill();
+if (!isBack && (act === 'shoot' || act === 'draw')) {
+  ctx.fillStyle = '#475569'; ctx.strokeStyle = ink; ctx.lineWidth = 2 * s;
+  ctx.fillRect(handX, armRaise - bob - 2.5 * s, 12 * s, 4 * s);
+  ctx.strokeRect(handX, armRaise - bob - 2.5 * s, 12 * s, 4 * s);
   if (act === 'shoot' && Math.sin(t * 24) > 0.2) {
-    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(26 * scale, armRaise + bob - 1 * scale, 5 * scale, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(handX + 14 * s, armRaise - bob, 5 * s, 0, Math.PI * 2); ctx.fill();
   }
 }
 ctx.restore();`,
@@ -1705,7 +1743,7 @@ ctx.restore();`,
       supportedActions: ['Idle', 'Draw', 'Fire'],
       tags: ['revolver', 'gun', 'western', 'pistol'],
       description: 'Detailed blued-steel Western revolver with walnut grip & muzzle flash.',
-      drawCode: `// @format: layered_25d
+      drawCode: `// @format: cutout_vector
 // @actions: Idle, Draw, Fire
 const act = String(action || 'idle').toLowerCase();
 ctx.save();
@@ -3231,187 +3269,187 @@ ctx.restore();`,
             anchor: 'groundWorld',
             gripType: 'companion',
             tags: ['character', 'cutout', 'humanoid', ...(isCowboy ? ['western', 'cowboy'] : isOutlaw ? ['outlaw', 'villain'] : isShadow ? ['horror', 'shadow'] : ['npc'])],
-            description: `Multi-layered cutout ${charLabel} with shaded gradients, darkened far limbs, articulated gait, and rim light.`,
-            drawCode: `// @format: layered_25d
+            description: `Multi-Angle Face Kit cutout ${charLabel} supporting front, 3/4, side, and back views with clean ink outlines.`,
+            drawCode: `// @format: cutout_vector
 // @name: ${charLabel}
-// @actions: Idle, Walk, Run, Attack, Crouch
+// @actions: Idle, Walk, Run, Attack, Laugh
 const s = ((typeof scale === 'number' && scale > 0) ? scale : 1) * ${scaleFactor};
+const H = 94 * s;
+const lw = Math.max(1.8, 0.06 * H);
 const act = String((typeof action !== 'undefined' ? action : state?.action) || 'idle').toLowerCase();
+const angle = String((typeof viewAngle !== 'undefined' ? viewAngle : state?.viewAngle || helpers?.viewAngle) || 'front').toLowerCase();
 const isRun = act === 'run' || act === 'sprint';
 const isWalk = act === 'walk' || act === 'approach' || isRun;
-const isCrouch = act === 'crouch' || act === 'dodge';
-const isAtk = act === 'attack' || act === 'quickdraw' || act === 'shoot' || act === 'punch';
-const spd = isRun ? 10.5 : 5.4;
-const phase = t * spd;
-const stride = isWalk ? Math.sin(phase) * (isRun ? 11.5 : 7.5) * s : (isAtk ? 4.5 * s : 0);
-const liftNear = isWalk ? Math.max(0, Math.cos(phase)) * 4.5 * s : 0;
-const liftFar = isWalk ? Math.max(0, -Math.cos(phase)) * 4.5 * s : 0;
-const bob = (isWalk ? Math.abs(Math.sin(phase)) * 2.4 : Math.sin(t * 2.3) * 0.9) * s - (isCrouch ? 10 * s : 0);
-const torsoTilt = isRun ? 0.16 : isCrouch ? 0.24 : isAtk ? 0.12 : 0.03;
+const isLaugh = act === 'laugh' || act === 'celebrate';
+const isAtk = act === 'attack' || act === 'quickdraw' || act === 'shoot' || act === 'punch' || act === 'slash';
+const phase = t * (isRun ? 11.5 : 5.8);
+const stride = isWalk ? Math.sin(phase) * (isRun ? 12 : 8) * s : (isAtk ? 5 * s : 0);
+const bob = (isWalk ? Math.abs(Math.sin(phase)) * 2.5 : isLaugh ? Math.abs(Math.sin(t * 14)) * 3.5 : Math.sin(t * 2.4) * 0.8) * s;
+const ink = '#1c1917';
 
 ctx.save();
 ctx.lineCap = 'round';
 ctx.lineJoin = 'round';
 
 // Ground shadow
-const shGrad = ctx.createRadialGradient(0, 0, 2 * s, 0, 0, 20 * s);
-shGrad.addColorStop(0, 'rgba(2, 6, 23, 0.45)');
-shGrad.addColorStop(1, 'rgba(2, 6, 23, 0)');
-ctx.fillStyle = shGrad;
+ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
 ctx.beginPath();
-ctx.ellipse(0, 1.2 * s, 18 * s, 4.4 * s, 0, 0, Math.PI * 2);
+ctx.ellipse(0, 1.5 * s, 16 * s, 4 * s, 0, 0, Math.PI * 2);
 ctx.fill();
 
-// [part:leg_far] Darkened far leg with knee & boot
-const drawLimbLeg = (hipX, footX, liftY, legDark, bootCol) => {
-  const hipY = -28 * s - bob;
-  const kneeX = (hipX + footX) * 0.5 + 2.5 * s;
-  const kneeY = -14 * s - bob * 0.5 - liftY * 0.6;
-  const footY = -liftY;
-  ctx.strokeStyle = legDark;
-  ctx.lineWidth = 5.4 * s;
+const isBack = angle === 'back';
+const isSide = angle === 'side';
+const isThreeQ = angle === 'three_quarter';
+const faceShiftX = isSide ? 0.24 * H : isThreeQ ? 0.11 * H : 0;
+const torsoW = isSide ? 11 * s : isThreeQ ? 15 * s : 17 * s;
+const hipW = isSide ? 2.5 * s : 6.2 * s;
+const hipY = -28 * s - bob;
+
+// Back leg
+ctx.strokeStyle = ink;
+ctx.lineWidth = lw;
+ctx.beginPath();
+ctx.moveTo(-hipW, hipY);
+ctx.lineTo(-hipW - stride * 0.85, -3 * s - (isWalk ? Math.max(0, -Math.cos(phase)) * 4.5 * s : 0));
+ctx.stroke();
+
+// Front leg
+ctx.beginPath();
+ctx.moveTo(hipW, hipY);
+ctx.lineTo(hipW + stride * 0.85, -3 * s - (isWalk ? Math.max(0, Math.cos(phase)) * 4.5 * s : 0));
+ctx.stroke();
+
+${hasCape ? `// Back Cape
+if (isBack || isSide || isThreeQ) {
+  ctx.fillStyle = '${accent}';
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 3 * s;
   ctx.beginPath();
-  ctx.moveTo(hipX, hipY);
-  ctx.lineTo(kneeX, kneeY);
-  ctx.lineTo(footX, footY - 3.2 * s);
-  ctx.stroke();
-  ctx.strokeStyle = '#090d16';
-  ctx.lineWidth = 1.4 * s;
-  ctx.stroke();
-  ctx.fillStyle = bootCol;
-  ctx.beginPath();
-  ctx.roundRect(footX - 3.6 * s, footY - 4.8 * s, 9.2 * s, 4.8 * s, 2 * s);
+  ctx.moveTo(isSide ? -4 * s : -torsoW * 0.75, -56 * s - bob);
+  ctx.lineTo(isSide ? -20 * s : torsoW * 0.75, -14 * s);
+  ctx.lineTo(-torsoW * 0.9, -14 * s);
+  ctx.closePath();
   ctx.fill();
   ctx.stroke();
-};
+}` : ''}
 
-drawLimbLeg(-3.2 * s, -3.2 * s - stride, liftFar, '#090d16', '#090d16');
-
-// [part:arm_far]
-const farSwing = isWalk ? Math.sin(phase) * 7.5 * s : 0;
-ctx.strokeStyle = '#0f172a';
-ctx.lineWidth = 4.4 * s;
+// Far arm (with solid ink ball hand)
+const farArmX = isSide ? 4 * s : -torsoW - 4 * s;
+const farHandY = isAtk ? -54 * s : -30 * s + Math.sin(phase) * (isWalk ? 6 * s : 1 * s);
+ctx.strokeStyle = ink;
+ctx.lineWidth = lw;
 ctx.beginPath();
-ctx.moveTo(-4 * s, -48 * s - bob);
-ctx.lineTo((-5 - farSwing * 0.5) * s, -37 * s - bob);
-ctx.lineTo((-4 + farSwing) * s, -27 * s - bob);
+ctx.moveTo(isSide ? 2 * s : -torsoW * 0.85, -52 * s - bob);
+ctx.lineTo(farArmX, farHandY - bob);
 ctx.stroke();
-
-${hasCape ? `// [part:scarf_or_cape]
-const capeGrad = ctx.createLinearGradient(-4 * s, -50 * s, -22 * s, -8 * s);
-capeGrad.addColorStop(0, '${accent}');
-capeGrad.addColorStop(1, '#090d16');
-ctx.fillStyle = capeGrad;
-ctx.strokeStyle = '#090d16';
-ctx.lineWidth = 1.5 * s;
+ctx.fillStyle = ink;
 ctx.beginPath();
-ctx.moveTo(-4 * s, -51 * s - bob);
-ctx.bezierCurveTo((-20 - Math.sin(t * 4.5) * 4) * s, -35 * s - bob, (-23 - Math.cos(t * 3.8) * 5) * s, -16 * s, -17 * s, -6 * s);
-ctx.lineTo(-2 * s, -14 * s);
-ctx.closePath();
+ctx.arc(farArmX, farHandY - bob, 3.2 * s, 0, Math.PI * 2);
 ctx.fill();
-ctx.stroke();` : ''}
 
-// [part:torso] Multi-stop gradient torso & coat silhouette
+// Pill-Capsule Torso
 ctx.save();
-ctx.translate(0, -28 * s - bob);
-ctx.rotate(torsoTilt);
-const tGrad = ctx.createLinearGradient(0, -24 * s, 0, 4 * s);
-tGrad.addColorStop(0, '${coatTop}');
-tGrad.addColorStop(1, '${coatBot}');
-ctx.fillStyle = tGrad;
-ctx.strokeStyle = '#090d16';
-ctx.lineWidth = 1.6 * s;
+ctx.translate(0, -44 * s - bob);
+ctx.fillStyle = '${coatTop}';
+ctx.strokeStyle = ink;
+ctx.lineWidth = 3.2 * s;
 ctx.beginPath();
-ctx.moveTo(-8.5 * s, -23 * s);
-ctx.bezierCurveTo(-10 * s, -12 * s, -9.5 * s, -2 * s, -8 * s, 4 * s);
-ctx.lineTo(8.5 * s, 4 * s);
-ctx.bezierCurveTo(10.2 * s, -4 * s, 10.5 * s, -14 * s, 8.2 * s, -23 * s);
-ctx.closePath();
+ctx.roundRect(-torsoW * 0.88, -16 * s, torsoW * 1.76, 33 * s, Math.min(torsoW * 0.85, 13 * s));
 ctx.fill();
 ctx.stroke();
-
-// Belt / scarf / emblem accent
-ctx.fillStyle = '${accent}';
-ctx.beginPath();
-ctx.roundRect(-8.5 * s, -3.5 * s, 17 * s, 3.6 * s, 1.5 * s);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '#fbbf24';
-ctx.beginPath();
-ctx.roundRect(-2.4 * s, -3.7 * s, 4.8 * s, 4 * s, 1 * s);
-ctx.fill();
-ctx.restore();
-
-// [part:leg_near]
-drawLimbLeg(3.2 * s, 3.2 * s + stride, liftNear, '#1e293b', '#1e293b');
-
-// [part:head] Shaded cutout head + eyes + optional hat
-ctx.save();
-ctx.translate(1.5 * s, -60 * s - bob);
-const hGrad = ctx.createRadialGradient(-2 * s, -2 * s, 1.5 * s, 0, 0, 10 * s);
-hGrad.addColorStop(0, '${skinTop}');
-hGrad.addColorStop(1, '${skinBot}');
-ctx.fillStyle = hGrad;
-ctx.strokeStyle = '#090d16';
-ctx.lineWidth = 1.5 * s;
-ctx.beginPath();
-ctx.ellipse(0, 0, 7.6 * s, 8.4 * s, 0, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-
-// [part:goggles_or_eyes]
-ctx.fillStyle = '${isShadow ? '#e879f9' : '#090d16'}';
-ctx.beginPath();
-ctx.arc(3.8 * s, -1.2 * s, ${isShadow ? '2.1' : '1.45'} * s, 0, Math.PI * 2);
-ctx.fill();
-
-${hasHat ? `// Broad brimmed Western / Outlaw Hat
-ctx.fillStyle = '${isCowboy ? '#451a03' : '#0f172a'}';
-ctx.strokeStyle = '#090d16';
-ctx.lineWidth = 1.5 * s;
-ctx.beginPath();
-ctx.ellipse(0, -5.8 * s, 14.5 * s, 3.2 * s, -0.05, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.beginPath();
-ctx.roundRect(-7.2 * s, -14.5 * s, 14.4 * s, 9.5 * s, 3 * s);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '${accent}';
-ctx.fillRect(-7.2 * s, -8.2 * s, 14.4 * s, 2 * s);` : `// Sculpted hair / brow silhouette
-ctx.fillStyle = '${isShadow ? '#020617' : '#1e293b'}';
-ctx.beginPath();
-ctx.arc(-1 * s, -2.5 * s, 7.9 * s, Math.PI * 0.95, Math.PI * 2.02);
-ctx.closePath();
-ctx.fill();`}
-ctx.restore();
-
-// [part:arm_near] Articulated front forearm
-const armAngle = isAtk ? -0.95 - Math.sin(t * 14) * 0.18 : isWalk ? -stride * 0.05 : Math.sin(t * 2.2) * 0.06;
-ctx.save();
-ctx.translate(4.5 * s, -48 * s - bob);
-ctx.rotate(armAngle);
-const armGrad = ctx.createLinearGradient(0, 0, 0, 22 * s);
-armGrad.addColorStop(0, '${coatTop}');
-armGrad.addColorStop(1, '${coatBot}');
-ctx.strokeStyle = '#090d16';
-ctx.lineWidth = 1.4 * s;
-ctx.fillStyle = armGrad;
-ctx.beginPath();
-ctx.roundRect(-2.6 * s, 0, 5.2 * s, 19.5 * s, 2.5 * s);
-ctx.fill();
-ctx.stroke();
-ctx.fillStyle = '${skinTop}';
-ctx.beginPath();
-ctx.arc(0, 20.5 * s, 2.6 * s, 0, Math.PI * 2);
-ctx.fill();
-ctx.stroke();
-ctx.restore();
-
-if (typeof drawRimLight === 'function') {
-  drawRimLight(ctx, 0, -40 * s - bob, 26 * s, '${accent}', 0.25);
+if (isBack) {
+  ctx.beginPath();
+  ctx.moveTo(0, -13 * s);
+  ctx.lineTo(0, 15 * s);
+  ctx.lineWidth = 1.8 * s;
+  ctx.stroke();
+} else {
+  ctx.fillStyle = '${accent}';
+  ctx.fillRect(-torsoW * 0.84, 5 * s, torsoW * 1.68, 4 * s);
 }
+ctx.restore();
+
+// Near arm (with solid ink ball hand)
+const nearArmStartX = isSide ? 2 * s : torsoW * 0.85;
+const nearHandX = isAtk ? 24 * s : isSide ? 11 * s + stride * 0.45 : torsoW + 5 * s;
+const nearHandY = isAtk ? -56 * s : -30 * s - bob - (isWalk ? stride * 0.45 : 0);
+ctx.strokeStyle = ink;
+ctx.lineWidth = lw;
+ctx.beginPath();
+ctx.moveTo(nearArmStartX, -52 * s - bob);
+ctx.lineTo(nearHandX, nearHandY);
+ctx.stroke();
+ctx.fillStyle = ink;
+ctx.beginPath();
+ctx.arc(nearHandX, nearHandY, 3.4 * s, 0, Math.PI * 2);
+ctx.fill();
+
+// Face-Kit Head (circular head + bottom crescent chin shadow + zero nose + 4-angle support)
+ctx.save();
+ctx.translate(0, -76 * s - bob);
+const headR = 19 * s;
+ctx.fillStyle = '#fafaf9';
+ctx.strokeStyle = ink;
+ctx.lineWidth = 3.4 * s;
+ctx.beginPath();
+ctx.arc(0, 0, headR, 0, Math.PI * 2);
+ctx.fill();
+// Bottom crescent chin shadow
+ctx.save();
+ctx.clip();
+ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+ctx.beginPath();
+ctx.arc(0, 5 * s, headR, 0, Math.PI * 2);
+ctx.arc(0, -2.5 * s, headR * 0.96, 0, Math.PI * 2, true);
+ctx.fill('evenodd');
+if (isBack) {
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(-headR, -headR, headR * 2, headR * 1.65);
+}
+ctx.restore();
+ctx.stroke();
+
+if (!isBack) {
+  const blink = (t % 3.1) > 2.96;
+  const eyeH = blink ? 0.6 * s : 3.4 * s;
+  ctx.fillStyle = ink;
+  if (isSide) {
+    ctx.beginPath();
+    ctx.ellipse(faceShiftX, -2.5 * s, 2.2 * s, eyeH, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const eyeSpread = isThreeQ ? 5.2 * s : 6.2 * s;
+    ctx.beginPath();
+    ctx.ellipse(faceShiftX - eyeSpread, -2.5 * s, 2.2 * s, eyeH, 0, 0, Math.PI * 2);
+    ctx.ellipse(faceShiftX + eyeSpread, -2.5 * s, 2.2 * s, eyeH, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.lineWidth = 2.4 * s;
+  ctx.beginPath();
+  if (isLaugh) {
+    ctx.arc(faceShiftX, 5.5 * s, 4.5 * s, 0, Math.PI);
+  } else {
+    ctx.moveTo(faceShiftX - 4 * s, 6.5 * s);
+    ctx.lineTo(faceShiftX + 4 * s, 6.5 * s);
+  }
+  ctx.stroke();
+}
+
+${hasHat ? `// Broad brimmed Hat (adapts cleanly on front / 3/4 / side / back)
+ctx.fillStyle = '${isCowboy ? '#451a03' : '#0f172a'}';
+ctx.strokeStyle = ink;
+ctx.lineWidth = 3 * s;
+ctx.beginPath();
+ctx.ellipse(0, -11 * s, (isSide ? 18 : 26) * s, 4.8 * s, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.stroke();
+ctx.beginPath();
+ctx.roundRect(-13 * s, -24 * s, 26 * s, 13 * s, 4 * s);
+ctx.fill();
+ctx.stroke();
+ctx.fillStyle = '${accent}';
+ctx.fillRect(-12.5 * s, -15 * s, 25 * s, 3 * s);` : ''}
+ctx.restore();
 ctx.restore();`,
           };
         })()

@@ -576,12 +576,27 @@ export function drawDogCompanion(ctx, x, groundY, phase, isMoving, isAlerting, i
   ctx.restore();
 }
 
+const ANGLE_TO_YAW_DEG = {
+  front: 0,
+  three_quarter: 45,
+  side: 90,
+  back: 180,
+};
+
 /**
- * Computes normalized 2.5D 360-degree turntable azimuth projection (`0°` Front, `90°` Side-Right, `180°` Back, `270°` Side-Left).
+ * Computes normalized 2.5D 360-degree turntable azimuth projection (`0°` Front, `90°` Side-Right, `180°` Back, `270°` Side-Left)
+ * and resolves semantic `viewAngle` (`front | three_quarter | side | back`).
  */
 export function resolveYawProjection(safeEnv) {
-  const rawYaw = safeEnv?.yawDeg ?? safeEnv?.state?.yawDeg ?? 90;
-  const numYaw = Number.isFinite(Number(rawYaw)) ? Number(rawYaw) : 90;
+  const rawViewAngle = String(
+    safeEnv?.viewAngle || safeEnv?.state?.viewAngle || safeEnv?.helpers?.viewAngle || ''
+  )
+    .trim()
+    .toLowerCase();
+  const explicitYaw = safeEnv?.yawDeg ?? safeEnv?.state?.yawDeg;
+  const numYaw = Number.isFinite(Number(explicitYaw))
+    ? Number(explicitYaw)
+    : ANGLE_TO_YAW_DEG[rawViewAngle] ?? 90;
   const yawDeg = ((numYaw % 360) + 360) % 360;
   const yawRad = (yawDeg * Math.PI) / 180;
   const cosYaw = Math.cos(yawRad);
@@ -593,7 +608,8 @@ export function resolveYawProjection(safeEnv) {
       : absCos >= 0.25
       ? 'three_quarter'
       : 'side';
-  return { yawDeg, yawRad, cosYaw, sinYaw, viewFacing };
+  const viewAngle = ANGLE_TO_YAW_DEG[rawViewAngle] !== undefined ? rawViewAngle : viewFacing;
+  return { yawDeg, yawRad, cosYaw, sinYaw, viewFacing, viewAngle };
 }
 
 /**
@@ -646,7 +662,25 @@ export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
 
   const safeAnchors = anchors && typeof anchors === 'object' ? anchors : {};
   const safeEnv = env && typeof env === 'object' ? env : {};
-  const rawAnchor = safeAnchors[asset.anchor] || safeAnchors.primaryGrip || safeAnchors.groundWorld || { x: 0, y: 0 };
+  const actionStr = String(safeEnv.action || 'idle').toLowerCase();
+  const labelText = `${asset.name || ''} ${(asset.tags || []).join(' ')} ${asset.subCategory || ''}`.toLowerCase();
+  const isDrawnAction = /\b(aim|shoot|fire|draw|slash|swing|attack|hold|point|throw)\b/.test(actionStr);
+  const isHolsteredWeapon =
+    asset.secondaryAnchor === 'primaryGrip' ||
+    (asset.anchor === 'hipWorld' &&
+      /\b(holster|scabbard|sheath)\b/.test(labelText) &&
+      /\b(gun|revolver|pistol|sword|blade|dagger|katana)\b/.test(labelText));
+  const resolvedAnchorKey =
+    isHolsteredWeapon && isDrawnAction && safeAnchors.primaryGrip
+      ? 'primaryGrip'
+      : asset.anchor || 'primaryGrip';
+
+  const rawAnchor =
+    safeAnchors[resolvedAnchorKey] ||
+    safeAnchors[asset.anchor] ||
+    safeAnchors.primaryGrip ||
+    safeAnchors.groundWorld ||
+    { x: 0, y: 0 };
   const anchorPt = {
     x: Number.isFinite(Number(rawAnchor?.x)) ? Number(rawAnchor.x) : 0,
     y: Number.isFinite(Number(rawAnchor?.y)) ? Number(rawAnchor.y) : 0,
@@ -660,7 +694,6 @@ export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
   const s = Math.max(0.05, Math.min(20, envScale * tfScale));
   const rad = ((Number.isFinite(Number(tf.rotationDeg)) ? Number(tf.rotationDeg) : 0) * Math.PI) / 180;
 
-  const labelText = `${asset.name || ''} ${(asset.tags || []).join(' ')} ${asset.subCategory || ''}`.toLowerCase();
   const isMeleeAsset = /\b(sword|blade|katana|dagger|axe|spear|saber|knife|scythe|hammer|mace|staff|wand)\b/.test(labelText);
   const isFirearmAsset =
     !isMeleeAsset &&
@@ -670,35 +703,55 @@ export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
   const recoil = isFirearmAsset ? Math.max(0, Number(safeEnv.recoilPulse) || 0) : 0;
   const isSlashing =
     isMeleeAsset &&
-    (safeEnv.action === 'slash' ||
-      safeEnv.action === 'swing' ||
-      safeEnv.action === 'attack' ||
+    (actionStr === 'slash' ||
+      actionStr === 'swing' ||
+      actionStr === 'attack' ||
       Number(safeEnv.recoilPulse) > 0.05);
   const slashAngle = isSlashing ? Math.sin((Number(safeEnv.t) || 0) * 10) * 0.72 : 0;
 
   const yaw = resolveYawProjection(safeEnv);
-  const isYawAware = /\b(yawDeg|yawRad|cosYaw|sinYaw|viewFacing)\b/.test(String(asset.drawCode || ''));
+  const isYawAware = /\b(yawDeg|yawRad|cosYaw|sinYaw|viewFacing|viewAngle)\b/.test(String(asset.drawCode || ''));
 
   ctx.save();
   try {
     const offX = Number.isFinite(Number(tf.offsetX)) ? Number(tf.offsetX) : 0;
     const offY = Number.isFinite(Number(tf.offsetY)) ? Number(tf.offsetY) : 0;
-    const eqFlipX = !isYawAware && Math.abs(yaw.yawDeg - 90) > 1.5 && yaw.sinYaw < -0.02 ? -1 : 1;
-    const eqSquashX = !isYawAware && Math.abs(yaw.yawDeg - 90) > 1.5
-      ? Math.max(0.28, Math.abs(yaw.sinYaw) * 0.9 + Math.abs(yaw.cosYaw) * 0.36)
-      : 1;
-    ctx.translate(
-      anchorPt.x + offX * envScale - recoil * 8 * envScale * eqFlipX,
-      anchorPt.y + offY * envScale - recoil * 2 * envScale
-    );
+    const eqFlipX =
+      !isYawAware && (yaw.sinYaw < -0.02 || Number(safeEnv.facing) < 0 || Number(safeEnv.state?.facing) < 0)
+        ? -1
+        : 1;
+    // Keep 100% crisp horizontal proportions (never paper-squash equipment to thin strips)
+    const eqSquashX = 1;
+    const worldOriginX = anchorPt.x + offX * envScale - recoil * 8 * envScale * eqFlipX;
+    const worldOriginY = anchorPt.y + offY * envScale - recoil * 2 * envScale;
+    ctx.translate(worldOriginX, worldOriginY);
     ctx.rotate((rad - recoil * 0.14 + slashAngle) * eqFlipX);
     ctx.scale(eqFlipX * eqSquashX * s, s);
     if ((asset.assetRole || 'equipment') === 'equipment') {
       ctx.beginPath();
-      ctx.rect(-160, -180, 320, 260);
+      ctx.rect(-280, -280, 560, 480);
       ctx.clip();
     }
-    const actionStr = String(safeEnv.action || 'idle').toLowerCase();
+    const toLocalPt = (pt) => {
+      if (!pt || !Number.isFinite(Number(pt.x)) || !Number.isFinite(Number(pt.y))) return { x: 0, y: 0 };
+      const denomX = (eqFlipX * eqSquashX * s) || 1;
+      const denomY = s || 1;
+      return {
+        x: (Number(pt.x) - worldOriginX) / denomX,
+        y: (Number(pt.y) - worldOriginY) / denomY,
+      };
+    };
+    const enrichedAnchors = {
+      ...safeAnchors,
+      activeSocket: resolvedAnchorKey,
+      isWeaponDrawn: isDrawnAction,
+      hipLocal: toLocalPt(safeAnchors.hipWorld || safeAnchors.torsoWorld),
+      gripLocal: toLocalPt(safeAnchors.primaryGrip || safeAnchors.handWorld),
+      supportGripLocal: toLocalPt(safeAnchors.supportGrip),
+      headLocal: toLocalPt(safeAnchors.headWorld),
+      torsoLocal: toLocalPt(safeAnchors.torsoWorld),
+      groundLocal: toLocalPt(safeAnchors.groundWorld),
+    };
     const recoilNum = Number(safeEnv.recoilPulse) || 0;
     const tNum = Number.isFinite(Number(safeEnv.t)) ? Number(safeEnv.t) : 0;
     const progressNum = (tNum * 0.45) % 1;
@@ -713,6 +766,8 @@ export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
       stateName: actionStr,
       animAction: actionStr,
       pose: actionStr,
+      isWeaponDrawn: isDrawnAction,
+      activeSocket: resolvedAnchorKey,
       scale: envScale,
       t: tNum,
       progress: progressNum,
@@ -731,7 +786,7 @@ export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
       y: 0,
       action: actionStr,
       recoilPulse: recoilNum,
-      anchors: safeAnchors,
+      anchors: enrichedAnchors,
       palette: safeEnv.palette,
       spring,
       tween,
@@ -744,13 +799,14 @@ export function renderCustomAssetAtAnchor(ctx, asset, anchors, env) {
       compiled.fn(guardedCtx, {
         ...safeEnv,
         action: actionStr,
+        viewAngle: yaw.viewAngle,
         scale: envScale,
         t: tNum,
         width: wNum,
         height: hNum,
         groundY: gYNum,
         camX: camXNum,
-        anchors: safeAnchors,
+        anchors: enrichedAnchors,
         state: stateObj,
         helpers: helpersObj,
         spring,
@@ -819,7 +875,7 @@ export function renderCustomSceneLayer(ctx, asset, env) {
   const camXNum = Number(safeEnv.camX) || 0;
   const layerScale = role === 'character' ? s : baseScale;
   const yaw = resolveYawProjection(safeEnv);
-  const isYawAware = /\b(yawDeg|yawRad|cosYaw|sinYaw|viewFacing)\b/.test(String(asset.drawCode || ''));
+  const isYawAware = /\b(yawDeg|yawRad|cosYaw|sinYaw|viewFacing|viewAngle)\b/.test(String(asset.drawCode || ''));
   const stateObj = {
     ...(safeEnv.state && typeof safeEnv.state === 'object' ? safeEnv.state : {}),
     action: actionStr,
@@ -837,6 +893,7 @@ export function renderCustomSceneLayer(ctx, asset, env) {
   const normalizedEnv = {
     ...safeEnv,
     action: actionStr,
+    viewAngle: yaw.viewAngle,
     scale: baseScale,
     t: tNum,
     width: wNum,
@@ -880,15 +937,20 @@ export function renderCustomSceneLayer(ctx, asset, env) {
       if (Math.abs(sqY * procSqY - 1) > 0.004) {
         ctx.scale(1 / (sqY * procSqY), sqY * procSqY);
       }
-      if (!isYawAware && Math.abs(yaw.yawDeg - 90) > 1.5) {
-        const flipX = yaw.sinYaw < -0.02 ? -1 : 1;
-        const squashX = Math.max(0.28, Math.abs(yaw.sinYaw) * 0.9 + Math.abs(yaw.cosYaw) * 0.36);
-        ctx.scale(flipX * squashX, 1);
+      if (!isYawAware) {
+        const flipX =
+          yaw.viewAngle === 'back' || yaw.sinYaw < -0.02 || Number(safeEnv.facing) < 0 || Number(safeEnv.state?.facing) < 0
+            ? -1
+            : 1;
+        if (flipX !== 1) {
+          ctx.scale(flipX, 1);
+        }
       }
       withSaveGuard(ctx, (guardedCtx) => {
         compiled.fn(guardedCtx, {
           ...normalizedEnv,
           action: actionStr,
+          viewAngle: yaw.viewAngle,
           scale: s,
           x: 0,
           y: 0,
@@ -904,6 +966,7 @@ export function renderCustomSceneLayer(ctx, asset, env) {
             x: 0,
             y: 0,
             action: actionStr,
+            viewAngle: yaw.viewAngle,
             recoilPulse: Number(normalizedEnv.recoilPulse) || 0,
             anchors: normalizedEnv.anchors,
             palette: normalizedEnv.palette,

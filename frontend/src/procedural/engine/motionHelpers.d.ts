@@ -88,3 +88,10 @@ export function isWordSpeakingAtTime(
   t: number,
   fallbackSpeech?: boolean
 ): boolean;
+export function snapExpo(dtSinceTrigger: number, fiveFrameSec?: number): number;
+export function headSnapBounce(dtSinceChange: number, amp?: number): number;
+export function whipPanStepAtTime(
+  dtSinceCut: number,
+  dir?: number,
+  scaleW?: number
+): { offsetPx: number; speedPxPerFrame: number; blurAlpha: number };

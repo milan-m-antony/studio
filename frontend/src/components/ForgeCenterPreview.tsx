@@ -37,10 +37,7 @@ export function useForgeAssetMeta(asset: StudioAsset | null, showDummy: boolean)
       (asset.gripType === 'two_hand_rifle' ||
         /\b(gun|rifle|pistol|shotgun|blaster|carbine|smg|sniper|revolver|cannon|firearm|bow|crossbow)\b/.test(labelText));
 
-    const codeActions =
-      Array.isArray(asset.supportedActions) && asset.supportedActions.length > 0
-        ? asset.supportedActions
-        : extractActionsFromDrawCode(asset.drawCode || '');
+    const codeActions = extractActionsFromDrawCode(asset.drawCode || '');
     const dummyBase: Array<readonly [string, string]> =
       !isLayer && asset.assetRole !== 'character' && showDummy
         ? ([

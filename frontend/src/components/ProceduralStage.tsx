@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   Film,
   FolderOpen,
-  Lock,
   Maximize2,
   PanelRightClose,
   PanelRightOpen,
@@ -12,7 +11,6 @@ import {
   Repeat,
   RotateCcw,
   Sliders,
-  Unlock,
   Volume2,
   VolumeX,
   Wrench,
@@ -21,6 +19,14 @@ import {
 import { api } from '../api';
 import {
   extractActionsFromDrawCode,
+  PUPPET_ACTION_LIBRARY,
+  PUPPET_BEARD_PRESETS,
+  PUPPET_BROW_PRESETS,
+  PUPPET_EYE_PRESETS,
+  PUPPET_HAIR_STYLES,
+  PUPPET_HATS,
+  PUPPET_OUTFITS,
+  PUPPET_VIEW_ANGLES,
   type StudioAsset,
 } from '../procedural/assets/assetRegistry.js';
 import { validateAndPatchStoryboard } from '../procedural/director/validateStoryboard.js';
@@ -55,7 +61,10 @@ import {
 import { generateRefinedBackdrop } from '../procedural/director/imageSynth';
 import { OPEN_CC0_AUDIO_PROFILES, renderMixedSceneAudio } from '../procedural/engine/audioMixer.js';
 import { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
-import { buildCowboyFiveBulletsPreset } from '../procedural/director/edutainmentPresets.js';
+import {
+  buildCowboyFiveBulletsPreset,
+  buildManholeRoundTrapPreset,
+} from '../procedural/director/edutainmentPresets.js';
 import { exportTheatreState } from '../procedural/engine/theatreBridge.js';
 import { getStageMetrics, preloadHybridSceneAssets, renderAt } from '../procedural/engine/timeline.js';
 import {
@@ -2733,6 +2742,18 @@ export function ProceduralStage({
         ttsInfo={ttsInfo}
         sfxEngine={sfxRef.current}
         onSelectModel={handleSelectModelPersist}
+        onLoadManholeTrapDemo={() => {
+          const preset = buildManholeRoundTrapPreset(assetCatalog);
+          stopTtsPlayback();
+          rawVoiceBufferRef.current = null;
+          ttsSegmentsRef.current = null;
+          ttsEngineRef.current = 'none';
+          setTtsAudioBuffer(null);
+          ttsAudioBufferRef.current = null;
+          setTtsInfo(null);
+          onPatchScene(preset, true);
+          seekTo(0, false);
+        }}
         onLoadFiveBulletsDemo={() => {
           const preset = buildCowboyFiveBulletsPreset(assetCatalog);
           stopTtsPlayback();
@@ -2828,28 +2849,11 @@ export function ProceduralStage({
             </span>
           </div>
 
-          {/* True Geometric Center Orientation Switcher on Top of Previewer */}
-          <div className="justify-self-center inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10.5px] font-semibold">
-            {(['9:16', '16:9'] as const).map((ori) => (
-              <WarmTooltip
-                key={ori}
-                content={ori === '9:16' ? 'Vertical 1080×1920 Shorts / Reels framing' : 'Widescreen 1920×1080 Landscape framing'}
-                side="bottom"
-              >
-                <button
-                  type="button"
-                  disabled={isExporting}
-                  onClick={() => onPatchScene({ orientation: ori })}
-                  className={`rounded-full px-2.5 py-0.5 transition-all ${
-                    sceneState.orientation === ori
-                      ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] shadow-sm'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  {ori === '9:16' ? '9:16 Portrait' : '16:9 Landscape'}
-                </button>
-              </WarmTooltip>
-            ))}
+          {/* True Geometric Center YouTube Shorts Format Badge */}
+          <div className="justify-self-center inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] px-3 py-0.5 text-[10.5px] font-bold shadow-sm">
+            <span>9:16 YouTube Shorts</span>
+            <span className="opacity-60">•</span>
+            <span className="font-mono text-[10px]">1080×1920</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 justify-self-end">
@@ -3236,57 +3240,23 @@ export function ProceduralStage({
               className="w-full h-1.5 accent-[#F5CE4E] cursor-pointer"
             />
             <div className="flex flex-wrap items-center justify-between gap-1 pb-0.5">
-              {timelineBeats.map((beat, beatIdx) => {
+              {timelineBeats.map((beat) => {
                 const isAct = activeBeat.id === beat.id && currentTime < sceneState.duration - 0.05;
-                const shotEntry = Array.isArray(sceneState.sceneShots)
-                  ? sceneState.sceneShots.find((s) => s.scene === beat.scene) || sceneState.sceneShots[beatIdx]
-                  : null;
-                const isLocked = Boolean(shotEntry?.locked);
                 return (
-                  <div key={beat.id} className="inline-flex items-center gap-0.5">
-                    <WarmTooltip content={`Jump to Scene ${beat.scene} — ${beat.label} (${beat.time.toFixed(1)}s)`} side="top">
-                      <button
-                        type="button"
-                        disabled={isExporting}
-                        onClick={() => seekTo(beat.time, false)}
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
-                          isAct
-                            ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
-                            : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
-                        }`}
-                      >
-                        {beat.time.toFixed(1)}s S{beat.scene} {beat.label}
-                      </button>
-                    </WarmTooltip>
-                    {shotEntry && (
-                      <WarmTooltip
-                        content={isLocked ? `Unlock Scene ${beat.scene} for re-render` : `Lock Scene ${beat.scene} to cache frames on incremental MP4 export`}
-                        side="top"
-                      >
-                        <button
-                          type="button"
-                          disabled={isExporting}
-                          aria-label={isLocked ? `Unlock Scene ${beat.scene}` : `Lock Scene ${beat.scene}`}
-                          onClick={() => {
-                            const shots = Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots : [];
-                            const nextShots = shots.map((sh, i) =>
-                              sh === shotEntry || (sh.scene === beat.scene && i === beatIdx)
-                                ? { ...sh, locked: !sh.locked }
-                                : sh
-                            );
-                            onPatchScene({ sceneShots: nextShots }, false);
-                          }}
-                          className={`flex h-4 w-4 items-center justify-center rounded-full border transition-colors ${
-                            isLocked
-                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-500'
-                              : 'border-zinc-200/60 dark:border-white/10 text-zinc-400 hover:text-[#F5CE4E]'
-                          }`}
-                        >
-                          {isLocked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
-                        </button>
-                      </WarmTooltip>
-                    )}
-                  </div>
+                  <WarmTooltip key={beat.id} content={`Jump to Scene ${beat.scene} — ${beat.label} (${beat.time.toFixed(1)}s)`} side="top">
+                    <button
+                      type="button"
+                      disabled={isExporting}
+                      onClick={() => seekTo(beat.time, false)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                        isAct
+                          ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-white/10'
+                      }`}
+                    >
+                      {beat.time.toFixed(1)}s S{beat.scene} {beat.label}
+                    </button>
+                  </WarmTooltip>
                 );
               })}
               <WarmTooltip content={`Video End (${sceneState.duration.toFixed(1)}s)`} side="top">
@@ -3590,6 +3560,322 @@ export function ProceduralStage({
                 </div>
               )}
             </div>
+
+            {/* Multi-Angle Puppet Controls (4 Viewing Angles + Modular Wardrobe) */}
+            {(() => {
+              const shots = Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots : [];
+              const activeShotIdx = Math.max(
+                0,
+                shots.findIndex((sh) => currentTime >= Number(sh.start || 0) && currentTime <= Number(sh.end || 0))
+              );
+              const activeShot = shots[activeShotIdx] || null;
+              const primaryActor =
+                Array.isArray(activeShot?.actors) && activeShot.actors.length > 0 ? activeShot.actors[0] : null;
+              const activePuppetCfg = (
+                (primaryActor?.puppetConfig as Record<string, string> | undefined) ||
+                (activeShot?.puppetConfig as Record<string, string> | undefined) ||
+                {}
+              );
+              const curAngle = String(activePuppetCfg.viewAngle || 'front');
+              const curOutfit = String(activePuppetCfg.outfit || 'default');
+              const curHat = String(activePuppetCfg.hat || 'none');
+              const curHair = String(activePuppetCfg.hair || 'short');
+              const curBeard = String(activePuppetCfg.beard || 'none');
+              const curEye = String(activePuppetCfg.eyeStyle || 'normal');
+              const curBrow = String(activePuppetCfg.browStyle || 'neutral');
+              const curAction = String(activePuppetCfg.action || activeShot?.action || 'Idle');
+              const curEquip = String(activePuppetCfg.equipment || '');
+              const curCustomHead = String(activePuppetCfg.customHeadAssetId || '');
+              const curCustomTorso = String(activePuppetCfg.customTorsoAssetId || '');
+              const curCustomHip = String(activePuppetCfg.customHipAssetId || '');
+              const curCustomHand = String(activePuppetCfg.customHandAssetId || '');
+
+              const customHeadOpts = assetCatalog.filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'headWorld' && Boolean(a.drawCode));
+              const customTorsoOpts = assetCatalog.filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'torsoWorld' && Boolean(a.drawCode));
+              const customHipOpts = assetCatalog.filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'hipWorld' && Boolean(a.drawCode));
+              const customHandOpts = assetCatalog.filter(
+                (a) => (a.assetRole || 'equipment') === 'equipment' && (a.anchor === 'primaryGrip' || a.anchor === 'supportGrip' || a.anchor === 'handWorld') && Boolean(a.drawCode)
+              );
+
+              const updateActivePuppetField = (field: string, value: string, extra?: Record<string, string>) => {
+                sfxRef.current?.playActionTick();
+                const baseShots =
+                  shots.length > 0
+                    ? shots.map((sh) => ({ ...sh }))
+                    : [
+                        {
+                          scene: 1,
+                          shotId: 'shot_1_0',
+                          start: 0,
+                          end: sceneState.duration || 45,
+                          camera: 'wide_establishing' as const,
+                          action: 'Puppet Pose',
+                          visualCue: '',
+                          captionText: sceneState.captions?.[0]?.text || '',
+                        },
+                      ];
+                const idx = Math.min(baseShots.length - 1, Math.max(0, activeShotIdx));
+                const target = { ...baseShots[idx] };
+                const patchObj = { [field]: value, ...(extra || {}) };
+                target.puppetConfig = { ...(target.puppetConfig || {}), ...patchObj };
+                if (field === 'action') {
+                  target.action = value;
+                }
+                if (Array.isArray(target.actors) && target.actors.length > 0) {
+                  target.actors = target.actors.map((act, ai) =>
+                    ai === 0
+                      ? {
+                          ...act,
+                          ...(field === 'action' ? { action: value } : {}),
+                          puppetConfig: {
+                            ...((act as { puppetConfig?: Record<string, unknown> }).puppetConfig || {}),
+                            ...patchObj,
+                          },
+                        }
+                      : act
+                  );
+                }
+                baseShots[idx] = target;
+                onPatchScene({ sceneShots: baseShots }, false);
+              };
+
+              const ANGLE_LABELS: Record<string, string> = {
+                front: 'Front',
+                three_quarter: '3/4',
+                side: 'Side',
+                back: 'Back',
+              };
+
+              return (
+                <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    <span>Composer · 4 Angles &amp; Sockets</span>
+                    <span className="font-mono text-amber-600 dark:text-[#F5CE4E]">
+                      {activeShot ? `S${activeShot.scene}` : 'Stage'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {PUPPET_VIEW_ANGLES.map((ang) => (
+                      <button
+                        key={ang}
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => updateActivePuppetField('viewAngle', ang)}
+                        className={`rounded-lg border py-1 text-[10px] font-bold transition-colors ${
+                          curAngle === ang
+                            ? 'border-[#F5CE4E] bg-[#F5CE4E] text-[#0A0B0E]'
+                            : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]/50'
+                        }`}
+                      >
+                        {ANGLE_LABELS[ang] || ang}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      aria-label="Puppet Eyes"
+                      disabled={isExporting}
+                      value={curEye}
+                      onChange={(e) => updateActivePuppetField('eyeStyle', e.target.value)}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      {PUPPET_EYE_PRESETS.map((ey) => (
+                        <option key={ey} value={ey}>
+                          Eyes: {ey.replace(/_/g, ' ')}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Puppet Brows"
+                      disabled={isExporting}
+                      value={curBrow}
+                      onChange={(e) => updateActivePuppetField('browStyle', e.target.value)}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      {PUPPET_BROW_PRESETS.map((br) => (
+                        <option key={br} value={br}>
+                          Brows: {br}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Puppet Hair"
+                      disabled={isExporting}
+                      value={curHair}
+                      onChange={(e) => updateActivePuppetField('hair', e.target.value)}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      {PUPPET_HAIR_STYLES.map((hr) => (
+                        <option key={hr} value={hr}>
+                          Hair: {hr}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Puppet Beard"
+                      disabled={isExporting}
+                      value={curBeard}
+                      onChange={(e) => updateActivePuppetField('beard', e.target.value)}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      {PUPPET_BEARD_PRESETS.map((b) => (
+                        <option key={b} value={b}>
+                          Beard: {b.replace(/_/g, ' ')}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Puppet Outfit"
+                      disabled={isExporting}
+                      value={curCustomTorso ? `asset:${curCustomTorso}` : curOutfit}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v.startsWith('asset:')) {
+                          updateActivePuppetField('customTorsoAssetId', v.slice(6), { outfit: 'default' });
+                        } else {
+                          updateActivePuppetField('outfit', v, { customTorsoAssetId: '' });
+                        }
+                      }}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      {PUPPET_OUTFITS.map((o) => (
+                        <option key={o} value={o}>
+                          Outfit: {o.replace(/_/g, ' ')}
+                        </option>
+                      ))}
+                      {customTorsoOpts.map((eq) => (
+                        <option key={eq.id} value={`asset:${eq.id}`}>
+                          [Lib] {eq.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Puppet Hat"
+                      disabled={isExporting}
+                      value={curCustomHead ? `asset:${curCustomHead}` : curHat}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v.startsWith('asset:')) {
+                          updateActivePuppetField('customHeadAssetId', v.slice(6), { hat: 'none' });
+                        } else {
+                          updateActivePuppetField('hat', v, { customHeadAssetId: '' });
+                        }
+                      }}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      {PUPPET_HATS.map((h) => (
+                        <option key={h} value={h}>
+                          Hat: {h.replace(/_/g, ' ')}
+                        </option>
+                      ))}
+                      {customHeadOpts.map((eq) => (
+                        <option key={eq.id} value={`asset:${eq.id}`}>
+                          [Lib] {eq.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Puppet Hip Socket"
+                      disabled={isExporting}
+                      value={curCustomHip}
+                      onChange={(e) => updateActivePuppetField('customHipAssetId', e.target.value)}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      <option value="">Hip: none</option>
+                      {customHipOpts.map((eq) => (
+                        <option key={eq.id} value={eq.id}>
+                          Hip: {eq.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Puppet Hand Equipment"
+                      disabled={isExporting}
+                      value={curCustomHand ? `asset:${curCustomHand}` : curEquip}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v.startsWith('asset:')) {
+                          updateActivePuppetField('customHandAssetId', v.slice(6), { equipment: '' });
+                        } else {
+                          updateActivePuppetField('equipment', v, { customHandAssetId: '' });
+                        }
+                      }}
+                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      <option value="">Gear: none</option>
+                      {['wrench', 'blueprint_roll', 'gavel', 'tape_measure', 'crowbar', 'clipboard', 'mic', 'wheel', 'mallet', 'scroll'].map((eq) => (
+                        <option key={eq} value={eq}>
+                          Gear: {eq.replace(/_/g, ' ')}
+                        </option>
+                      ))}
+                      {customHandOpts.map((eq) => (
+                        <option key={eq.id} value={`asset:${eq.id}`}>
+                          [Lib] {eq.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="Puppet Skeleton Action"
+                      disabled={isExporting}
+                      value={PUPPET_ACTION_LIBRARY.find((a) => a.toLowerCase() === curAction.toLowerCase()) || 'Idle'}
+                      onChange={(e) => updateActivePuppetField('action', e.target.value)}
+                      className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                    >
+                      {PUPPET_ACTION_LIBRARY.map((actOpt) => (
+                        <option key={actOpt} value={actOpt}>
+                          Action: {actOpt}
+                        </option>
+                      ))}
+                    </select>
+                    {onSaveCustomAsset && (
+                      <button
+                        type="button"
+                        disabled={isExporting}
+                        onClick={() => {
+                          const charName = `Composed ${curOutfit.replace(/_/g, ' ')} Character`;
+                          const saved = onSaveCustomAsset({
+                            isCustom: true,
+                            assetRole: 'character',
+                            name: charName,
+                            description: `Saved Stage Character Composer preset (${curOutfit}, ${curHat}, ${curHair}, ${curBeard})`,
+                            category: 'Characters',
+                            subCategory: 'Composed',
+                            tags: ['character', 'composed', 'cutout', curOutfit, curHat].filter(Boolean),
+                            gripType: 'companion',
+                            anchor: 'groundWorld',
+                            supportedActions: PUPPET_ACTION_LIBRARY,
+                            drawCode: `// @format: cutout_vector\n// @actions: ${PUPPET_ACTION_LIBRARY.join(', ')}\n// Composed Modular Character Puppet`,
+                            puppetConfig: {
+                              ...activePuppetCfg,
+                              outfit: curOutfit,
+                              hat: curHat,
+                              hair: curHair,
+                              beard: curBeard,
+                              eyeStyle: curEye,
+                              browStyle: curBrow,
+                              equipment: curEquip,
+                              customHeadAssetId: curCustomHead,
+                              customTorsoAssetId: curCustomTorso,
+                              customHipAssetId: curCustomHip,
+                              customHandAssetId: curCustomHand,
+                              viewAngle: curAngle,
+                            },
+                          });
+                          sfxRef.current?.playAiComplete(false);
+                          const enabledNext = Array.from(new Set([...(sceneState.enabledAssetIds || []), saved.id]));
+                          onPatchScene({ enabledAssetIds: enabledNext }, true);
+                        }}
+                        className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-[10px] font-bold text-white"
+                      >
+                        Save Character
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Camera Zoom + Speed Multiplier */}
             <div className="grid grid-cols-2 gap-2">

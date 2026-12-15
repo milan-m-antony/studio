@@ -2,6 +2,7 @@ import {
   extractActionsFromDrawCode,
   getAssetCatalog,
   getRagReferenceAssetIds,
+  PUPPET_ACTION_LIBRARY,
 } from '../assets/assetRegistry.js';
 
 /**
@@ -74,9 +75,17 @@ export function selectAndAnalyzeStarredReferences(role = 'character', options = 
       !a.drawCode.includes('data:image/')
   );
 
+  const isModernCutoutRef = (asset) => {
+    const code = String(asset?.drawCode || '');
+    if (!code) return false;
+    if (/@format:\s*(?:cutout_25d|layered_25d)\b/i.test(code)) return false;
+    if ((asset.assetRole || 'equipment') === 'character' && !/\bviewAngle\b/.test(code)) return false;
+    return true;
+  };
+
   const starredMatches = validCandidates.filter((a) => starredSet.has(a.id));
   const usedStarred = starredMatches.length > 0;
-  const pool = usedStarred ? starredMatches : validCandidates;
+  const pool = starredMatches;
 
   const scored = pool.map((asset) => {
     const analysis = analyzeAssetCodeFeatures(asset);
@@ -108,9 +117,10 @@ export function selectAndAnalyzeStarredReferences(role = 'character', options = 
     sameRoleStarredCount: starredMatches.filter((a) => a.assetRole === role).length,
     references: picked.map(({ asset, analysis, isStarred }) => {
       const charLimit = isStarred ? 3200 : 2000;
-      const codeSnippet = String(asset.drawCode || '')
-        .trim()
-        .slice(0, charLimit);
+      const includeCode = isModernCutoutRef(asset);
+      const codeSnippet = includeCode
+        ? String(asset.drawCode || '').trim().slice(0, charLimit)
+        : '';
       return {
         ...analysis,
         isStarred,
@@ -121,37 +131,43 @@ export function selectAndAnalyzeStarredReferences(role = 'character', options = 
 }
 
 function formatReferenceSection(refSummary, role) {
-  if (!refSummary.references || refSummary.references.length === 0) {
+  if (!refSummary.usedStarred || !refSummary.references || refSummary.references.length === 0) {
     return [
-      'REFERENCE STYLE GUIDE:',
-      `- No custom code examples available yet for "${role}". Use crisp Cutout Vector Canvas paths with bold #1c1917 outlines (3.5*scale), cel shading, and spring/overshoot motion for Three.js CanvasTexture mounting.`,
+      'STYLE & ARCHITECTURE SPEC:',
+      `- Build strictly in Studio's Multi-Angle Face Kit Cutout Vector + Lit 3D style for "${role}" (bold #1c1917 outlines, rounded cel capsules, 4 viewing angles cleanly supported).`,
     ].join('\n');
   }
 
-  const headerLabel = refSummary.usedStarred
-    ? `LEARNED FROM YOUR STARRED REFERENCE ASSETS (${refSummary.starredCount} starred total, prioritizing "${role}"):`
-    : `STUDIO LIBRARY STYLE EXAMPLES (Star your favorite assets in Library to prioritize them here):`;
+  const headerLabel = `LEARNED FROM YOUR STARRED REFERENCE ASSETS (${refSummary.starredCount} starred total, prioritizing "${role}"):`;
 
   const summaries = refSummary.references.map((r, i) => {
-    const tag = r.isStarred ? 'STARRED' : 'LIBRARY';
-    const actText = r.actions.length > 0 ? r.actions.join(', ') : 'Idle';
+    const actText = r.actions.length > 0 ? r.actions.join(', ') : 'dynamic code-defined';
     const techText = r.techniques.length > 0 ? r.techniques.join(', ') : 'Canvas 2D vector primitives';
-    return `${i + 1}. [${tag}] "${r.name}" (${r.role} | anchor: ${r.anchor} | ${r.lineCount} lines)
+    return `${i + 1}. [STARRED] "${r.name}" (${r.role} | anchor: ${r.anchor} | ${r.lineCount} lines)
    - Actions implemented: ${actText}
    - Vector & Rigging Techniques: ${techText}`;
   });
 
-  const codeBlocks = refSummary.references.map(
-    (r) =>
-      `// Reference Example: ${r.name} (${r.role}, actions: ${r.actions.join(', ') || 'Idle'})\n${r.codeSnippet}`
-  );
+  const codeBlocks = refSummary.references
+    .filter((r) => Boolean(r.codeSnippet))
+    .map(
+      (r) =>
+        `// Starred Cutout Reference: ${r.name} (${r.role})\n${r.codeSnippet}`
+    );
 
   return [
     headerLabel,
     ...summaries,
-    '',
-    'STUDY THE ANATOMY, LAYER ORDER, COLOR PALETTE, AND ACTION STRUCTURE OF THESE EXAMPLES:',
-    ...codeBlocks,
+    ...(codeBlocks.length > 0
+      ? [
+          '',
+          'STUDY THE MULTI-ANGLE LAYER ORDER, PALETTE, AND CLEAN CUTOUT LINEWORK OF THESE STARRED REFERENCES:',
+          ...codeBlocks,
+        ]
+      : [
+          '',
+          '- Note: Follow the Multi-Angle Face Kit Cutout Vector + 4 Viewing Angles (`viewAngle`) contract above rather than legacy pre-angle sample code.',
+        ]),
   ].join('\n');
 }
 
@@ -167,36 +183,51 @@ const ROLE_PLACEHOLDERS = {
 };
 
 const ROLE_ARCHITECTURE_GUIDE = {
-  character: (opts) => `HOW STUDIO EXECUTES CHARACTER ASSETS (LIT 3D STAGE + CANVASTEXTURE BEAN PUPPET):
+  character: (opts) => `HOW STUDIO EXECUTES CHARACTER ASSETS (LIT 3D STAGE + UNIFIED PUPPET SOCKETS):
 - Execution: Studio executes \`renderCustomSceneLayer(ctx, asset, env)\` onto a transparent offscreen 2D \`<canvas>\` mounted as a \`THREE.CanvasTexture\` billboard inside our lit Three.js 3D world (\`alphaTest: 0.4\`, \`castShadow: true\` under \`DirectionalLight\` \`PCFSoftShadowMap\`).
-- Coordinate System: Origin \`(0, 0)\` is GROUND FEET at center. Draw UPWARD into negative Y (boots at \`0\`, pill capsule torso around \`-35..-110 * scale\`, oversized round/oval head centered around \`-125 * scale\`). Keep background 100% transparent so \`alphaTest: 0.4\` casts crisp 3D shadows!
-- Aesthetic: **"Pill-Body / Bean-Character 2D Rigged Puppet"** (OverSimplified / Cyanide & Happiness / Edutainment Shorts style):
-  * Bold ink outlines (\`strokeStyle = '#1c1917'\`, \`lineWidth = 4 * scale\`, \`lineCap = 'round'\`, \`lineJoin = 'round'\`), clean opaque cel fills (NO soft translucent fringes near edges due to \`alphaTest: 0.4\`).
-  * 2-joint articulated stick arms (\`shoulder -> elbow -> wrist\`) & legs (\`hip -> knee -> ankle\`).
-  * Live Facial Acting changing every <= 3s via \`t\` and \`action\`: automatic blink (~3s), animated pupils/eyebrows (\`smug\`, \`raised\`, \`furrowed\`, \`laugh\`), jaw/mouth states (\`talk\`, \`laugh\`, \`scream\`, \`open_o\`, \`smirk\`), plus spring overshoot entrances/hat-pops (\`actionProgress\`).
-- Orientation Safety: Face RIGHT (\`+X\`) by default; Studio mirrors cleanly via \`flipX\` (\`scale(-1, 1)\`), never upside down!
-- Tailored Actions (\`// @actions: ...\`): Declare ONLY actions this puppet genuinely animates cleanly (e.g., \`// @actions: Idle, Walk, Laugh, Shock, Aim, Shoot, Hop\`).${opts.anchor ? `\n- Anchor Hint: ${opts.anchor}` : ''}`,
+- Coordinate System & Unified Sockets: Origin \`(0, 0)\` is GROUND FEET (\`groundWorld\`) at center. Draw UPWARD into negative Y matching Studio's standardized socket heights at \`scale = 1\`:
+  * \`groundWorld\`: \`(0, 0)\` feet center
+  * \`hipWorld\`: \`(±18 * scale, -38 * scale)\` waist/hip belt holster & scabbard socket
+  * \`torsoWorld\`: \`(0, -60 * scale)\` chest/shoulders center for outfits, dresses, coats & armor
+  * \`headWorld\`: \`(0, -82 * scale)\` head center for hats & hair
+  * \`primaryGrip\` / \`supportGrip\`: wrist ink-ball centers
+  Keep canvas background 100% transparent so \`alphaTest: 0.4\` casts crisp 3D shadows!
+- **"Face Kit" & Head-Unit Proportions (\`H = 108 * scale\`):**
+  * Circular/oval clean head (\`#fafaf9\`) with a curved **bottom crescent chin shadow** (\`rgba(15,23,42,0.14)\` clipped inside bottom of head) for 3D volume.
+  * **Eyes:** Two **solid black ovals** (\`#1c1917\`) — open to white sclera ONLY on extreme \`shock\`/\`scream\`. **NO nose**! Short clean eyebrows (\`0.04*H\`), small expressive mouth, and automatic blinking every ~3s via \`t\`.
+  * **Limbs & Hands:** 2-joint stick arms & legs with \`lineWidth = 0.06 * H\`, \`lineCap = 'round'\`, and hands drawn as **simple solid balls of ink** (\`#1c1917\` filled circles — NO fingers!).
+- **MANDATORY 4 Viewing Angles (\`viewAngle\`):** Studio Sandbox & Stage pass \`viewAngle\` directly in scope AND in \`state.viewAngle\` / \`helpers.viewAngle\`. ALWAYS read \`const angle = String(typeof viewAngle !== 'undefined' ? viewAngle : state?.viewAngle || helpers?.viewAngle || 'front').toLowerCase();\` and draw distinct geometry for ALL 4 values:
+  * \`'front'\`: Symmetric chest/shoulders & hip stance (\`-w..+w\`), BOTH solid black oval eyes centered symmetrically, symmetric mouth, brows, and front hat brim.
+  * \`'three_quarter'\`: Asymmetric 3/4 chest/far-limb depth shading, BOTH eyes & mouth shifted forward (\`+0.11 * H\`), angled hat brim & shoulder overlap.
+  * \`'side'\`: True side profile capsule, ONE visible eye + brow & mouth near the front edge (\`+0.26 * H\`), front/back leg stride plane.
+  * \`'back'\`: **ZERO face/eyes/brows/nose/mouth drawn!** Fill full back-of-head hair/hat/crown/hood/cape & back outfit seam outlines over head and torso!
+- **Unified Action & Gesture Compatibility:** Use 5-frame snappy exponential easing + crisp holds; bold \`#1c1917\` ink outlines (\`4 * scale\`); face RIGHT (\`+X\`) by default on \`three_quarter\`/\`side\` so Studio mirrors cleanly via \`flipX\`. Standard Studio gestures include: ${PUPPET_ACTION_LIBRARY.slice(0, 18).join(', ')}, Hold, Aim, Shoot, Slash, Throw.
+- Tailored Dynamic Actions (\`// @actions: ...\`): ALWAYS declare line-2 header \`// @actions: ...\` listing ONLY the exact tailored actions implemented via \`act\` in your code — NEVER copy unrelated hardcoded templates.${opts.anchor ? `\n- Anchor Hint: ${opts.anchor}` : ''}`,
 
-  equipment: (opts) => `HOW STUDIO EXECUTES EQUIPMENT / WEAPON / PROP ASSETS (CUTOUT VECTOR + 3D STAGE):
-- Execution: Studio calls \`renderCustomAssetAtAnchor(ctx, asset, anchors, env)\` in \`assets.js\`.
-- Origin & Orientation:
-  - \`(0, 0)\` is the selected anchor (\`${opts.anchor || 'primaryGrip'}\`):
-    * \`primaryGrip\` / \`supportGrip\`: wrist/hand center. Draw grip at \`(0, 0)\`, barrel/blade pointing RIGHT (\`+X\`). Studio mirrors left via \`flipX\` — NEVER rotate directional weapons 180° upside down!
-    * \`headWorld\` / \`torsoWorld\`: outlined Cutout hat/helmet/badge/cape around joint center with optional spring bounce.
-    * \`groundWorld\`: ground prop (wooden cart, bottle, anvil, wheel-on-axle, barrel, coffin, chalkboard) resting at \`(0, 0)\` extending UP into negative \`Y\`.
-- Visual Craft: Bold \`#1c1917\` ink outlines (\`3.5 * scale\` to \`5 * scale\`), sharp opaque cel fills, clean recoil/muzzle flash or anticipation/overshoot snap driven by \`act\` and \`recoilPulse\`.
+  equipment: (opts) => `HOW STUDIO EXECUTES SOCKET-FITTED EQUIPMENT ASSETS (CUTOUT VECTOR + 3D STAGE):
+- Execution: Studio calls \`renderCustomAssetAtAnchor(ctx, asset, anchors, env)\` in \`assets.js\` directly attached to the active character's solved 2-bone IK skeleton sockets!
+- Standardized Anchor Compatibility (selected anchor: \`${opts.anchor || 'primaryGrip'}\`):
+  * \`headWorld\`: Hats, helmets, crowns, masks & hair pieces — origin \`(0, 0)\` is head center; crown extends up into negative \`Y\` (\`-30..-85 * scale\`). Adapt hat brim/visor width & silhouette cleanly when \`angle === 'side'\`, \`'three_quarter'\`, \`'front'\`, or \`'back'\`!
+  * \`torsoWorld\`: Dresses, coats, vests & armor — origin \`(0, 0)\` is chest center; collar around \`-42 * scale\`, hem/skirt downward \`+40..+86 * scale\`, adapting chest/collar asymmetry for \`angle === 'front' | 'three_quarter' | 'side' | 'back'\` (hide front buttons/lapels on \`'back'\`, add back seam!).
+  * \`hipWorld\` (+ optional dual-anchor \`primaryGrip\`): Belts, holsters & scabbards — origin \`(0, 0)\` is waist/hip socket! For dual-anchor holstered weapons (like a **Revolver + Holster** or **Sword + Scabbard**), draw the leather holster/scabbard ALWAYS at \`(0, 0)\` (\`anchors.hipLocal\` or \`hipWorld\`), check \`const drawn = Boolean(state?.isWeaponDrawn || /aim|shoot|fire|draw|slash|attack|hold/.test(act));\`, and draw the gun/blade seated inside the holster when \`!drawn\` OR drawn/aiming at \`(anchors?.gripLocal?.x || 0, anchors?.gripLocal?.y || 0)\` when \`drawn\`!
+  * \`primaryGrip\` / \`supportGrip\`: Wrist ink-ball socket — draw grip at \`(0, 0)\`, barrel/blade pointing RIGHT (\`+X\`). Studio mirrors left via \`flipX\` — NEVER rotate directional weapons 180° upside down!
+  * \`groundWorld\`: Ground prop (wooden cart, bottle, anvil, wheel-on-axle, barrel, coffin) resting at \`(0, 0)\` extending UP into negative \`Y\`.
+- **4-Angle & Visual Craft:** Read \`const angle = String(typeof viewAngle !== 'undefined' ? viewAngle : state?.viewAngle || 'front').toLowerCase();\`, match Base Puppet \`#1c1917\` ink outlines (\`3.5 * scale\` to \`5 * scale\`), sharp opaque cel fills, and animate crisp \`Idle\`, \`Walk\`, \`Aim\`, \`Shoot\` / action reactions driven by \`act\` and \`recoilPulse\`.
 - If a static prop has no motion states, declare \`// @actions: none\`.${opts.gripType ? `\n- Grip Type: ${opts.gripType}` : ''}`,
 
-  background: () => `HOW STUDIO EXECUTES CUSTOM BACKGROUNDS & #1d4ed8 BLUEPRINT X-RAY CUTAWAYS:
-- Note: Standard Western, Castle, Workshop, City, and Forest sets already render natively as lit Three.js 3D worlds! Use custom background code primarily for bespoke historical locations OR interactive **#1d4ed8 Blue Blueprint X-Ray** cutaways (\`60 * scale\` white schematic grid lines).
-- Hyperscale Overshoot Bounds: Draw from \`-width * 0.45\` to \`width * 1.45\` and \`-height * 0.35\` to \`height * 1.35\` so dolly zooms, exponential shake decay, and whip-pan cuts never expose borders!
-- Schematic / Perspective Layers: Gradient backdrop, crisp vanishing-point perspective OR \`#1d4ed8\` Blueprint technical diagram + highlight arrows/callouts kept safely above \`y = 1440\` (\`0..1360\` on \`1080×1920\`).
-- Declare \`// @actions: Static, Pan\`.`,
+  background: () => `HOW STUDIO EXECUTES LIT 3D / TOON-INKED BACKGROUNDS & #1d4ed8 BLUEPRINT X-RAY CUTAWAYS:
+- Lit 3D & Stage Compatibility: Built-in sets (\`city_street\`, \`elevator_lobby\`, \`airplane_cabin\`, \`office_courtroom\`, \`western\`, \`workshop\`) already render natively as lit Three.js 3D worlds with \`PCFSoftShadowMap\`! Build custom background code for bespoke historical locations OR interactive **#1d4ed8 Blue Blueprint X-Ray** cutaways (\`60 * scale\` white schematic grid lines).
+- Hyperscale Overshoot Bounds & Depth Layers: Draw 4 distinct parallax depth layers across \`-width * 0.45\` to \`width * 1.45\` and \`-height * 0.35\` to \`height * 1.35\` (sky + atmospheric haze gradient, distant parallax horizon ridges driven by \`camX\`, mid-ground toon-inked \`#1c1917\` architecture with directional lit/shadow faces, and foreground ground plane anchored cleanly at \`groundY\`) so dolly zooms, 5-frame whip-pans, and impact shake never expose borders.
+- Keep schematic diagrams, force arrows, and callout badges cleanly inside the upper safe zone \`y < 1440\` on \`1080×1920\`.
+- Declare \`// @actions: ...\` for animated camera states if any.`,
 
-  overlay: () => `HOW STUDIO EXECUTES TRANSPARENT CUTOUT / IMPACT FX OVERLAYS:
+  overlay: () => `HOW STUDIO EXECUTES SCREEN-SPACE & IN-WORLD INFOGRAPHIC OVERLAYS / FX:
 - Execution: Studio composites overlays cleanly in screen-space AFTER the Lit 3D WebGL stage renders (\`0..width\`, \`0..height\`).
-- Strict Transparency & Safe-Zone Rule: NEVER fill an opaque background rectangle! Draw sharp transparent vector effects (1-frame white/amber impact flash radial bursts, comic \`BANG!\` / \`POW!\` starbursts, shatter shards, sweat/tear droplets, weather streaks, or blueprint schematic arrows) keeping the bottom YouTube Shorts caption zone (\`y >= 1440\` on \`1080×1920\`) uncluttered!
-- Declare \`// @actions: Light, Burst, Storm, Pulse\`.`,
+- Strict Transparency & Shorts Safe-Zone (\`y < 1440\`): NEVER fill an opaque background rectangle! Draw razor-sharp screen-space vector FX and in-world infographic callouts:
+  * **Thought Bubbles & Speech Callouts:** Bold \`#1c1917\` rounded cartoon thought clouds with trailing bubble dots.
+  * **Engineering Measurements & Gauges:** Dimension arrows (\`+5 cm\`, \`90° STRESS\`), load meters/pressure gauges, animated dotted force lines, and blueprint crosshairs.
+  * **Comic Impact Badges & Weather:** Bold starburst badges (\`!\`, \`✔\`, \`🚫\`, \`THUD!\`, \`BANG!\`), 1-frame amber impact flashes, shatter shards, dust bursts, and sweat/tear drops — always leaving \`y >= 1440\` clear for Shorts captions.
+- Declare \`// @actions: ...\` for active pulse/burst/storm states.`,
 };
 
 /**
@@ -280,13 +311,7 @@ export function buildAssetChatPrompt({
     subCategory ? ` * @subCategory ${subCategory}` : '',
     normalizedRole === 'equipment' ? ` * @anchor ${suggestedAnchor}` : ' * @anchor groundWorld',
     normalizedRole === 'equipment' && gripType ? ` * @gripType ${gripType}` : '',
-    normalizedRole === 'background'
-      ? ' * @actions Static, Pan'
-      : normalizedRole === 'overlay'
-      ? ' * @actions Light, Burst, Storm, Pulse'
-      : normalizedRole === 'character'
-      ? ' * @actions Idle, Walk, Run, Fly, Punch, Kick, Heat_Vision'
-      : ' * @actions Idle, Use',
+    ' * @actions Idle // Replace with ONLY comma-separated actions implemented below (omit if static)',
     ` * @tags cutout, vector, ${normalizedRole}, detailed`,
     ' */',
     '// @format: cutout_vector',
@@ -316,10 +341,10 @@ export function buildAssetChatPrompt({
     '',
     '4. STRICT OUTPUT CONTRACT (SO CODE PASTES DIRECTLY INTO STUDIO SANDBOX WITHOUT ERRORS):',
     '- Output ONLY executable top-level JavaScript statements (NO markdown ``` fences, NO explanations before or after, NO outer function() wrapper).',
-    '- Begin with these exact Studio metadata comment headers customized for the asset:',
+    '- Begin with these exact Studio metadata comment headers customized for the asset (and ONLY declare actions you actually animate inside the code):',
     metadataBlock,
-    '- Do NOT redeclare variables Studio already injects into scope (`const ctx`, `let t`, `const scale`, `const action`, `const width`, `const height`, `const groundY`, `const camX`, `const state`, `const anchors`, `const recoilPulse`, `const helpers`). Use distinct local variable names such as `const act = String(action || "idle").toLowerCase();`.',
+    '- Scope Variables Already Injected (DO NOT redeclare with `const`/`let`/`var`): `ctx`, `t`, `scale`, `action`, `viewAngle` (`\'front\'|\'three_quarter\'|\'side\'|\'back\'`), `width`, `height`, `groundY`, `camX`, `state`, `anchors`, `recoilPulse`, `helpers`, plus math helpers `lerp(a, b, p)`, `clamp(v, lo, hi)`, `smoothstep(e0, e1, x)`, `easeOut(p)`, `easeInOut(p)`. Use distinct local names like `const act = String(action || "idle").toLowerCase();` and `const angle = String(viewAngle || state?.viewAngle || "front").toLowerCase();`.',
     '- Wrap every transform/style block inside balanced `ctx.save();` and `ctx.restore();`.',
-    '- Ensure deterministic rendering (compute everything purely from `t`, `camX`, `action`, `scale` — never `Math.random()`).',
+    '- Ensure deterministic rendering (compute everything purely from `t`, `camX`, `action`, `viewAngle`, `scale` — never `Math.random()`).',
   ].join('\n');
 }

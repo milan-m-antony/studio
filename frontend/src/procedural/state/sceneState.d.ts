@@ -171,6 +171,10 @@ export interface SceneActorInstance {
   instanceId: string;
   assetId: string;
   role: 'hero' | 'opponent' | 'companion' | 'crowd' | 'prop' | 'machine';
+  label?: string;
+  action?: string;
+  viewAngle?: 'front' | 'three_quarter' | 'side' | 'back';
+  puppetConfig?: Record<string, unknown>;
   xPct?: number;
   yPct?: number;
   scale?: number;
@@ -228,7 +232,21 @@ export interface SceneShot {
   end: number;
   camera: ShotCameraAngle;
   action: string;
-  bgTheme?: 'forest' | 'market' | 'workshop' | 'arena' | 'cyber' | 'cosmic' | 'mountain' | 'western' | 'ocean' | 'city';
+  bgTheme?:
+    | 'forest'
+    | 'market'
+    | 'workshop'
+    | 'arena'
+    | 'cyber'
+    | 'cosmic'
+    | 'mountain'
+    | 'western'
+    | 'ocean'
+    | 'city'
+    | 'city_street'
+    | 'elevator_lobby'
+    | 'airplane_cabin'
+    | 'office_courtroom';
   bgAssetId?: string;
   visualCue: string;
   captionText: string;
@@ -257,6 +275,9 @@ export interface SceneShot {
   leftScore?: number;
   rightScore?: number;
   camTilt?: number;
+  holdStill?: boolean;
+  tensionHold?: boolean;
+  annotations?: Array<Record<string, unknown>>;
   blueprintSpec?: {
     kind?: string;
     loadedCount?: number;
@@ -310,7 +331,20 @@ export interface ProceduralSceneState {
   companionScale?: number;
   companionPose?: 'auto' | 'standing' | 'kneeling' | 'fallen' | 'mounted';
   twoFriendsMode?: boolean;
-  sceneTheme?: 'forest' | 'arena' | 'cyber' | 'cosmic' | 'workshop' | 'market' | 'western' | 'ocean' | 'city';
+  sceneTheme?:
+    | 'forest'
+    | 'arena'
+    | 'cyber'
+    | 'cosmic'
+    | 'workshop'
+    | 'market'
+    | 'western'
+    | 'ocean'
+    | 'city'
+    | 'city_street'
+    | 'elevator_lobby'
+    | 'airplane_cabin'
+    | 'office_courtroom';
   animalEntrance?: 'auto' | 'jump_in' | 'ambush_leap' | 'stalk';
   heroEntrance?: 'auto' | 'jump_in' | 'dash' | 'walk';
   creatureType?: 'auto' | 'beast' | 'ghost' | 'horse' | 'dog';

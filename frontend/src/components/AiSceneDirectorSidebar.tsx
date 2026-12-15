@@ -9,7 +9,6 @@ import {
   Film,
   Hammer,
   ImagePlus,
-  MessageSquare,
   MessageSquarePlus,
   Music,
   PanelLeftClose,
@@ -19,13 +18,16 @@ import {
   SlidersHorizontal,
   Sparkles,
   Subtitles,
-  Type,
   Undo2,
   Upload,
   Volume2,
   Wrench,
   X,
 } from 'lucide-react';
+import {
+  buildDynamicEditChips,
+  buildDynamicForgeChips,
+} from '../procedural/director/editRouter.js';
 import {
   analyzeUploadedImageForForge,
   buildExternalStoryScriptPrompt,
@@ -132,6 +134,7 @@ interface Props {
   onPatchScene?: (patch: Partial<ProceduralSceneState>) => void;
   onLoadSceneState: (next: ProceduralSceneState, autoExport?: boolean) => void;
   onLoadFiveBulletsDemo?: () => void;
+  onLoadManholeTrapDemo?: () => void;
 }
 
 const MODE_META: Array<{
@@ -148,8 +151,8 @@ const MODE_META: Array<{
     label: 'Story Studio',
     shortLabel: 'Story',
     icon: Clapperboard,
-    tip: 'Pitch a Strange-But-True, history, or science prompt → 4-Act Lit 3D Cutout script + Blueprint X-Ray → 60 FPS Short',
-    placeholder: 'Pitch a Cutout Edutainment Short (e.g. "Why did samurai carry 2 swords?") or paste a script...',
+    tip: 'Pitch any Strange-But-True, history, or engineering topic → 4-Act Lit 3D Cutout YouTube Short @ 60 FPS',
+    placeholder: 'Pitch a YouTube Short idea or paste a script...',
     chips: [],
   },
   {
@@ -157,30 +160,18 @@ const MODE_META: Array<{
     label: 'Edit Video',
     shortLabel: 'Edit',
     icon: SlidersHorizontal,
-    tip: 'Direct Cutout camera cuts, Bean-Puppet acting, #1d4ed8 Blueprint X-Rays, mood & gear',
-    placeholder: 'Edit stage (e.g. "make scene 2 blueprint xray", "half_lid smug", "+ dog")...',
-    chips: [
-      { label: 'Cutout Style', prompt: 'Switch style to edutainment cutout' },
-      { label: 'Blueprint X-Ray', prompt: 'Make scene 2 a blueprint xray pin on a balloon cutaway' },
-      { label: 'Smug Half-Lid', prompt: 'Set sheriff expression to half_lid smug' },
-      { label: 'Zoom In', prompt: 'Zoom In' },
-      { label: 'Bold Captions', prompt: 'Bold Captions' },
-      { label: 'Make 60s', prompt: 'Make it 60 seconds' },
-    ],
+    tip: 'Edit active YouTube Short camera cuts, Puppet acting, #1d4ed8 Blueprint X-Rays, mood & gear',
+    placeholder: 'Describe an edit for your active Short...',
+    chips: [],
   },
   {
     id: 'forge',
     label: 'Forge Gear',
     shortLabel: 'Forge',
     icon: Hammer,
-    tip: 'Forge Cutout Bean Puppets, #1d4ed8 Blueprint X-Ray backdrops & flipX-safe props for the Lit 3D Stage',
-    placeholder: 'Design Cutout asset (e.g. "Ancient Potter Bean Puppet", "Brass Six-Shooter")...',
-    chips: [
-      { label: 'Bean Puppet', prompt: 'Expressive Pill-Body Bean-Character artisan puppet with bold #1c1917 ink outlines' },
-      { label: 'Six-Shooter', prompt: 'Brass and steel six-shooter revolver with bold #1c1917 cutout outline' },
-      { label: '1-Point Town BG', prompt: '1-point perspective cutout frontier town backdrop with clouds and saloon' },
-      { label: 'BANG! Comic FX', prompt: 'Cutout comic starburst BANG exclamation and dust puff overlay FX' },
-    ],
+    tip: 'Forge 4-angle Bean Puppets, Lit 3D sets, #1d4ed8 Blueprint overlays & flipX-safe props',
+    placeholder: 'Describe a Gear, Character, Backdrop, or FX asset to forge...',
+    chips: [],
   },
 ];
 
@@ -301,7 +292,6 @@ export function AiSceneDirectorSidebar({
   onNewChat,
   onPatchScene,
   onLoadSceneState,
-  onLoadFiveBulletsDemo,
 }: Props) {
   const [input, setInput] = useState('');
   const [showJsonPanel, setShowJsonPanel] = useState(false);
@@ -427,76 +417,28 @@ export function AiSceneDirectorSidebar({
   const visibleMessages = messages.filter((m) => m.mode === mode || m.source === 'system');
   const modelChoices = Array.from(new Set(availableModels.filter(Boolean)));
 
-  // Context-aware dynamic quick chips for Story, Edit, and Forge
+  // Story-aware dynamic quick chips (Zero hardcoded demos)
   const dynamicChips = (() => {
     if (mode === 'story') {
       const chips: Array<{ label: string; prompt: string }> = [
-        { label: 'Brainstorm Ideas', prompt: 'Provide 4 original Lit 3D Cutout Edutainment Shorts story ideas' },
-        { label: 'First Wheel Twist', prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: Why the first wheel was invented for pottery, not wagons, with an Act 3 Blueprint X-Ray axle reveal' },
-        { label: 'Archimedes Heat Ray', prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: How Archimedes burned Roman ships with bronze mirrors and a Blueprint X-Ray reflection reveal' },
-        { label: 'Elevator Safety Twist', prompt: 'Create a 45s Lit 3D Cutout Edutainment Short: How Elisha Otis invented the elevator brake and cut the rope live on stage with a Blueprint X-Ray cutaway' },
+        { label: 'Brainstorm Ideas', prompt: 'Brainstorm 4 viral Lit 3D Cutout YouTube Shorts story ideas' },
       ];
-      if (visibleMessages.length > 0 && sceneState.storyTitle && sceneState.storyTitle !== 'Untitled Scene') {
+      if (sceneState.storyTitle && sceneState.storyTitle !== 'Untitled Scene' && (sceneState.sceneShots?.length || 0) > 0) {
         const sequelDur = sceneState.duration >= 15 ? sceneState.duration : 45;
         chips.push({
           label: `Sequel (${sequelDur}s)`,
-          prompt: `Create a ${sequelDur} second Lit 3D Cutout Edutainment sequel to "${sceneState.storyTitle}" in ${sceneState.orientation}`,
+          prompt: `Create a ${sequelDur} second YouTube Short sequel to "${sceneState.storyTitle}" in 9:16`,
         });
       }
       return chips;
     }
 
     if (mode === 'edit') {
-      const chips: Array<{ label: string; prompt: string }> = [
-        { label: 'Cutout Style', prompt: 'Switch style to edutainment cutout' },
-        { label: 'Blueprint X-Ray', prompt: 'Make scene 2 a blueprint xray pin on a balloon cutaway' },
-        { label: 'Half-Lid Smug', prompt: 'Set sheriff expression to half_lid smug' },
-        sceneState.cameraZoom > 1.08
-          ? { label: 'Reset Zoom', prompt: 'Reset zoom' }
-          : { label: 'Zoom In', prompt: 'Zoom In' },
-        sceneState.orientation === '9:16'
-          ? { label: '16:9 Wide', prompt: '16:9 Landscape' }
-          : { label: '9:16 Shorts', prompt: '9:16 Portrait' },
-        sceneState.duration < 50
-          ? { label: 'Make 60s', prompt: 'Make it 60 seconds' }
-          : { label: 'Bold Captions', prompt: 'Bold Captions' },
-      ];
-      return chips.slice(0, 6);
+      return buildDynamicEditChips(sceneState);
     }
 
-    // Forge mode: role-specific + modification chips when a forged asset exists
     const hasRecentForge = visibleMessages.some((m) => Boolean(m.forgedEquipment));
-    const roleChips: Record<ForgeAssetRole, Array<{ label: string; prompt: string }>> = {
-      equipment: [
-        { label: 'Six-Shooter', prompt: 'Brass and steel six-shooter revolver with bold #1c1917 cutout outline' },
-        { label: 'Potter Wheel', prompt: 'Ancient rotating clay pottery wheel prop with #1c1917 ink contour' },
-        { label: 'Slatted Barrel', prompt: 'Oak barrel and crimson balloon analogy prop in cutout vector style' },
-        { label: 'Chalkboard Prop', prompt: 'Saloon chalkboard stand with tally marks in #1c1917 cutout style' },
-      ],
-      character: [
-        { label: 'Artisan Puppet', prompt: 'Pill-body Bean-Character artisan puppet with headband and live blinking eyes' },
-        { label: 'Sheriff Puppet', prompt: 'Bean-Character sheriff puppet with grey mustache, half-lid eyes, and gold star badge' },
-      ],
-      background: [
-        { label: '1-Point Frontier', prompt: '1-point perspective cutout desert frontier street with General Store, clouds, and mesas' },
-        { label: 'Cutout Workshop', prompt: '1-point perspective ancient pottery studio workshop with warm timber and glowing sky' },
-      ],
-      overlay: [
-        { label: 'BANG! Comic Burst', prompt: 'Transparent cutout BANG! starburst and cartoon smoke puffs' },
-        { label: 'Glass Shatter FX', prompt: 'Transparent green/amber shard explosion and desert dust motes overlay' },
-        { label: 'Blueprint Callout', prompt: 'Transparent #1d4ed8 blueprint force arrows and stress ring overlay' },
-      ],
-    };
-    const base = roleChips[forgeRole] || roleChips.equipment;
-    if (hasRecentForge) {
-      return [
-        { label: 'Make Red', prompt: 'Make it red' },
-        { label: 'Scale 1.25x', prompt: 'Make it bigger' },
-        { label: 'Add Glow', prompt: 'Add neon glow' },
-        base[0],
-      ];
-    }
-    return base;
+    return buildDynamicForgeChips(sceneState, forgeRole, hasRecentForge);
   })();
 
   const handleSelectForgeImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1077,11 +1019,9 @@ export function AiSceneDirectorSidebar({
                               {(
                                 [
                                   ['enableVoiceover', 'Voice', Volume2, 'Kokoro-82M Apache-2.0 male narration + Faster-Whisper word sync'],
-                                  ['enableMusic', 'Music', Music, 'Copyright-free background soundtrack + beat-matched ZzFX sound effects'],
-                                  ['enableCaptions', 'Captions', Subtitles, 'Kinetic word-by-word subtitles rendered directly into the video'],
-                                  ['enableTitleOverlay', 'Title', Type, 'Bold opening title banner card shown at the start of the video'],
-                                  ['enableSpeechBubbles', 'Bubbles', MessageSquare, 'Comic speech bubbles shown above characters on dialogue scenes'],
-                                  ['autoExportMp4', 'Auto .MP4', Film, 'Automatically export & save final .MP4 to Gallery right after rendering'],
+                                  ['enableMusic', 'Music', Music, 'Copyright-free background soundtrack + beat-matched SFX'],
+                                  ['enableCaptions', 'Captions', Subtitles, 'Kinetic bold Shorts subtitles synced to narration'],
+                                  ['autoExportMp4', 'Auto .MP4', Film, 'Automatically export & save final 9:16 .MP4 to Gallery right after rendering'],
                                 ] as const
                               ).map(([key, label, Icon, tip]) => {
                                 const active = automation[key];
@@ -1097,10 +1037,6 @@ export function AiSceneDirectorSidebar({
                                             ? { musicEnabled: nextVal }
                                             : key === 'enableCaptions'
                                             ? { captionEnabled: nextVal }
-                                            : key === 'enableTitleOverlay'
-                                            ? { titleOverlayEnabled: nextVal }
-                                            : key === 'enableSpeechBubbles'
-                                            ? { speechBubblesEnabled: nextVal }
                                             : {};
                                         if (Object.keys(scenePatchMap).length > 0) {
                                           if (onPatchScene) {
@@ -1122,25 +1058,6 @@ export function AiSceneDirectorSidebar({
                                   </WarmTooltip>
                                 );
                               })}
-                              <WarmTooltip
-                                content="Code Engine AI Diorama: uses Gemini/Ollama ($0 extra) to generate bespoke interactive props & actions for your exact script"
-                                side="top"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setAutomation((a) => ({ ...a, enableAiStage: a.enableAiStage === false }))
-                                  }
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                                    automation.enableAiStage !== false
-                                      ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                      : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                                  }`}
-                                >
-                                  <Code2 className="h-2.5 w-2.5" />
-                                  <span>AI Diorama</span>
-                                </button>
-                              </WarmTooltip>
                               <WarmTooltip
                                 content="Animation + Bold Text + Music/SFX preset with Voiceover OFF (viral Shorts style)"
                                 side="top"
@@ -1436,7 +1353,7 @@ export function AiSceneDirectorSidebar({
                         })()}
 
                         <div className="grid grid-cols-2 gap-1.5">
-                          <WarmTooltip content="Open forged item in Stick-Man Action Sandbox" side="top" className="flex">
+                          <WarmTooltip content="Open forged item in Cutout Puppet Sandbox" side="top" className="flex">
                             <button
                               type="button"
                               onClick={() => onOpenSandboxWithForge(msg.forgedEquipment!)}
@@ -1623,18 +1540,6 @@ export function AiSceneDirectorSidebar({
         )}
 
         <div className="flex flex-wrap gap-1">
-          {mode === 'story' && onLoadFiveBulletsDemo && (
-            <WarmTooltip content="Load Lit 3D Cutout Shorts sample: Why Cowboys Only Loaded 5 Bullets (1080×1920 @ 60fps)" side="top">
-              <button
-                type="button"
-                disabled={isExporting || busy}
-                onClick={onLoadFiveBulletsDemo}
-                className="rounded-full border border-amber-400/60 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-[#F5CE4E] hover:bg-amber-500/25 transition-colors disabled:opacity-45"
-              >
-                5-Bullets Demo
-              </button>
-            </WarmTooltip>
-          )}
           {dynamicChips.map((chip) => (
             <WarmTooltip key={chip.label} content={`Run "${chip.prompt}"`} side="top">
               <button

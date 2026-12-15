@@ -5,6 +5,14 @@ import {
   getAssetCatalog,
   getRagReferenceAssetIds,
   parseBaseCategoryName,
+  PUPPET_ACTION_LIBRARY,
+  PUPPET_BEARD_PRESETS,
+  PUPPET_BROW_PRESETS,
+  PUPPET_EYE_PRESETS,
+  PUPPET_HAIR_STYLES,
+  PUPPET_HATS,
+  PUPPET_OUTFITS,
+  resolveEquipmentPuppetSlot,
   sanitizeCustomDrawCode,
   saveCustomAsset,
   stripRedeclaredScopeParams,
@@ -193,6 +201,24 @@ const SCRIPT_SCHEMA = {
               headDroop: { type: 'number' },
               shoulderSlump: { type: 'number' },
               breathingPace: { type: 'number' },
+            },
+          },
+          puppetConfig: {
+            type: 'object',
+            properties: {
+              role: { type: 'string' },
+              outfit: { type: 'string' },
+              hat: { type: 'string' },
+              hair: { type: 'string' },
+              beard: { type: 'string' },
+              eyeStyle: { type: 'string' },
+              browStyle: { type: 'string' },
+              equipment: { type: 'string' },
+              viewAngle: { type: 'string', enum: ['front', 'three_quarter', 'side', 'back'] },
+              customHeadAssetId: { type: 'string' },
+              customTorsoAssetId: { type: 'string' },
+              customHipAssetId: { type: 'string' },
+              customHandAssetId: { type: 'string' },
             },
           },
         },
@@ -1692,10 +1718,11 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       });
 
       const ideasPrompt = [
-        'You are Creative Story Brainstormer for Studio, a "2D Cartoon in a Lit 3D World" animation generator specializing in high-retention YouTube Shorts and stylized storytelling.',
-        'Generate 4 original, high-retention 9:16 short-film story ideas tailored to the user request using proven viral Shorts hooks (0-2s open-loop curiosity gap, 2-3s escalating visual beats, emotional/twist payoff, seamless loop potential).',
-        'Keep each synopsis and prompt concise (1 crisp sentence, max 20 words, zero generic filler clichés).',
-        'For each idea provide: title, synopsis, prompt, sceneTheme (forest|western|city|arena|cyber|cosmic), template (rescue|chase|standoff|discovery), fps (24|30|60), duration (15, 30, or 60).',
+        'You are Creative Story Brainstormer for Studio — a Ricks Clips style "2D Cartoon in a Lit 3D World" YouTube Shorts generator.',
+        'NICHE & FORMULA: Brainstorm 4 viral 9:16 YouTube Shorts in the "Hidden Engineering, Clever Loopholes, Weird History & Everyday Design Traps" genre ("Why...", "How...", "The Genius Reason...").',
+        'Each idea must follow: (0-2s Frame-1 curiosity hook -> Rule-of-Three comedic character skit -> Act 3 #1d4ed8 Blueprint X-Ray mechanical/science reveal -> punchy karma twist).',
+        'Keep each synopsis and prompt concise (1 crisp sentence, max 20 words). NEVER invent generic cyberpunk/voxel/dragon clichés unless requested.',
+        'For each idea provide: title, synopsis, prompt, sceneTheme (city|western|workshop|market|forest), template (discovery|standoff|chase|rescue), fps (60), duration (45 or 60).',
         'Return valid JSON: { "reply": "...", "ideas": [ ... ] }.',
       ].join('\n');
 
@@ -1722,9 +1749,17 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
         .map((item) => {
           const themeText = String(item.sceneTheme || '').toLowerCase();
           const sceneTheme =
-            themeText === 'arena' || /fight|combat|ring|battle/.test(themeText)
+            themeText === 'western' || /cowboy|sheriff|saloon|frontier|revolver/.test(themeText)
+              ? 'western'
+              : themeText === 'city' || /city|street|elevator|airplane|office|manhole/.test(themeText)
+              ? 'city'
+              : themeText === 'workshop' || /workshop|lab|engineer|inventor|factory/.test(themeText)
+              ? 'workshop'
+              : themeText === 'market' || /market|bazaar|town|shop/.test(themeText)
+              ? 'market'
+              : themeText === 'arena' || /fight|combat|ring|battle/.test(themeText)
               ? 'arena'
-              : themeText === 'cyber' || /cyber|neon|city|sci-fi/.test(themeText)
+              : themeText === 'cyber' || /cyber|neon|sci-fi/.test(themeText)
               ? 'cyber'
               : themeText === 'cosmic' || /space|cosmic|alien|galaxy|star/.test(themeText)
               ? 'cosmic'
@@ -1826,13 +1861,24 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       ms: Number((performance.now() - tStart).toFixed(1)),
     });
 
+    const proposalPromptLow = String(prompt || '').toLowerCase();
+    const relevantCatalogAssets = catalog.filter((a) => {
+      const toks = `${a?.name || ''} ${(a?.tags || []).join(' ')}`
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 4 && !['custom', 'asset', 'character', 'equipment', 'background', 'overlay', 'prop', 'world', 'cutout', 'ricks'].includes(w));
+      return toks.some((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(proposalPromptLow));
+    });
+
     const systemPrompt = [
-      'You are Story Architect for Studio — an Animated Edutainment Shorts engine running "2D Cartoon in a Lit 3D World" (Three.js lit 3D biome sets + CanvasTexture Pill-Body Bean Puppets + #1d4ed8 Blue Blueprint X-Ray reveals).',
-      'GENRE & FORMULA: Structure concepts around the 4-Act Viral Edutainment Short formula: (1) 0-4s Curiosity Hook -> (2) Comedic Character Skit & Crowd Reaction -> (3) Blueprint / X-Ray "Aha!" Science or History Reveal -> (4) Punchy Twist Ending.',
-      'SCRIPT FIDELITY RULE: If the user provides specific story beats, characters, plot sequence, or script text, preserve their EXACT characters, setting, title idea, and sequence of events faithfully — NEVER substitute an unrelated story or cliché.',
-      `Choose template from: ${STORY_TEMPLATES.join(', ')}, sceneTheme from: western, forest, city, workshop, market, arena, cyber, cosmic, and musicStyle from: ${MUSIC_STYLES.join(', ')}.`,
-      'Choose ALWAYS optimal fps: 60 for smooth Lit 3D Cutout Edutainment Shorts (use 24 only if noir/horror explicitly requires it) and Moods: ' + VALID_MOODS.join(', ') + '. Orientations: 9:16, 16:9.',
-      `ASSET MATCH RULE: Pick fitting character, weapon/equipment, prop, companion, or background IDs from the Library whenever they enhance THIS story (leave [] only when all-new custom assets should be forged): ${catalog.map((a) => `${a.id} (${a.name})`).join(', ')}`,
+      'You are Story Architect for Studio — a Ricks Clips style Animated YouTube Shorts engine running "2D Cartoon in a Lit 3D World" (Three.js lit 3D sets + Multi-Angle Pill-Body Bean Puppets + #1d4ed8 Blue Blueprint X-Ray reveals).',
+      'NICHE & FORMULA: Build around 4-Act Viral Edutainment Shorts ("Hidden Engineering, Clever Loopholes, Weird History & Everyday Design Traps"): (1) 0-2s Frame-1 Curiosity Hook -> (2) Rule-of-Three Comedic Character Skit & Crowd Reaction -> (3) Blueprint / X-Ray "Aha!" Mechanical or Science Reveal -> (4) Ironic Karma Twist Ending.',
+      'SCRIPT & GENRE FIDELITY RULE: Preserve the user\'s EXACT topic, characters, and setting faithfully. NEVER invent unrelated cyberpunk/voxel/dragon/pirate clichés unless the user explicitly asked for them!',
+      `Choose template from: ${STORY_TEMPLATES.join(', ')}, sceneTheme from: city, western, workshop, market, forest, arena, cyber, cosmic, and musicStyle from: ${MUSIC_STYLES.join(', ')}.`,
+      'Choose ALWAYS fps: 60 and orientation: "9:16" for vertical YouTube Shorts. Moods: ' + VALID_MOODS.join(', ') + '.',
+      relevantCatalogAssets.length > 0
+        ? `ASSET MATCH RULE: Only pick matching IDs from this story-relevant list (leave [] if using default Multi-Angle Bean Puppets): ${relevantCatalogAssets.map((a) => `${a.id} (${a.name})`).join(', ')}`
+        : 'ASSET MATCH RULE: Return suggestedAssetIds: [] so Studio uses Multi-Angle Bean Puppets & Lit 3D sets automatically.',
       'Return valid JSON matching { title, synopsis, template, sceneTheme, storyLayout, metaphorTheme, chiaroscuroMode, leftLabel, rightLabel, musicStyle, mood, fps, orientation, duration, suggestedAssetIds, reply }.',
     ].join('\n');
 
@@ -1893,12 +1939,8 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       !/\b(rain|storm|downpour|monsoon|wet|ghost|zombie|halloween|haunted)\b/i.test(promptStr)
         ? 'sunset_isolation'
         : rawMood;
-    const fpsNum = Number(parsed?.fps);
-    const fps = fpsNum === 24 ? 24 : 60;
-    const orientation =
-      parsed?.orientation === '16:9' || parsed?.orientation === '9:16'
-        ? parsed.orientation
-        : currentState?.orientation || '9:16';
+    const fps = 60;
+    const orientation = '9:16';
     const storyTextLower = `${aiTitle} ${aiSynopsis} ${prompt}`.toLowerCase();
     const resolvedProposalTheme =
       /\b(cowboy|western|outlaw|outlaws|gunslinger|saloon|frontier|dusty\s+trail|horseback)\b/.test(storyTextLower)
@@ -2055,6 +2097,75 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
   }
 }
 
+export function autoDressPuppetForSceneText(sceneText, catalog = null) {
+  const txt = String(sceneText || '').toLowerCase();
+  const catList = Array.isArray(catalog) ? catalog : getAssetCatalog() || [];
+  const cfg = {
+    outfit: 'default',
+    hat: 'none',
+    hair: 'short',
+    beard: 'none',
+    eyeStyle: 'normal',
+    browStyle: 'neutral',
+    equipment: '',
+    viewAngle: 'three_quarter',
+  };
+
+  if (/\b(cowboy|sheriff|gunslinger|western|frontier|saloon)\b/.test(txt)) {
+    cfg.outfit = /\bsheriff\b/.test(txt) ? 'sheriff_coat' : /\boutlaw|bandit\b/.test(txt) ? 'outlaw_duster' : 'cowboy_vest';
+    cfg.hat = 'cowboy';
+    cfg.beard = /\bsheriff\b/.test(txt) ? 'sheriff_stash' : 'stubble';
+  } else if (/\b(engineer|inspector|manhole|blueprint|construction)\b/.test(txt)) {
+    cfg.outfit = 'engineer_vest';
+    cfg.hat = 'hard_hat';
+    cfg.equipment = 'blueprint_roll';
+  } else if (/\b(scientist|inventor|doctor|lab|experiment)\b/.test(txt)) {
+    cfg.outfit = 'lab_coat';
+    cfg.hair = 'spiky';
+    cfg.equipment = 'clipboard';
+  } else if (/\b(mayor|president|executive|boss|ceo|rich)\b/.test(txt)) {
+    cfg.outfit = 'tuxedo';
+    cfg.hat = 'top_hat';
+    cfg.beard = 'mustache';
+  } else if (/\b(king|queen|royal|emperor|monarch|princess)\b/.test(txt)) {
+    cfg.outfit = /\bprincess|queen\b/.test(txt) ? 'dress' : 'royal_robe';
+    cfg.hat = 'crown';
+  } else if (/\b(woman|lady|girl|bride|waitress)\b/.test(txt)) {
+    cfg.outfit = 'dress';
+    cfg.hair = 'long';
+  } else if (/\b(knight|guard|warrior|soldier)\b/.test(txt)) {
+    cfg.outfit = 'knight_armor';
+    cfg.hat = 'helmet';
+  } else if (/\b(driver|mechanic|worker|plumber|builder)\b/.test(txt)) {
+    cfg.outfit = 'worker_overalls';
+    cfg.hat = 'cap';
+    cfg.equipment = 'wrench';
+  } else if (/\b(captain|pilot|sailor|pirate)\b/.test(txt)) {
+    cfg.outfit = 'captain_coat';
+    cfg.beard = 'goatee';
+  } else if (/\b(judge|lawyer|court)\b/.test(txt)) {
+    cfg.outfit = 'suit_tie';
+    cfg.equipment = 'gavel';
+  } else if (/\b(chef|cook|baker|barber)\b/.test(txt)) {
+    cfg.outfit = 'apron';
+  }
+
+  let merged = { ...cfg };
+  for (const asset of catList) {
+    if (!asset || !asset.drawCode) continue;
+    const kwText = `${asset.name || ''} ${asset.subCategory || ''} ${(asset.tags || []).join(' ')}`.toLowerCase();
+    const words = kwText.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+    const matchesScene = words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(txt));
+    if (!matchesScene) continue;
+    if ((asset.assetRole || 'equipment') === 'equipment') {
+      merged = resolveEquipmentPuppetSlot(asset, merged);
+    } else if (asset.assetRole === 'character' && asset.puppetConfig && typeof asset.puppetConfig === 'object') {
+      merged = { ...merged, ...asset.puppetConfig };
+    }
+  }
+  return merged;
+}
+
 /**
  * Mode 1 Step B (Story Studio): Expand an approved story proposal into script + synced captions.
  */
@@ -2108,6 +2219,26 @@ export async function buildScriptWithAI(proposal, options = {}) {
       ms: Number((performance.now() - tStart).toFixed(1)),
     });
 
+    const catalogList = getAssetCatalog() || [];
+    const customEquipList = catalogList
+      .filter((a) => (a.assetRole || 'equipment') === 'equipment' && Boolean(a.drawCode))
+      .slice(0, 12)
+      .map((a) => `${a.id} ("${a.name}", anchor=${a.anchor})`);
+    const composedCharsList = catalogList
+      .filter((a) => a.assetRole === 'character' && a.puppetConfig)
+      .slice(0, 8)
+      .map((a) => `${a.id} ("${a.name}")`);
+    const wardrobeInventory = [
+      `Outfits: ${PUPPET_OUTFITS.join(', ')}`,
+      `Hats: ${PUPPET_HATS.join(', ')}`,
+      `Hair: ${PUPPET_HAIR_STYLES.join(', ')}`,
+      `Eyes: ${PUPPET_EYE_PRESETS.join(', ')}`,
+      `Beards: ${PUPPET_BEARD_PRESETS.join(', ')}`,
+      `Standard Actions (use in scene "action"): ${PUPPET_ACTION_LIBRARY.join(', ')}`,
+      customEquipList.length ? `Saved Library Equipment Sockets: ${customEquipList.join('; ')}` : '',
+      composedCharsList.length ? `Saved Composed Characters: ${composedCharsList.join('; ')}` : '',
+    ].filter(Boolean).join('\n');
+
     const parsed = await callOllamaStructured(
       baseUrl,
       model,
@@ -2115,11 +2246,12 @@ export async function buildScriptWithAI(proposal, options = {}) {
         {
           role: 'system',
           content: [
-            `Direct a high-retention ${cueTarget}-scene Animated Edutainment Short in Lit 3D Cutout Puppet style spanning 0 to ${dur}s (built so viewers do NOT swipe away on Frame 1).`,
-            '4-ACT EDUTAINMENT STRUCTURE: Act 1 (0-4s Curiosity Hook) -> Act 2 (Comedic Bean-Puppet Skit & Crowd Reaction) -> Act 3 (Blue Blueprint / X-Ray "Aha!" Mechanical or Scientific Cutaway using camera "blueprint_xray") -> Act 4 (Punchy Twist Finale).',
-            '- Rapid Visual Pacing: Alternate shot cameras across (' + validCams.join(', ') + ') every 1.8s–4.5s with dolly zooms (zoomStart/zoomEnd), Dutch closeups, impact shakes, and per-scene bgTheme switches. Use camera "blueprint_xray" for at least ONE scene in Act 3 (~60–78% through the video) to reveal the mechanical/scientific "Aha!" twist.',
-            `- Sentence Length & Decoupled Narration Clarity: Write ${targetWordsPerScene} (~${Math.round(dur * 2.4)} words total across all ${cueTarget} scenes) so Kokoro-82M speech fills the ENTIRE ${dur}s duration cleanly without an early silent gap. Keep visual stage directions strictly in "visualCue", never inside "narration".`,
-            '- Story Quality: Name concrete physical props, expressions (smug squint, half-lid eyes, bouncing laugh, crying tears, shock drop), and Starred Library assets. ZERO cliché filler ("chaos ensues", "hangs in the balance").',
+            `Direct a high-retention ${cueTarget}-scene Animated Edutainment Short in Lit 3D Cutout Multi-Angle Puppet style spanning 0 to ${dur}s (45-65s sweet spot, ~115-160 words, built for "Hidden Engineering, Clever Loopholes & Everyday Design Traps").`,
+            '4-ACT NICHE FORMULA: Act 1 (0-2s Frame-1 mid-action Curiosity Hook: 8-12 words, ZERO greetings) -> Act 2 (Rule-of-Three Comedic Escalation with causal bridges "but", "until", "so" and ~0.25s punchline pauses) -> Act 3 (~55-75% In-World Explanation directly inside the active 3D set using projected thought bubbles, dimension callouts, stress arrows "+5 cm / 90° STRESS", and floating badges "!", "✔", "🚫", "THUD!" — ZERO dry ending comparison cards) -> Act 4 (Big Visual Payoff + 1-2s Ironic Karma Callback Twist cutting abruptly on a seamless loop bridge back into Scene 1 with ZERO goodbye/outro).',
+            '- Continuous Camera + Move-Hold + 5-Frame Whip-Pan: Alternate shot cameras across (' + validCams.join(', ') + ') every 1.8s–4.5s with continuous push-in/orbit + crisp 0.25s punchline holds, 5-frame whip-pan transitions on cuts, and per-scene bgTheme switches (city_street, ocean_ship, military_camp, classroom_hall, factory_lab, elevator_lobby, airplane_cabin, office_courtroom, western, workshop).',
+            `- Sentence Length & Decoupled Narration Clarity: Write ${targetWordsPerScene} (~${Math.round(Math.max(115, Math.min(165, dur * 2.4)))} words total) so Kokoro-82M speech (1-3 word safe-zone captions via faster-whisper) fills the ${dur}s timeline cleanly without trailing silence. Keep stage cues strictly in "visualCue", never inside "narration".`,
+            '- Multi-Angle Auto-Dressing & Unified Action Library: Auto-dress characters per scene inside optional `puppetConfig` (picking matching `outfit`, `hat`, `hair`, `beard`, `eyeStyle`, `browStyle`, `viewAngle`, `equipment`, OR matching `customHeadAssetId` / `customTorsoAssetId` / `customHipAssetId` / `customHandAssetId` from Saved Library Equipment below) and pick concrete storytelling gestures (`Point`, `Wave`, `Shrug`, `Facepalm`, `Think`, `CrossArms`, `Clap`, `Laugh`, `Shock`, `Cry`, `Sit`, `Crouch`, `Kneel`, `LieDown`, `Aim`, `Shoot`, `Slash`, `Throw`) for `action`:',
+            wardrobeInventory,
             /\bstickman\s+only\b/i.test(String(proposal?.prompt || ''))
               ? ''
               : 'ALSO specify "neededAssets": 5 to 8 rich custom 2D assets tailored specifically to THIS story (1 environment/world or landmark, 2–3 characters/companions/rivals, 2–3 signature props/objects/items/vehicles mentioned in the script, and 1 weather/atmosphere overlay FX) with detailed "visualPrompt" descriptions so rich multi-layered characters, props & worlds fill every scene.',
@@ -2183,6 +2315,14 @@ export async function buildScriptWithAI(proposal, options = {}) {
       if (Number.isFinite(Number(s?.leftScore))) sceneItem.leftScore = Number(s.leftScore);
       if (Number.isFinite(Number(s?.rightScore))) sceneItem.rightScore = Number(s.rightScore);
       if (s?.emotion && typeof s.emotion === 'object') sceneItem.emotion = s.emotion;
+      const autoWardrobe = autoDressPuppetForSceneText(
+        `${proposal?.title || ''} ${text} ${sceneItem.visualCue}`,
+        catalogList
+      );
+      sceneItem.puppetConfig =
+        s?.puppetConfig && typeof s.puppetConfig === 'object'
+          ? { ...autoWardrobe, ...s.puppetConfig }
+          : autoWardrobe;
       return sceneItem;
     });
     const neededAssets = Array.isArray(parsed?.neededAssets)
@@ -2377,16 +2517,18 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
 
     const systemPrompt = useCloud
       ? [
-          'You are an expert HTML5 Canvas Cutout Vector & Bean Puppet artist for Studio (OverSimplified / Animated Shorts style).',
+          'You are an expert HTML5 Canvas Cutout Vector & Multi-Angle Face Kit Puppet artist for Studio (Ricks / OverSimplified Animated Shorts style).',
           `Target assetRole: "${roleHint}" (equipment | character | background | overlay).`,
           roleHint === 'background'
-            ? 'CUTOUT 1-POINT PERSPECTIVE BACKGROUND CONTRACT: Draw across overshoot bounds (-width*0.45 .. width*1.45, -height*0.35 .. height*1.35) using `width`, `height`, `groundY`, `camX`, `t`, `scale`, `ctx`. Build 4 crisp perspective layers: (1) bright/moody gradient sky + warm horizon sun glow + sculpted multi-puff cumulus clouds (`rgba(226,214,198,0.88)` base + cream puffs); (2) far mountain ridges & directional shaded mesas/skylines (`camX * 0.14`); (3) perspective side buildings/landmarks angled toward vanishing point (`camX * 0.42`) with `#1c1917` bold ink outlines, plank grooves, lit gridded windows, hanging porch lanterns, and foreground crates/barrels; (4) converging vanishing-point dirt road / street / boardwalk floor below `groundY` + drifting dust.'
+            ? 'CUTOUT 1-POINT PERSPECTIVE & LIT 3D COMPATIBLE BACKDROP CONTRACT: Draw across overshoot bounds (-width*0.45 .. width*1.45, -height*0.35 .. height*1.35) using `width`, `height`, `groundY`, `camX`, `t`, `scale`, `ctx`. Build 4 crisp depth layers with toon `#0f172a`/`#1c1917` dark edge seams, sculpted cumulus clouds, atmospheric haze, directional lit/shadow faces, and `#1d4ed8` Blue Blueprint schematic support above `y < 1440`.'
             : roleHint === 'overlay'
-            ? 'For overlay FX or Blueprint X-Ray diagrams, draw transparently across `(0..width, 0..height)` using `width`, `height`, `groundY`, `camX`, `t`, `scale`, `ctx` with bold `#1c1917` ink comic bursts, smoke puffs, shatter shards, OR `#1d4ed8` blueprint overlays.'
-            : 'For character/prop, (0,0) is ground contact (for character/groundWorld) or wrist/grip center (for primaryGrip). Draw upward cleanly into negative Y (`-65*scale` to `-145*scale`) with bold `#1c1917` dark ink outlines (`3.5*scale`–`5*scale`), rounded capsule bodies / oversized expressive round heads, 2-joint stick limbs (`round` caps), blinking eyes, animated brows/mouths, and clean horizontal `flipX`-safe (+X rightward) geometry — NEVER upside down when mirrored left!',
-          'Variables in scope: `ctx`, `scale`, `t`, `anchors`, `state`, `action`, `recoilPulse`, `width`, `height`, `groundY`, `camX`, `spring`, `tween`, `noise1D`, `glowCtx`, `drawRimLight`, `helpers`. NEVER redeclare these parameter names.',
-          'ACTION SELECTION & CODE IDIOM: Normalize `const act = String(action || state?.action || "idle").toLowerCase();` and animate EVERY declared `// @actions: ...` strictly from `t` (e.g. blinking eyes every ~3s, walking gait, smug squint, bouncing jaw laugh, recoil flash). Emulate the bold-outlined Cutout craft of any ★ STARRED reference examples above whenever provided.',
-          referenceExamples ? `STUDY THESE ★ STARRED CUTOUT LIBRARY REFERENCES (match their exact proportions, #1c1917 outline weight, & animation idiom):\n${referenceExamples}` : '',
+            ? 'SCREEN-SPACE & IN-WORLD INFOGRAPHIC FX CONTRACT: Draw transparently across `(0..width, 0..height)` using `width`, `height`, `groundY`, `camX`, `t`, `scale`, `ctx` with bold `#1c1917` thought bubbles, engineering dimension callouts/gauges, comic badges (`!`, `✔`, `🚫`, `THUD!`), smoke puffs, or scatter bursts keeping bottom caption zone (`y >= 1440`) clear.'
+            : roleHint === 'character'
+            ? 'MULTI-ANGLE FACE KIT CHARACTER & SOCKET CONTRACT: Origin (0,0) = feet on ground (`groundWorld`); draw upward matching socket heights `hipWorld` (`-38*scale`), `torsoWorld` (`-60*scale`), `headWorld` (`-82*scale`). Circular/oval head (`#fafaf9`) with curved bottom crescent chin shadow (`rgba(15,23,42,0.14)`), TWO SOLID BLACK OVAL EYES (white sclera ONLY on extreme shock/scream), NO NOSE, short crisp brows, small expressive mouth, and ~3s eye blinking from `t`. Limb strokes = `0.06 * H`, hands = SOLID BALLS OF INK (NO fingers!), bold `#1c1917` outlines, plus MANDATORY 4-ANGLE SUPPORT: read `const angle = String(typeof viewAngle !== "undefined" ? viewAngle : state?.viewAngle || helpers?.viewAngle || "front").toLowerCase();` rendering `front`, `three_quarter`, `side`, and `back` (ZERO face/eyes/mouth, full back hair/hat & back seams on `back`). Support gestures like Point, Wave, Shrug, Think, Laugh, Shock, Aim, Shoot cleanly.'
+            : 'SOCKET-FITTED EQUIPMENT CONTRACT: Studio fits your asset directly onto Base Character sockets (`headWorld` hats/hair, `torsoWorld` dresses/coats/armor, `hipWorld` holsters/scabbards/belts, `primaryGrip` weapons/tools, or dual-anchor `hipWorld` + `primaryGrip` using `anchors.hipLocal` / `anchors.gripLocal` & `state.isWeaponDrawn` so holstered weapons rest at hip on Idle/Walk and snap to hand on Aim/Shoot!). Match `#1c1917` ink outlines (`3.5*scale`–`5*scale`), handle `viewAngle` (`front|three_quarter|side|back`), draw +X rightward for `flipX` safety (NEVER upside down!), and react to `Idle`, `Walk`, `Aim`, `Shoot`.',
+          'Variables already injected in scope (DO NOT redeclare): `ctx`, `scale`, `t`, `anchors`, `state`, `action`, `viewAngle`, `recoilPulse`, `width`, `height`, `groundY`, `camX`, `spring`, `tween`, `noise1D`, `lerp`, `clamp`, `smoothstep`, `easeOut`, `easeInOut`, `glowCtx`, `drawRimLight`, `helpers`.',
+          'MANDATORY HEADER & ACTIONS: Start `drawCode` with `// @format: cutout_vector` and `// @actions: ...` listing ONLY the exact tailored actions implemented cleanly via `act` in your code (NEVER emit hardcoded superhero actions unless requested). Normalize `const act = String(action || state?.action || "idle").toLowerCase();` and animate EVERY declared action clearly.',
+          referenceExamples ? `STUDY THESE ★ STARRED CUTOUT LIBRARY REFERENCES:\n${referenceExamples}` : '',
           `Valid categories: ${ASSET_CATEGORIES.join(', ')}.`,
           prevCodeContext,
           'Return valid JSON: { "name": "...", "assetRole": "...", "category": "...", "subCategory": "...", "anchor": "...", "gripType": "...", "tags": [...], "description": "...", "reasoning": "...", "drawCode": "..." }.',
@@ -2394,13 +2536,13 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
           .filter(Boolean)
           .join('\n')
       : [
-          'You are a Studio Cutout Vector Animator for local Ollama inference.',
+          'You are a Studio Multi-Angle Face Kit Cutout Vector Animator for local Ollama inference.',
           `Target assetRole: "${roleHint}" (equipment | character | background | overlay).`,
           roleHint === 'background' || roleHint === 'overlay'
             ? 'Fill canvas overshoot `-width*0.3..width*1.3` using `width`, `height`, `groundY`, `camX`, `t`, `scale`, `ctx`. Keep Cutout `#1c1917` bold ink outlines, sculpted clouds, and 1-point perspective depth.'
-            : 'Pill-Body / Bean Cutout Style: origin `(0,0)` at feet (character/groundWorld) or hand grip (+X rightward for weapons, never rotated upside down). Use bold `#1c1917` outlines (`3*scale`–`5*scale`), `roundRect`/`ellipse`/`arc` shapes, 2-joint round-capped limbs, and `t`-driven blinking/acting.',
-          'Variables in scope: `ctx`, `scale`, `t`, `anchors`, `state`, `action`, `recoilPulse`, `width`, `height`, `groundY`, `camX`, `helpers`. NEVER redeclare them.',
-          'Emit `// @actions: ...` cleanly matching the object, normalize `const act = String(action || state?.action || "idle").toLowerCase();`, wrap in `ctx.save(); ... ctx.restore();`, NO markdown fences.',
+            : 'Multi-Angle Face Kit Cutout Style: origin `(0,0)` at feet (character) or hand grip (+X rightward, flipX-safe). Head `H=108*scale` with curved bottom crescent chin shadow, solid black oval eyes, zero nose, `0.06*H` limbs, solid ink ball hands (no fingers), support `viewAngle` (`front|three_quarter|side|back`), and `t`-driven blinking/snappy action animation.',
+          'Variables in scope (DO NOT redeclare): `ctx`, `scale`, `t`, `anchors`, `state`, `action`, `viewAngle`, `recoilPulse`, `width`, `height`, `groundY`, `camX`, `lerp`, `clamp`, `smoothstep`, `easeOut`, `easeInOut`, `helpers`.',
+          'ALWAYS start `drawCode` with `// @format: cutout_vector` and `// @actions: ...` (ONLY actions actually animated below), handle `viewAngle` (`front|three_quarter|side|back` with zero face on `back`), wrap in `ctx.save(); ... ctx.restore();`, NO markdown fences.',
           referenceExamples ? `★ STARRED REFERENCE EXAMPLE:\n${referenceExamples}` : '',
           `Valid categories: ${ASSET_CATEGORIES.join(', ')}.`,
           prevCodeContext,
@@ -2495,6 +2637,12 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
     if (requestedNewActions.length > 0) {
       candidateCode = injectActionsIntoDrawCode(candidateCode, requestedNewActions);
       verifyForgeCode(candidateCode);
+    }
+
+    // Guarantee top `// @actions:` header matches any detected actions (including regex .test() actions)
+    const detectedAfterForge = extractActionsFromDrawCode(candidateCode);
+    if (!/^\s*(?:\/\/|\*)\s*@(?:actions?|states?)\s*:/im.test(candidateCode) && detectedAfterForge.length > 0) {
+      candidateCode = `// @format: cutout_vector\n// @actions: ${detectedAfterForge.join(', ')}\n${candidateCode}`;
     }
 
     const forgeLabelText = `${userMsg} ${parsed.name || ''}`;
@@ -2659,6 +2807,13 @@ export function retrieveCategorizedReferences(subjectCategory, roleHint, subject
     }
   }
 
+  const isModernRefCode = (asset) => {
+    const code = String(asset?.drawCode || '');
+    if (!code) return false;
+    if (/@format:\s*(?:cutout_25d|layered_25d)\b/i.test(code)) return false;
+    if ((asset.assetRole || 'equipment') === 'character' && !/\bviewAngle\b/.test(code)) return false;
+    return true;
+  };
   const starredSet = new Set(getRagReferenceAssetIds());
   const starredOnly = catalog.filter(
     (a) =>
@@ -2666,7 +2821,8 @@ export function retrieveCategorizedReferences(subjectCategory, roleHint, subject
       starredSet.has(a.id) &&
       typeof a.drawCode === 'string' &&
       a.drawCode.trim().length >= 360 &&
-      !a.drawCode.includes('data:image/')
+      !a.drawCode.includes('data:image/') &&
+      isModernRefCode(a)
   );
   const candidates = (starredOnly.length > 0 ? starredOnly : [...catalog, ...curatedSeeds]).filter(
     (a) =>
@@ -2674,6 +2830,7 @@ export function retrieveCategorizedReferences(subjectCategory, roleHint, subject
       typeof a.drawCode === 'string' &&
       a.drawCode.trim().length >= 360 &&
       !a.drawCode.includes('data:image/') &&
+      isModernRefCode(a) &&
       /createLinearGradient|createRadialGradient|bezierCurveTo|quadraticCurveTo|roundRect|#1c1917/.test(a.drawCode)
   );
   if (candidates.length === 0) {
@@ -5379,45 +5536,44 @@ export function buildExternalStoryScriptPrompt({
   const durInstruction =
     Number(duration) >= 15
       ? `${Math.max(15, Math.min(180, Number(duration)))} SECONDS`
-      : '45 SECONDS (or 60 SECONDS for deeper stories — ~2.4 words/sec complete sentences, NEVER 12s)';
+      : '52 SECONDS (45–65s sweet spot, ~115–160 words in English, continuous seamless loop)';
 
   return [
-    'Write a high-retention "2D Cartoon in a Lit 3D World" Animated Edutainment Short (1080×1920 @ 60fps, OverSimplified / Strange-But-True style) formatted STRICTLY for Studio so I can paste it straight into Studio without manual edits.',
+    'Write a high-retention "Hidden Engineering, Clever Loopholes & Everyday Design Traps" Short (1080×1920 @ 60fps, Multi-Angle Cutout Puppet + Lit 3D World) formatted STRICTLY for Studio.',
     '',
-    'FORMAT RULES (keep VISUAL stage direction and VOICE narration on SEPARATE lines AND set the optimal Studio controls):',
+    'FORMAT RULES (keep VISUAL stage direction and VOICE narration on SEPARATE lines):',
     'TITLE: <Punchy curiosity-gap title>',
     `DURATION: ${durInstruction}`,
     `ORIENTATION: ${orientation === '16:9' ? '16:9' : '9:16'}`,
     'FPS: 60',
     `STYLE: ${visualStyle && visualStyle !== 'auto' ? visualStyle : 'edutainment_cutout'}`,
-    'VOICEOVER: <ON | OFF>  (uses local Apache-2.0 Kokoro-82M deep male narrator: am_michael / am_adam / bm_george + Faster-Whisper word sync)',
-    'MUSIC: <ON | OFF>      (automatically ducked to -18 dB under speech)',
-    'CAPTIONS: <ON | OFF>   (borderless word-synced karaoke captions in safe zone y < 1440)',
+    'VOICEOVER: <ON | OFF>  (local Apache-2.0 Kokoro-82M male narrator: am_michael / am_adam / bm_george + faster-whisper word sync)',
+    'MUSIC: <ON | OFF>      (automatically ducked -18 dB under speech)',
+    'CAPTIONS: <ON | OFF>   (1–3 bold centered words strictly above bottom 380px & left of right 180px)',
     'CAPTION_STYLE: bold',
-    'TITLE_CARD: <ON | OFF> (OFF for clean instant Frame-1 visual hook; ON if text hook helps)',
-    'BUBBLES: <ON | OFF>    (OFF unless direct snappy character dialogue needs comic bubbles)',
-    'AI_DIORAMA: <ON | OFF> (optional custom props/actions alongside Bean Puppets)',
+    'TITLE_CARD: OFF        (instant Frame-1 mid-action hook)',
+    'BUBBLES: <ON | OFF>    (ON for witty dialogue / in-world thought bubbles)',
+    'AI_DIORAMA: <ON | OFF>',
     'VISUAL_ONLY: <ON | OFF>',
-    'ENDING_QUOTE: <Optional crisp 1-line twist or loop takeaway>',
+    'ENDING_QUOTE: ""       (NO dry ending comparison card — cut abruptly on twist into loop!)',
     '',
-    'SCENE 1 — CURIOSITY HOOK (0–4s)',
-    'VISUAL: <Lit Three.js 3D biome set (western / workshop / castle / city / forest with PCFSoftShadowMap sun shadows) + Pill-Body Bean Puppet costume/expression changing every <= 3s + flipX-safe bold #1c1917 props + [SFX: impact_hit]>',
-    'VOICE: <Complete punchy opening hook sentence (8–15 words, NO stage notes or asset brackets)>',
+    'SCENE 1 — ACT 1 MID-ACTION CURIOSITY HOOK (0–2s)',
+    'VISUAL: <Lit Three.js everyday set (city_street / elevator_lobby / airplane_cabin / office_courtroom) + Multi-Angle Puppet (front/three_quarter/side/back) in mid-action + 5-frame whip-pan + [SFX: impact_hit]>',
+    'VOICE: <8–12 words punchy Frame-1 hook, ZERO greetings like "Hey guys">',
     '',
-    'SCENE 2 — COMEDIC SKIT & REACTION (4–18s)',
-    'VISUAL: <Rapid 2–4s visual cuts, whip-pan transitions, anticipation + overshoot entrances, spring hat pops, & 1-frame impact flashes [SFX: whoosh]>',
-    'VOICE: <Complete comedic/storytelling sentences (~2.4 words/sec)>',
+    'SCENE 2 — ACT 2 RULE-OF-THREE ESCALATION (2–26s)',
+    'VISUAL: <Causal escalation ("but", "until", "so" + 0.25s punchline pauses), 5-frame snappy poses + dead-still holds, 0-frame Face Kit snaps & outfits/hats/equipment [SFX: whoosh]>',
+    'VOICE: <Fast Rule-of-Three comedic escalation sentences>',
     '',
-    'SCENE 3 — BLUEPRINT X-RAY REVEAL (18–32s) [CAMERA: blueprint_xray]',
-    'VISUAL: <Crisp screen-space #1d4ed8 Blue Blueprint X-Ray cutaway (wheel/axle, interlocking gears, revolver chamber, pin-on-balloon analogy) showing WHY the mechanism works [SFX: pop]>',
-    'VOICE: <Clear "Aha!" mechanical or scientific explanation sentence>',
+    'SCENE 3 — ACT 3 IN-WORLD EXPLANATION (26–38s, ~55%–75%)',
+    'VISUAL: <Stay inside active 3D set (or optional blueprint_xray) using projected Thought Bubbles (🧠 AUTO PILOT), Dimension Callouts (+5 cm / 90° STRESS), and Floating Badges (!, ✔, 🚫, THUD!) [SFX: pop]>',
+    'VOICE: <Clear mechanical/loophole "Aha!" reveal (~2.5 wps)>',
     '',
-    'SCENE 4 — TWIST FINALE (32–45s)',
-    'VISUAL: <Punchy comedic payoff reaction (tears/laugh/bandaged foot/celebration) [SFX: bell_ding]>',
-    'VOICE: <Satisfying twist punchline completing the loop>',
+    'SCENE 4 — ACT 4 PAYOFF & KARMA TWIST (38–52s)',
+    'VISUAL: <Big visual payoff + 1–2s ironic karma callback cutting sharply back to Scene 1 [SFX: manhole_clang]>',
+    'VOICE: <Punchy callback twist completing seamless loop>',
     '',
-    'COMMERCIAL-SAFE AUTO CC0 SFX TAGS (`assets/sfx/`): gunshot, footsteps_dirt, glass_shatter, horse_gallop, whoosh, pop, thunder, fire_roar, crowd_laugh, wood_clatter, impact_hit, bell_ding, explosion, coin_clink',
-    'ACTIVE STYLE: edutainment_cutout (Lit 3D World + 2D CanvasTexture Bean Puppets + Blue Blueprint X-Ray)',
+    'COMMERCIAL-SAFE CC0 SFX TAGS (`assets/sfx/`): gunshot, footsteps_dirt, glass_shatter, horse_gallop, whoosh, pop, thunder, fire_roar, crowd_laugh, wood_clatter, impact_hit, bell_ding, explosion, coin_clink, thud, manhole_clang, car_horn, elevator_ding',
     customAssets ? `AVAILABLE ★ STARRED ASSETS FOR VISUAL LINES ONLY: ${customAssets}` : '',
     '',
     'RETENTION & EDUTAINMENT RULES (4-ACT SHORTS FORMULA):',
@@ -5461,19 +5617,21 @@ export async function generateStoryStageCodeWithAI(scriptPlan, options = {}) {
       .join('\n');
 
     const sysPrompt = [
-      'You are Code Engine Cutout Shorts Director for Studio ("2D Cartoon in a Lit 3D World" Animated Edutainment Shorts style — OverSimplified / Bean-Character / Cowboy V5 reference).',
-      'Write a single continuous, deterministic HTML5 Canvas drawing script (`storyStageCode`) that animates EVERY physical prop, 1-point perspective environment transition, camera angle, #1d4ed8 Blueprint X-Ray cutaway, and Pill-Body Bean-Character interaction across `t = 0..duration` (`progress = t / duration`).',
-      'IN SCOPE VARIABLES (NEVER redeclare `const width = ...`, `const ctx = ...`, `const t = ...`, etc.):',
-      '`ctx`, `width`, `height`, `groundY`, `t`, `duration`, `progress`, `scale`, `state`, `palette`, `activeShot`, `glowCtx`, `renderCustomActor`, `drawBubble`, `drawRimLight`.',
+      'You are Code Engine Cutout Shorts Director for Studio ("2D Cartoon in a Lit 3D World" Animated Edutainment Shorts style — Ricks Clips / OverSimplified / Bean-Character reference).',
+      'Write a single continuous, deterministic HTML5 Canvas drawing script (`storyStageCode`) that animates EVERY physical prop, 1-point perspective scene, camera cut, #1d4ed8 Blueprint X-Ray cutaway, and Bean-Character interaction across `t = 0..duration` (`progress = t / duration`).',
+      'IN SCOPE VARIABLES & PRE-BUILT STUDIO HELPERS (NEVER redeclare `width`, `ctx`, `t`, `clamp`, `lerp`, etc. — call them directly!):',
+      '- Core state: `ctx`, `width`, `height`, `groundY`, `t`, `duration`, `progress`, `scale`, `state`, `palette`, `activeShot`, `glowCtx`',
+      '- Math helpers: `clamp(v, lo, hi)`, `lerp(a, b, p)`, `easeOut(p)`, `easeInOut(p)`',
+      '- Puppet & Acting: `drawBeanPuppet(ctx, { x, y, s, role, outfit, hat, hair, beard, eyeStyle, browStyle, mouthStyle, viewAngle, lookX, lookY, headTilt, rUpperAng, rForeAng, lUpperAng, lForeAng, gun, gunAngle, gunFlipX, muzzleFlash, gunRecoil, hatLift, tears, sweat, hopY, bandagedFoot, goldSparkle, rHandProp, lHandProp, t })`',
+      '- Backdrops & Props: `drawTownBackdrop(camShift, showChurch)`, `drawRealisticCloud(ctx, cx, cy, s, t, seed)`, `drawWaterTower(ctx, x, y, s)`, `drawDetailedRevolver(ctx, x, y, scale, rot, opts)`, `drawDetailedBottle(ctx, x, y, col, labelCol, brokenProg)`, `drawBulletTracer(ctx, x1, y1, x2, y2, prog)`, `drawComicBurst(ctx, x, y, text, scale, prog)`, `drawBlueprintXRayScene(ctx, { width, height, isPortrait: true }, t, localT, spec)`',
       customActors.length > 0
-        ? `EQUIPPED CUSTOM CUTOUT ACTORS (call \`renderCustomActor(index, { x, y: groundY, groundY, scale: scale, action: 'walk'|'run'|'idle'|'attack'|'jump', facing: 1|-1 })\` so your diorama features the user's real Starred Cutout puppets!): ${customActors.join('; ')}`
-        : 'Draw Pill-Body / Bean-Character 2D Rigged Puppets with oversized round heads, capsule torsos, thin 2-joint stick arms/legs (`lineCap="round"`), bold `#1c1917` dark ink outlines (`4px–7px`), live eye blinking (~3s), animated eyebrows/mouths (`half_lid`, `smug`, `laugh`, `scream`), and `flipX`-safe held props (never upside down).',
-      'LIT 3D CUTOUT EDUTAINMENT DIRECTION (COWBOY.MP4 REFERENCE STANDARD):',
-      '1. VIRTUAL CAMERA & 1-POINT PERSPECTIVE: Paint full overshoot multiplane backdrops (`-width*0.45` to `width*1.45`) with gradient skies, sculpted multi-puff cumulus clouds, distant ridges, and converging side structures/props. Compute rapid `1.8s–4s` camera cuts (`camX`, `camY`, `camZoom` 1.0->1.38, `camTilt` +/-0.03, `shakeX`/`shakeY`) inside `ctx.save(); ... ctx.restore();`.',
-      '2. ACT 3 BLUEPRINT X-RAY BEAT: During the mechanical/science explanation scene (`~60%–78%`), switch to a crisp `#1d4ed8` Blue Blueprint Grid (`60px` white grid lines) with translucent vector cross-sections, animated gears/pistons/arrows, or visual analogies before cutting back to the comedic twist.',
-      '3. WHIP-PAN CUTS & CLEAN SAFE ZONE: Add crisp horizontal `0.15s` whip-pan motion-blur streaks on scene cuts, keep bottom `24%` clear for borderless karaoke captions, and set `"endingQuote": ""`.',
-      '4. Wrap drawing cleanly in `ctx.save(); ... ctx.restore();` (zero uncaught errors, zero NaN math, NO markdown fences, NO function wrapper).',
-      '5. Also return synchronized `sfxEvents` (`[{ tPct: 0..1, type: "viral_bass_drop"|"viral_whoosh"|"viral_pop"|"viral_riser"|"viral_ding"|"chain_snap"|"water_splash"|"pickaxe_hit"|"car_screech"|"door_slam"|"bell_ding"|"gunfire"|"hoofbeats"|"explosion", intensity: 0.5..1 }]`).',
+        ? `- Equipped Starred Custom Actors (call \`renderCustomActor(index, { x, y: groundY, groundY, scale: scale, action: 'walk'|'run'|'idle'|'attack'|'jump', facing: 1|-1 })\` when matching story roles!): ${customActors.join('; ')}`
+        : '- Use `drawBeanPuppet` with rich `eyeStyle` (`normal`|`squint`|`aim`|`happy`|`cry`|`shock`|`wink`), `browStyle` (`neutral`|`raised`|`furrowed`|`smug`|`laugh`), `mouthStyle` (`flat`|`grin`|`grin_gold`|`laugh`|`scream`|`open_o`|`kiss`|`smirk`), `sweat`, `tears`, and `hopY`.',
+      'LIT 3D CUTOUT EDUTAINMENT DIRECTION (REFERENCE STANDARD):',
+      '1. RAPID VISUAL CUTS (`1.8s–4.0s`): Partition `t` into clear visual beats matching the scenes (never leave characters standing static in one wide shot!). Use `drawTownBackdrop` or rich custom painted rooms/decks/boards, plus foreground props (`drawDetailedBottle`, `drawDetailedRevolver`, scoreboards, tools, gauges, `drawComicBurst`, `drawBulletTracer`).',
+      '2. ACT 3 BLUEPRINT X-RAY BEAT: During the mechanical/science explanation scene (`~58%–78%`), call `drawBlueprintXRayScene` or paint a `#1d4ed8` Blue Blueprint Grid (`60px` white grid lines) with translucent vector cross-sections, animated gears/arrows, or visual analogies before cutting back to the comedic twist.',
+      '3. SAFE ZONE & CLEAN CODE: Keep bottom `24%` clear for bold Shorts captions, set `"endingQuote": ""`, and wrap drawing cleanly in `ctx.save(); ... ctx.restore();` (zero uncaught errors, zero NaN math, NO markdown fences, NO function wrapper).',
+      '4. Also return synchronized `sfxEvents` (`[{ tPct: 0..1, type: "viral_bass_drop"|"viral_whoosh"|"viral_pop"|"viral_riser"|"viral_ding"|"chain_snap"|"water_splash"|"pickaxe_hit"|"car_screech"|"door_slam"|"bell_ding"|"gunfire"|"hoofbeats"|"explosion", intensity: 0.5..1 }]`).',
       'Return valid JSON: { "storyStageCode": "...", "endingQuote": "", "sfxEvents": [ ... ] }.',
     ].join('\n');
 
@@ -5520,14 +5678,41 @@ export async function generateStoryStageCodeWithAI(scriptPlan, options = {}) {
           fill: () => { calls++; },
           stroke: () => { calls++; },
           clip: () => {}, translate: () => {}, rotate: () => {}, scale: () => {},
+          clearRect: () => {},
+          arcTo: () => { calls++; },
+          setLineDash: () => {},
+          getLineDash: () => [],
+          createPattern: () => null,
           createLinearGradient: () => stubGrad,
           createRadialGradient: () => stubGrad,
         };
+        const mockClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+        const mockLerp = (a, b, p) => a + (b - a) * mockClamp(p, 0, 1);
+        const mockEaseOut = (p) => 1 - Math.pow(1 - mockClamp(p, 0, 1), 3);
+        const mockEaseInOut = (p) => { const u = mockClamp(p, 0, 1); return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2; };
+        const countDraw = (n = 6) => () => { calls += n; pts.push(Math.round(sampleT * 100)); };
         compiled.fn(mock, {
           width: 540, height: 960, groundY: 690, t: sampleT, duration: dur, progress: sampleT / dur,
           scale: 1.4, camX: 0, state: { visualStyle: scriptPlan.visualStyle || 'auto' },
           palette: { skyTop: '#0b0e17', accent: '#f5ce4e' }, activeShot: scriptPlan.scenes[0],
-          glowCtx: mock, renderCustomActor: () => { calls += 6; }, drawBubble: () => { calls += 3; }, drawRimLight: () => {},
+          glowCtx: mock,
+          clamp: mockClamp,
+          lerp: mockLerp,
+          easeOut: mockEaseOut,
+          easeInOut: mockEaseInOut,
+          drawBeanPuppet: countDraw(8),
+          drawCartoonCharacter: countDraw(8),
+          drawCutoutPerspectiveBackdrop: countDraw(10),
+          drawTownBackdrop: countDraw(10),
+          drawBlueprintXRayScene: countDraw(10),
+          drawBlueprintCutaway: countDraw(10),
+          drawDetailedRevolver: countDraw(6),
+          drawDetailedBottle: countDraw(5),
+          drawBulletTracer: countDraw(3),
+          drawComicBurst: countDraw(6),
+          drawRealisticCloud: countDraw(5),
+          drawWaterTower: countDraw(6),
+          renderCustomActor: () => { calls += 6; }, drawBubble: () => { calls += 3; }, drawRimLight: () => {},
         });
         if (pts.some((n) => !Number.isFinite(n))) throw new Error('NaN coordinate in stage code');
         maxCalls = Math.max(maxCalls, calls);
@@ -5558,5 +5743,75 @@ export async function generateStoryStageCodeWithAI(scriptPlan, options = {}) {
     };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Narrow surgical AI repair for a single Canvas drawCode compile/runtime error when local
+ * deterministic auto-fixing cannot resolve an unknown identifier or logic typo.
+ * Preserves all unrelated lines, style, actions, and geometry.
+ */
+export async function surgicalPatchAssetErrorWithAI(drawCode, errorMessage, options = {}) {
+  const sourceCode = String(drawCode || '');
+  const errStr = String(errorMessage || '').trim();
+  if (!sourceCode.trim() || !errStr) {
+    return { code: sourceCode, fixed: false, note: 'Missing code or error details.' };
+  }
+  const cloudCfg = normalizeCloudConfig(options.cloudAi);
+  const useCloud = isCloudProviderReady(cloudCfg);
+  const baseUrl = normalizeOllamaBaseUrl(options.baseUrl);
+  const model = options.model || DEFAULT_OLLAMA_MODEL;
+
+  const lineNumMatch = errStr.match(/Line\s+(\d+)/i);
+  const targetLineHint = lineNumMatch ? `Target error is near line ${lineNumMatch[1]}.` : '';
+  const systemPrompt = [
+    'You are performing a SURGICAL SINGLE-ERROR PATCH on Studio Canvas 2D JavaScript code.',
+    'STRICT RULES:',
+    '- Fix ONLY the exact cause of the reported error while leaving 95%+ of the existing code, comments, artwork, and actions untouched.',
+    '- Do NOT rewrite the character or prop design.',
+    '- Studio already injects `ctx`, `scale`, `t`, `action`, `viewAngle`, `width`, `height`, `groundY`, `camX`, `state`, `anchors`, `recoilPulse`, `lerp`, `clamp`, `smoothstep`, `easeOut`, `easeInOut`, `helpers`.',
+    'Return ONLY valid JSON: { "fixedCode": "...", "fixNote": "brief 1-line summary of the exact surgical fix" }.',
+  ].join('\n');
+  const userPrompt = [
+    `ERROR TO FIX: ${errStr}`,
+    targetLineHint,
+    '',
+    'CODE:',
+    sourceCode.slice(0, 14000),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const raw = useCloud
+      ? await requestCloudChatCompletion(cloudCfg, [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ], 0.1, true, { maxTokens: 4096, signal: options.signal, taskLabel: 'Surgical Code Fix' })
+      : await requestOllamaChat(baseUrl, model, [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ], 0.1, true, { numPredict: 3072, timeoutMs: options.timeoutMs || 35000, signal: options.signal, taskLabel: 'Surgical Code Fix' });
+
+    const parsed = parseJsonLoose(raw);
+    const candidate = sanitizeCustomDrawCode(parsed?.fixedCode || raw).code;
+    if (!candidate) {
+      return { code: sourceCode, fixed: false, note: 'AI did not return patched code.' };
+    }
+    const compiled = compileCustomDrawCode(candidate);
+    if (compiled.error) {
+      return { code: candidate, fixed: false, note: compiled.error };
+    }
+    return {
+      code: candidate,
+      fixed: true,
+      note: typeof parsed?.fixNote === 'string' && parsed.fixNote.trim() ? parsed.fixNote.trim() : `Patched ${errStr}`,
+    };
+  } catch (err) {
+    return {
+      code: sourceCode,
+      fixed: false,
+      note: err instanceof Error ? err.message : 'AI surgical patch failed.',
+    };
   }
 }

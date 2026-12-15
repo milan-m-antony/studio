@@ -34,6 +34,14 @@ function addBoxMesh(group, w, h, d, x, y, z, color, opts = {}) {
   if (opts.rz) mesh.rotation.z = opts.rz;
   mesh.castShadow = opts.castShadow !== false;
   mesh.receiveShadow = opts.receiveShadow !== false;
+  if (opts.toonEdges !== false) {
+    const edges = new THREE.EdgesGeometry(geo, 22);
+    const line = new THREE.LineSegments(
+      edges,
+      new THREE.LineBasicMaterial({ color: opts.edgeColor ?? 0x0f172a })
+    );
+    mesh.add(line);
+  }
   group.add(mesh);
   return mesh;
 }
@@ -44,9 +52,18 @@ function addCylinderMesh(group, rTop, rBot, h, segs, x, y, z, color, opts = {}) 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(x, y, z);
   if (opts.rx) mesh.rotation.x = opts.rx;
+  if (opts.ry) mesh.rotation.y = opts.ry;
   if (opts.rz) mesh.rotation.z = opts.rz;
   mesh.castShadow = opts.castShadow !== false;
   mesh.receiveShadow = opts.receiveShadow !== false;
+  if (opts.toonEdges !== false) {
+    const edges = new THREE.EdgesGeometry(geo, 24);
+    const line = new THREE.LineSegments(
+      edges,
+      new THREE.LineBasicMaterial({ color: opts.edgeColor ?? 0x0f172a })
+    );
+    mesh.add(line);
+  }
   group.add(mesh);
   return mesh;
 }
@@ -87,14 +104,38 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
   const isNight = moodKey === 'horror' || moodKey === 'rainy_streetlamp' || themeKey === 'cosmic';
   const isCastle = /\b(medieval|castle|knight|fortress)\b/.test(themeKey);
   const isWorkshop = themeKey === 'workshop' || themeKey === 'market';
+  const isCityStreet = themeKey === 'city_street';
+  const isElevatorLobby = themeKey === 'elevator_lobby';
+  const isAirplaneCabin = themeKey === 'airplane_cabin';
+  const isOfficeCourtroom = themeKey === 'office_courtroom';
+  const isOceanShip = themeKey === 'ocean_ship' || /\b(ocean|ship|warship|navy|submarine|sea)\b/.test(themeKey);
+  const isMilitaryCamp = themeKey === 'military_camp' || /\b(military|army|soldier|trench|camp)\b/.test(themeKey);
+  const isClassroomHall = themeKey === 'classroom_hall' || /\b(classroom|school|exam|chalkboard)\b/.test(themeKey);
+  const isFactoryLab = themeKey === 'factory_lab' || /\b(factory|lab|industrial|machine)\b/.test(themeKey);
   const isCity = themeKey === 'city' || themeKey === 'cyber' || themeKey === 'arena';
   const isForest = themeKey === 'forest' || themeKey === 'mountain';
 
   // Ground plane receiving PCFSoftShadowMap directional shadows
   const groundColor = isNight
     ? 0x1e293b
+    : isOceanShip
+    ? 0x0369a1
+    : isMilitaryCamp
+    ? 0x4d7c0f
+    : isClassroomHall
+    ? 0x92400e
+    : isFactoryLab
+    ? 0x475569
     : isCastle
     ? 0x78716c
+    : isCityStreet
+    ? 0x334155
+    : isElevatorLobby
+    ? 0xe2e8f0
+    : isAirplaneCabin
+    ? 0x1e293b
+    : isOfficeCourtroom
+    ? 0x92400e
     : isCity
     ? 0x334155
     : isForest
@@ -104,16 +145,77 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
     : 0xdfc080;
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(140, 140),
-    makeMat(groundColor, 0.92, 0.02)
+    makeMat(groundColor, 0.9, 0.04)
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   envGroup.add(ground);
 
-  // Perspective ground tracks / cobble stripes
+  // Perspective ground tracks / cobble stripes / interior floors
   if (isCastle) {
     for (let z = 4; z >= -26; z -= 3.2) {
       addBoxMesh(envGroup, 6.4, 0.02, 0.18, 0, 0.01, z, 0x57534e, { castShadow: false });
+    }
+  } else if (isCityStreet) {
+    // Toon-inked Asphalt Avenue, Raised Concrete Curbs, Yellow Dashed Lane + Manhole Rim
+    addBoxMesh(envGroup, 6.6, 0.02, 64, 0, 0.01, -18, 0x1e293b, { castShadow: false, toonEdges: true });
+    addBoxMesh(envGroup, 3.2, 0.22, 64, -4.9, 0.11, -18, 0xcbd5e1, { toonEdges: true });
+    addBoxMesh(envGroup, 3.2, 0.22, 64, 4.9, 0.11, -18, 0xcbd5e1, { toonEdges: true });
+    for (let z = 4; z >= -36; z -= 3.4) {
+      addBoxMesh(envGroup, 0.2, 0.03, 1.5, 0, 0.025, z, 0xfacc15, { castShadow: false, toonEdges: true });
+    }
+    // Cast-iron manhole rim & flush cover on roadway center-foreground
+    addCylinderMesh(envGroup, 0.82, 0.85, 0.05, 18, 0.55, 0.025, -1.8, 0x475569, { castShadow: false, toonEdges: true });
+    addCylinderMesh(envGroup, 0.66, 0.66, 0.07, 18, 0.55, 0.035, -1.8, 0x64748b, { castShadow: false, toonEdges: true });
+  } else if (isElevatorLobby) {
+    for (let z = 4; z >= -24; z -= 2.4) {
+      addBoxMesh(envGroup, 10, 0.02, 0.08, 0, 0.01, z, 0x94a3b8, { castShadow: false });
+    }
+    for (let x = -4.8; x <= 4.8; x += 2.4) {
+      addBoxMesh(envGroup, 0.08, 0.02, 28, x, 0.01, -10, 0x94a3b8, { castShadow: false });
+    }
+  } else if (isAirplaneCabin) {
+    addBoxMesh(envGroup, 1.5, 0.03, 36, 0, 0.015, -12, 0x1d4ed8, { castShadow: false, toonEdges: true });
+    addBoxMesh(envGroup, 0.18, 0.035, 36, -0.72, 0.018, -12, 0xfacc15, { castShadow: false });
+    addBoxMesh(envGroup, 0.18, 0.035, 36, 0.72, 0.018, -12, 0xfacc15, { castShadow: false });
+  } else if (isOceanShip) {
+    // Sunlit ocean wave ridges + wooden ship deck foreground
+    for (let z = 3; z >= -26; z -= 3.8) {
+      addBoxMesh(envGroup, 18, 0.08, 0.45, 0, 0.04, z, 0x38bdf8, { castShadow: false, toonEdges: false });
+    }
+    addBoxMesh(envGroup, 7.6, 0.25, 11, 0, 0.12, 0.5, 0x926239, { toonEdges: true });
+    // Toon-inked warship in mid-distance with dazzle stripes, bridge & smokestack
+    addBoxMesh(envGroup, 12.5, 2.4, 3.4, 0, 1.2, -13.5, 0x475569, { toonEdges: true });
+    addBoxMesh(envGroup, 2.2, 2.42, 3.45, -2.5, 1.21, -13.5, 0xf8fafc, { toonEdges: true });
+    addBoxMesh(envGroup, 1.8, 2.42, 3.45, 1.8, 1.21, -13.5, 0x0f172a, { toonEdges: true });
+    addBoxMesh(envGroup, 4.2, 3.2, 2.4, -0.8, 3.8, -13.5, 0x64748b, { toonEdges: true });
+    addCylinderMesh(envGroup, 0.55, 0.65, 3.0, 12, 2.4, 3.6, -13.5, 0x1e293b, { toonEdges: true });
+  } else if (isMilitaryCamp) {
+    // Olive canvas tents, sandbags & briefing chalkboard
+    [-5.2, 5.4].forEach((tx, idx) => {
+      addCylinderMesh(envGroup, 0.15, 2.4, 3.2, 4, tx, 1.6, -7.5 - idx * 3, 0x3f6212, { ry: Math.PI / 4, toonEdges: true });
+    });
+    addBoxMesh(envGroup, 4.8, 0.65, 0.8, -2.8, 0.32, -3.5, 0xd6b374, { toonEdges: true });
+    addBoxMesh(envGroup, 3.2, 2.2, 0.18, 2.4, 2.1, -6.0, 0x14532d, { toonEdges: true });
+    addBoxMesh(envGroup, 3.4, 2.4, 0.12, 2.4, 2.1, -6.1, 0x78350f, { toonEdges: true });
+  } else if (isClassroomHall) {
+    // Back wall, green chalkboard & rows of wooden desks
+    addBoxMesh(envGroup, 16, 8.2, 0.8, 0, 4.1, -14, 0xfef3c7, { toonEdges: true });
+    addBoxMesh(envGroup, 7.2, 2.8, 0.16, 0, 3.5, -13.5, 0x14532d, { toonEdges: true });
+    [-3.2, 0, 3.2].forEach((dx) => {
+      addBoxMesh(envGroup, 1.8, 0.9, 1.2, dx, 0.45, -5.2, 0xb45309, { toonEdges: true });
+      addBoxMesh(envGroup, 1.8, 0.9, 1.2, dx, 0.45, -8.4, 0xb45309, { toonEdges: true });
+    });
+  } else if (isFactoryLab) {
+    // Steel trusses, conveyor belt & shipping crates
+    addBoxMesh(envGroup, 16, 8.5, 0.8, 0, 4.25, -16, 0x334155, { toonEdges: true });
+    addBoxMesh(envGroup, 8.5, 0.95, 1.6, 0, 0.48, -6.5, 0x1e293b, { toonEdges: true });
+    [-4.8, 4.8].forEach((cx) => {
+      addBoxMesh(envGroup, 1.4, 1.4, 1.4, cx, 0.7, -4.5, 0xb45309, { toonEdges: true });
+    });
+  } else if (isOfficeCourtroom) {
+    for (let z = 4; z >= -26; z -= 2.2) {
+      addBoxMesh(envGroup, 11, 0.02, 0.08, 0, 0.01, z, 0x78350f, { castShadow: false });
     }
   } else if (isCity) {
     addBoxMesh(envGroup, 6.2, 0.02, 60, 0, 0.01, -18, 0x1e293b, { castShadow: false });
@@ -126,7 +228,133 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
     addBoxMesh(envGroup, 0.24, 0.02, 56, 1.05, 0.01, -18, 0xb48a5a, { castShadow: false });
   }
 
-  if (isCastle) {
+  if (isCityStreet) {
+    // Toon-inked Everyday Urban Storefronts, Brick/Steel Facades, Awnings & Streetlamps
+    [
+      { x: -6.8, z: -4.5, w: 4.2, h: 9.2, d: 5.8, wall: 0xb45309, trim: 0x1e293b, awning: 0xdc2626 },
+      { x: 6.8, z: -4.5, w: 4.2, h: 10.4, d: 5.8, wall: 0x475569, trim: 0x0f172a, awning: 0x0284c7 },
+      { x: -7.0, z: -13.5, w: 4.6, h: 12.2, d: 6.2, wall: 0x64748b, trim: 0x1e293b, awning: 0xea580c },
+      { x: 7.0, z: -13.5, w: 4.6, h: 11.4, d: 6.2, wall: 0x9a3412, trim: 0x1c1917, awning: 0x15803d },
+    ].forEach(({ x, z, w, h, d, wall, trim, awning }) => {
+      addBoxMesh(envGroup, w, h, d, x, h * 0.5, z, wall, { toonEdges: true });
+      addBoxMesh(envGroup, w + 0.3, 0.45, d + 0.3, x, h + 0.2, z, trim, { toonEdges: true });
+      addBoxMesh(envGroup, 1.4, 0.22, d * 0.85, x + (x < 0 ? w * 0.5 + 0.65 : -w * 0.5 - 0.65), 2.8, z, awning, {
+        toonEdges: true,
+        rx: x < 0 ? 0 : 0,
+      });
+      // Sunlit grid windows
+      for (let wy = 4.2; wy < h - 1.2; wy += 2.2) {
+        addBoxMesh(envGroup, 0.14, 1.25, 1.5, x + (x < 0 ? w * 0.51 : -w * 0.51), wy, z - 1.1, 0xfef08a, {
+          emissive: 0xfacc15,
+          emissiveIntensity: 0.42,
+          toonEdges: true,
+        });
+        addBoxMesh(envGroup, 0.14, 1.25, 1.5, x + (x < 0 ? w * 0.51 : -w * 0.51), wy, z + 1.2, 0xbae6fd, {
+          emissive: 0x38bdf8,
+          emissiveIntensity: 0.24,
+          toonEdges: true,
+        });
+      }
+    });
+    // City streetlamps & traffic signal pole casting directional shadows
+    [-3.6, 3.6].forEach((lx) => {
+      addCylinderMesh(envGroup, 0.08, 0.11, 5.2, 10, lx, 2.6, -2.8, 0x1e293b, { toonEdges: true });
+      addBoxMesh(envGroup, 0.9, 0.14, 0.16, lx + (lx < 0 ? 0.4 : -0.4), 5.1, -2.8, 0x334155, { toonEdges: true });
+      addBoxMesh(envGroup, 0.32, 0.22, 0.22, lx + (lx < 0 ? 0.72 : -0.72), 4.95, -2.8, 0xfef08a, {
+        emissive: 0xfacc15,
+        emissiveIntensity: 0.75,
+      });
+    });
+    // Distant civic bridge / skyline block
+    addBoxMesh(envGroup, 9.5, 10.5, 4.2, 0, 5.25, -28, 0x475569, { toonEdges: true });
+  } else if (isElevatorLobby) {
+    // Toon-inked Corporate / Hotel Elevator Bank + Brass Frame + Floor Indicator + Planters
+    addBoxMesh(envGroup, 14, 7.6, 1.4, 0, 3.8, -14, 0xcbd5e1, { toonEdges: true });
+    // Center elevator double-doors + brushed brass surround
+    addBoxMesh(envGroup, 3.8, 4.6, 0.35, 0, 2.3, -13.2, 0xd97706, { toonEdges: true });
+    addBoxMesh(envGroup, 1.55, 4.2, 0.2, -0.82, 2.1, -13.02, 0x94a3b8, { toonEdges: true, metalness: 0.45, roughness: 0.35 });
+    addBoxMesh(envGroup, 1.55, 4.2, 0.2, 0.82, 2.1, -13.02, 0x94a3b8, { toonEdges: true, metalness: 0.45, roughness: 0.35 });
+    // Illuminated floor indicator display
+    addBoxMesh(envGroup, 1.4, 0.55, 0.22, 0, 4.95, -13.0, 0x0f172a, { toonEdges: true });
+    addBoxMesh(envGroup, 0.45, 0.28, 0.12, 0, 4.95, -12.88, 0xfacc15, { emissive: 0xf59e0b, emissiveIntensity: 0.85 });
+    // Side walls + potted lobby plants
+    addBoxMesh(envGroup, 0.8, 7.6, 26, -6.2, 3.8, -4, 0xe2e8f0, { toonEdges: true });
+    addBoxMesh(envGroup, 0.8, 7.6, 26, 6.2, 3.8, -4, 0xe2e8f0, { toonEdges: true });
+    [-4.2, 4.2].forEach((px) => {
+      addCylinderMesh(envGroup, 0.48, 0.36, 1.0, 12, px, 0.5, -11.6, 0x78350f, { toonEdges: true });
+      addCylinderMesh(envGroup, 0.1, 0.72, 1.6, 10, px, 1.6, -11.6, 0x15803d, { toonEdges: true });
+    });
+  } else if (isAirplaneCabin) {
+    // Contoured fuselage side bulkheads, glowing oval sky windows, passenger seat rows & overhead bins
+    addBoxMesh(envGroup, 0.6, 6.4, 34, -4.4, 3.2, -10, 0xf1f5f9, { toonEdges: true });
+    addBoxMesh(envGroup, 0.6, 6.4, 34, 4.4, 3.2, -10, 0xf1f5f9, { toonEdges: true });
+    addBoxMesh(envGroup, 9.2, 0.5, 34, 0, 6.4, -10, 0xe2e8f0, { toonEdges: true });
+    addBoxMesh(envGroup, 2.2, 1.1, 32, -3.1, 4.9, -10, 0xcbd5e1, { toonEdges: true });
+    addBoxMesh(envGroup, 2.2, 1.1, 32, 3.1, 4.9, -10, 0xcbd5e1, { toonEdges: true });
+    for (let z = 1; z >= -18; z -= 3.0) {
+      // Left & right cabin seats
+      [-2.4, 2.4].forEach((sx) => {
+        addBoxMesh(envGroup, 2.1, 0.55, 1.1, sx, 0.5, z, 0x1e3a8a, { toonEdges: true });
+        addBoxMesh(envGroup, 2.1, 1.55, 0.32, sx, 1.35, z - 0.4, 0x1d4ed8, { toonEdges: true });
+      });
+      // Oval bright sky cabin windows
+      addBoxMesh(envGroup, 0.14, 0.95, 0.72, -4.05, 2.75, z, 0xbae6fd, { emissive: 0x38bdf8, emissiveIntensity: 0.7, toonEdges: true });
+      addBoxMesh(envGroup, 0.14, 0.95, 0.72, 4.05, 2.75, z, 0xbae6fd, { emissive: 0x38bdf8, emissiveIntensity: 0.7, toonEdges: true });
+    }
+    // Cockpit bulkhead door
+    addBoxMesh(envGroup, 8.2, 6.0, 0.6, 0, 3.0, -24, 0x94a3b8, { toonEdges: true });
+    addBoxMesh(envGroup, 1.9, 4.0, 0.3, 0, 2.0, -23.6, 0x334155, { toonEdges: true });
+  } else if (isOceanShip) {
+    // Sunlit ocean wave ridges + wooden ship deck foreground
+    for (let z = 3; z >= -26; z -= 3.8) {
+      addBoxMesh(envGroup, 18, 0.08, 0.45, 0, 0.04, z, 0x38bdf8, { castShadow: false, toonEdges: false });
+    }
+    addBoxMesh(envGroup, 7.6, 0.25, 11, 0, 0.12, 0.5, 0x926239, { toonEdges: true });
+    // Toon-inked warship in mid-distance with dazzle stripes, bridge & smokestack
+    addBoxMesh(envGroup, 12.5, 2.4, 3.4, 0, 1.2, -13.5, 0x475569, { toonEdges: true });
+    addBoxMesh(envGroup, 2.2, 2.42, 3.45, -2.5, 1.21, -13.5, 0xf8fafc, { toonEdges: true });
+    addBoxMesh(envGroup, 1.8, 2.42, 3.45, 1.8, 1.21, -13.5, 0x0f172a, { toonEdges: true });
+    addBoxMesh(envGroup, 4.2, 3.2, 2.4, -0.8, 3.8, -13.5, 0x64748b, { toonEdges: true });
+    addCylinderMesh(envGroup, 0.55, 0.65, 3.0, 12, 2.4, 3.6, -13.5, 0x1e293b, { toonEdges: true });
+  } else if (isMilitaryCamp) {
+    // Olive canvas tents, sandbags & briefing chalkboard
+    [-5.2, 5.4].forEach((tx, idx) => {
+      addCylinderMesh(envGroup, 0.15, 2.4, 3.2, 4, tx, 1.6, -7.5 - idx * 3, 0x3f6212, { ry: Math.PI / 4, toonEdges: true });
+    });
+    addBoxMesh(envGroup, 4.8, 0.65, 0.8, -2.8, 0.32, -3.5, 0xd6b374, { toonEdges: true });
+    addBoxMesh(envGroup, 3.2, 2.2, 0.18, 2.4, 2.1, -6.0, 0x14532d, { toonEdges: true });
+    addBoxMesh(envGroup, 3.4, 2.4, 0.12, 2.4, 2.1, -6.1, 0x78350f, { toonEdges: true });
+  } else if (isClassroomHall) {
+    // Back wall, green chalkboard & rows of wooden desks
+    addBoxMesh(envGroup, 16, 8.2, 0.8, 0, 4.1, -14, 0xfef3c7, { toonEdges: true });
+    addBoxMesh(envGroup, 7.2, 2.8, 0.16, 0, 3.5, -13.5, 0x14532d, { toonEdges: true });
+    [-3.2, 0, 3.2].forEach((dx) => {
+      addBoxMesh(envGroup, 1.8, 0.9, 1.2, dx, 0.45, -5.2, 0xb45309, { toonEdges: true });
+      addBoxMesh(envGroup, 1.8, 0.9, 1.2, dx, 0.45, -8.4, 0xb45309, { toonEdges: true });
+    });
+  } else if (isFactoryLab) {
+    // Steel trusses, conveyor belt & shipping crates
+    addBoxMesh(envGroup, 16, 8.5, 0.8, 0, 4.25, -16, 0x334155, { toonEdges: true });
+    addBoxMesh(envGroup, 8.5, 0.95, 1.6, 0, 0.48, -6.5, 0x1e293b, { toonEdges: true });
+    [-4.8, 4.8].forEach((cx) => {
+      addBoxMesh(envGroup, 1.4, 1.4, 1.4, cx, 0.7, -4.5, 0xb45309, { toonEdges: true });
+    });
+  } else if (isOfficeCourtroom) {
+    // Oak Judge Bench / Executive Desk, Wood-Paneled Walls & Sunlit Tall Windows
+    addBoxMesh(envGroup, 14, 7.6, 1.2, 0, 3.8, -16, 0x78350f, { toonEdges: true });
+    addBoxMesh(envGroup, 6.8, 2.2, 1.8, 0, 1.1, -11.5, 0x92400e, { toonEdges: true });
+    addBoxMesh(envGroup, 7.2, 0.24, 2.0, 0, 2.3, -11.5, 0xb45309, { toonEdges: true });
+    // Witness stand & lawyer desks
+    addBoxMesh(envGroup, 2.2, 1.1, 1.4, -3.1, 0.55, -5.2, 0x78350f, { toonEdges: true });
+    addBoxMesh(envGroup, 2.2, 1.1, 1.4, 3.1, 0.55, -5.2, 0x78350f, { toonEdges: true });
+    // Side walls + tall courtroom window shafts
+    addBoxMesh(envGroup, 0.6, 7.6, 28, -6.4, 3.8, -6, 0xb45309, { toonEdges: true });
+    addBoxMesh(envGroup, 0.6, 7.6, 28, 6.4, 3.8, -6, 0xb45309, { toonEdges: true });
+    [-4.5, -10.5].forEach((wz) => {
+      addBoxMesh(envGroup, 0.18, 3.8, 2.0, -6.05, 3.6, wz, 0xfef3c7, { emissive: 0xfde68a, emissiveIntensity: 0.62, toonEdges: true });
+      addBoxMesh(envGroup, 0.18, 3.8, 2.0, 6.05, 3.6, wz, 0xfef3c7, { emissive: 0xfde68a, emissiveIntensity: 0.62, toonEdges: true });
+    });
+  } else if (isCastle) {
     // 3D Medieval Castle Courtyard + Battlements + Arched Keep
     [-5.4, 5.4].forEach((xSide) => {
       addBoxMesh(envGroup, 2.2, 5.2, 26, xSide, 2.6, -8, 0x78716c);
@@ -303,7 +531,20 @@ function getOrCreateSharedStage(W, H) {
       mesh.customDepthMaterial = depthMat;
       mesh.visible = false;
       scene.add(mesh);
-      return { c2d, ctx2d, texture, mesh };
+
+      const shadowGeo = new THREE.CircleGeometry(0.92, 24);
+      shadowGeo.rotateX(-Math.PI / 2);
+      const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x090d16,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      });
+      const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowDisc.position.set(0, 0.02, 0);
+      shadowDisc.visible = false;
+      scene.add(shadowDisc);
+      return { c2d, ctx2d, texture, mesh, shadowDisc };
     });
 
     sharedStageCache = {
@@ -346,21 +587,63 @@ export function renderThreeStageFrame({
   if (!st) return null;
 
   const isNight = mood === 'horror' || mood === 'rainy_streetlamp' || sceneTheme === 'cosmic';
+  const isCityStreet = sceneTheme === 'city_street';
+  const isElevatorLobby = sceneTheme === 'elevator_lobby';
+  const isAirplaneCabin = sceneTheme === 'airplane_cabin';
+  const isOfficeCourtroom = sceneTheme === 'office_courtroom';
+  const isOceanShip = sceneTheme === 'ocean_ship' || /\b(ocean|ship|warship|navy|submarine|sea)\b/.test(String(sceneTheme || ''));
+  const isMilitaryCamp = sceneTheme === 'military_camp' || /\b(military|army|soldier|trench|camp)\b/.test(String(sceneTheme || ''));
+  const isClassroomHall = sceneTheme === 'classroom_hall' || /\b(classroom|school|exam|chalkboard)\b/.test(String(sceneTheme || ''));
+  const isFactoryLab = sceneTheme === 'factory_lab' || /\b(factory|lab|industrial|machine)\b/.test(String(sceneTheme || ''));
   const skyColor = isNight
     ? 0x0f172a
+    : isOceanShip
+    ? 0x38bdf8
+    : isMilitaryCamp
+    ? 0x7dd3fc
+    : isClassroomHall
+    ? 0xfef3c7
+    : isFactoryLab
+    ? 0x94a3b8
+    : isElevatorLobby
+    ? 0xe2e8f0
+    : isAirplaneCabin
+    ? 0xcbd5e1
+    : isOfficeCourtroom
+    ? 0xfef3c7
+    : isCityStreet || sceneTheme === 'city'
+    ? 0x60a5fa
     : sceneTheme === 'forest'
     ? 0x38bdf8
-    : sceneTheme === 'city'
-    ? 0x60a5fa
     : 0x7dd3fc;
-  const fogColor = isNight ? 0x1e293b : sceneTheme === 'forest' ? 0xdcfce7 : 0xfde68a;
+  const fogColor = isNight
+    ? 0x1e293b
+    : isElevatorLobby
+    ? 0xf1f5f9
+    : isAirplaneCabin
+    ? 0xe2e8f0
+    : isOfficeCourtroom
+    ? 0xfde68a
+    : sceneTheme === 'forest'
+    ? 0xdcfce7
+    : isCityStreet
+    ? 0xbae6fd
+    : 0xfde68a;
   st.scene.background = new THREE.Color(skyColor);
-  st.scene.fog = new THREE.Fog(fogColor, 18, 72);
-  st.hemiLight.color.setHex(isNight ? 0x64748b : 0xbae6fd);
-  st.hemiLight.groundColor.setHex(isNight ? 0x0f172a : 0xb48a5a);
-  st.hemiLight.intensity = isNight ? 0.62 : 0.95;
+  st.scene.fog = new THREE.Fog(fogColor, isElevatorLobby || isAirplaneCabin ? 14 : 18, 68);
+  st.hemiLight.color.setHex(isNight ? 0x64748b : isOfficeCourtroom ? 0xfef3c7 : 0xbae6fd);
+  st.hemiLight.groundColor.setHex(isNight ? 0x0f172a : isCityStreet ? 0x475569 : 0xb48a5a);
+  st.hemiLight.intensity = isNight ? 0.62 : 0.88;
   st.dirLight.color.setHex(isNight ? 0xcbd5e1 : 0xfff7ed);
-  st.dirLight.intensity = isNight ? 0.9 : 1.9;
+  st.dirLight.intensity = isNight ? 1.05 : 2.1;
+  const cp = cameraParams || {};
+  if (Array.isArray(cp.lightDir) && cp.lightDir.length >= 3) {
+    st.dirLight.position.set(
+      Number(cp.lightDir[0]) || 10,
+      Number(cp.lightDir[1]) || 18,
+      Number(cp.lightDir[2]) || 12
+    );
+  }
 
   const envKey = `${sceneTheme}|${mood}`;
   if (st.activeEnvKey !== envKey) {
@@ -380,8 +663,7 @@ export function renderThreeStageFrame({
     cloud.position.x = ((base + t * (0.28 + idx * 0.08) + 22) % 44) - 22;
   });
 
-  // Drive THREE.PerspectiveCamera cleanly from computeShotCamera values
-  const cp = cameraParams || {};
+  // Drive THREE.PerspectiveCamera cleanly from computeShotCamera values ("Camera Never Rests")
   const zoom = Math.max(0.6, Math.min(2.4, Number(cp.shotZoom) || 1.0));
   const pivotXNorm = ((Number(cp.pivotX) || W * 0.5) - W * 0.5) / W;
   const shakeXWorld = ((Number(cp.shakeX) || 0) / W) * 6;
@@ -389,15 +671,17 @@ export function renderThreeStageFrame({
   const camType = String(cp.shotCam || 'wide_establishing');
   const isCloseup = camType === 'hero_closeup' || camType === 'opponent_closeup' || camType === 'impact_closeup';
   const whipOffset = Number(cp.whipPanOffset || 0) * 3.8;
+  const orbitDriftX = Number(cp.orbitDriftX || 0);
+  const orbitDriftY = Number(cp.orbitDriftY || 0);
 
   const targetX = pivotXNorm * 5.2 + shakeXWorld + whipOffset;
-  const targetY = isCloseup ? 1.85 : 1.55;
+  const targetY = (isCloseup ? 1.85 : 1.55) + orbitDriftY * 0.4;
   const distZ = (isCloseup ? 7.8 : 11.4) / zoom;
   // Low-angle / over-the-shoulder perspective framing for dramatic closeups
   const shoulderShift = camType === 'opponent_closeup' ? -0.45 : camType === 'hero_closeup' ? 0.35 : 0;
-  const camY = (isCloseup ? 1.28 : 2.35) + shakeYWorld;
+  const camY = (isCloseup ? 1.28 : 2.35) + shakeYWorld + orbitDriftY;
 
-  st.camera.position.set(targetX + shoulderShift, camY, distZ);
+  st.camera.position.set(targetX + shoulderShift + orbitDriftX, camY, distZ);
   st.camera.lookAt(targetX, targetY, 0);
   if (Number.isFinite(Number(cp.camTiltRad)) && Math.abs(cp.camTiltRad) > 0.0005) {
     st.camera.rotateZ(Number(cp.camTiltRad));
@@ -409,6 +693,7 @@ export function renderThreeStageFrame({
     const actor = actors[i];
     if (!actor || typeof actor.drawIntoCanvas !== 'function') {
       slot.mesh.visible = false;
+      if (slot.shadowDisc) slot.shadowDisc.visible = false;
       continue;
     }
     slot.ctx2d.clearRect(0, 0, slot.c2d.width, slot.c2d.height);
@@ -426,6 +711,12 @@ export function renderThreeStageFrame({
     slot.mesh.position.set(x3d, y3d, z3d);
     slot.mesh.scale.set(aScale, aScale, aScale);
     slot.mesh.visible = true;
+    if (slot.shadowDisc) {
+      const airShrink = Math.max(0.45, 1 / (1 + y3d * 0.25));
+      slot.shadowDisc.position.set(x3d, 0.02, z3d);
+      slot.shadowDisc.scale.set(aScale * airShrink, 1, aScale * 0.55 * airShrink);
+      slot.shadowDisc.visible = true;
+    }
   }
 
   st.renderer.render(st.scene, st.camera);

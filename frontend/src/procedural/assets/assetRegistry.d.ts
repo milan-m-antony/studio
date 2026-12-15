@@ -19,6 +19,7 @@ export type AnchorPointName =
   | 'handWorld'
   | 'headWorld'
   | 'torsoWorld'
+  | 'hipWorld'
   | 'groundWorld';
 
 export interface AssetTransform {
@@ -39,6 +40,7 @@ export interface StudioAsset {
   tags: string[];
   gripType: GripType | string;
   anchor: AnchorPointName | string;
+  secondaryAnchor?: AnchorPointName | string;
   supportedActions: string[];
   moods: MoodId[];
   description: string;
@@ -48,6 +50,8 @@ export interface StudioAsset {
   builtInKind?: string;
   drawCode?: string;
   drawCode3D?: string;
+  puppetConfig?: Record<string, unknown>;
+  puppetSlot?: Record<string, unknown>;
 }
 
 export interface SkinPreset {
@@ -82,6 +86,15 @@ export function sanitizeCustomDrawCode(rawCode: string): {
   sanitized: boolean;
   notes: string[];
 };
+export function autoFixDrawCodeError(
+  rawCode: string,
+  errorMessage?: string
+): {
+  code: string;
+  fixed: boolean;
+  notes: string[];
+  remainingError: string;
+};
 export function compileCustomDrawCode(rawCode: string): {
   fn: ((ctx: CanvasRenderingContext2D, env: Record<string, unknown>) => unknown) | null;
   error: string;
@@ -113,6 +126,24 @@ export function inspectAssetCapabilities(
   asset: Partial<StudioAsset> | null | undefined,
   starredSet?: Set<string> | null
 ): AssetCapabilityProfile | null;
+export const PUPPET_OUTFITS: string[];
+export const PUPPET_HATS: string[];
+export const PUPPET_HAIR_STYLES: string[];
+export const PUPPET_EYE_PRESETS: string[];
+export const PUPPET_BROW_PRESETS: string[];
+export const PUPPET_BEARD_PRESETS: string[];
+export const PUPPET_VIEW_ANGLES: string[];
+export const PUPPET_ACTION_GROUPS: {
+  locomotion: string[];
+  postures: string[];
+  gestures: string[];
+  props: string[];
+};
+export const PUPPET_ACTION_LIBRARY: string[];
+export function resolveEquipmentPuppetSlot(
+  asset: Partial<StudioAsset> | null | undefined,
+  basePuppet?: Record<string, unknown>
+): Record<string, unknown>;
 export function getFolderStructure(catalog?: StudioAsset[] | null): FolderStructure;
 export function parseBaseCategoryName(folderName: string): string;
 export function partitionCategoryIntoSets(
@@ -134,7 +165,7 @@ export function upgradeStarredAssetsToCutoutStyle(options?: {
 }): { upgradedCount: number; skippedCount: number; catalog: StudioAsset[] };
 export function exportCustomAssetsJson(): string;
 export function importCustomAssetsJson(rawText: string): StudioAsset[];
-export function getRagReferenceAssetIds(): string[];
+export function getRagReferenceAssetIds(catalogOrIds?: Array<StudioAsset | string> | null): string[];
 export function toggleRagReferenceAsset(assetId: string): string[];
 
 export interface StoryPack {

@@ -5,6 +5,7 @@ import {
   getAssetCatalog,
   getRagReferenceAssetIds,
   inspectAssetCapabilities,
+  resolveEquipmentPuppetSlot,
 } from '../assets/assetRegistry.js';
 import {
   buildProductionLicenceManifest,
@@ -47,6 +48,18 @@ function inferBgThemeFromText(text, fallbackTheme = 'forest') {
   if (/\b(cowboy|western|outlaw|outlaws|saloon|frontier|dusty\s+trail|horseback)\b/.test(s)) {
     return 'western';
   }
+  if (/\b(manhole|sidewalk|crosswalk|pavement|avenue|curb|city\s*street)\b/.test(s)) {
+    return 'city_street';
+  }
+  if (/\b(elevator|lift|lobby|floor\s*button|hotel\s*hall)\b/.test(s)) {
+    return 'elevator_lobby';
+  }
+  if (/\b(airplane|airline|aircraft|cabin|cockpit|seatbelt|fuselage)\b/.test(s)) {
+    return 'airplane_cabin';
+  }
+  if (/\b(courtroom|court|judge|gavel|office|boardroom|cubicle)\b/.test(s)) {
+    return 'office_courtroom';
+  }
   if (/\b(metropolis|city|downtown|street|traffic|skyscraper|building|bridge|urban|alley)\b/.test(s)) {
     return 'city';
   }
@@ -65,8 +78,17 @@ function inferBgThemeFromText(text, fallbackTheme = 'forest') {
   if (/\b(arena|stadium|colosseum|battleground|crater)\b/.test(s)) {
     return 'arena';
   }
-  if (/\b(ocean|sea|coast|harbor|underwater|ship)\b/.test(s)) {
-    return 'ocean';
+  if (/\b(ocean|sea|coast|harbor|underwater|ship|warship|navy|submarine|torpedo|zebra)\b/.test(s)) {
+    return 'ocean_ship';
+  }
+  if (/\b(soldier|army|military|trench|camp|recruit|platoon)\b/.test(s)) {
+    return 'military_camp';
+  }
+  if (/\b(classroom|school|exam|chalkboard|student|teacher|professor)\b/.test(s)) {
+    return 'classroom_hall';
+  }
+  if (/\b(factory|lab|laboratory|industrial|conveyor|assembly)\b/.test(s)) {
+    return 'factory_lab';
   }
   if (/\b(forest|woods|jungle|trees|trail|park)\b/.test(s)) {
     return 'forest';
@@ -930,6 +952,31 @@ export function buildSceneBindings(analysis, execution) {
             : entity.isOpponent && hasHeroInScene
             ? 'left'
             : 'right';
+        const actorRoleHintText = `${entity.label || ''} ${sc.visualCue || ''} ${sc.captionText || ''}`.toLowerCase();
+        const catalogForBinding = Array.isArray(execution?.catalog) ? execution.catalog : (getAssetCatalog() || []);
+        const matchedEquipmentForActor = catalogForBinding.filter((a) => {
+          if (!a || (a.assetRole || 'equipment') !== 'equipment' || !a.drawCode) return false;
+          const kwWords = `${a.name || ''} ${a.subCategory || ''} ${(a.tags || []).join(' ')}`
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter((w) => w.length >= 4);
+          return kwWords.some((w) => actorRoleHintText.includes(w));
+        });
+        let autoActorWardrobe = {};
+        for (const eq of matchedEquipmentForActor) {
+          autoActorWardrobe = resolveEquipmentPuppetSlot(eq, autoActorWardrobe);
+        }
+        if (!autoActorWardrobe.outfit) {
+          if (/\b(cowboy|sheriff|gunslinger|western)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = /\bsheriff\b/.test(actorRoleHintText) ? 'sheriff_coat' : 'cowboy_vest';
+          else if (/\boutlaw|bandit\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'outlaw_duster';
+          else if (/\b(woman|lady|girl|princess|dress)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'dress';
+          else if (/\b(engineer|inspector|manhole)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'engineer_vest';
+          else if (/\b(scientist|inventor|doctor|lab)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'lab_coat';
+          else if (/\b(mayor|executive|boss)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'tuxedo';
+        }
+        if (!autoActorWardrobe.hat && /\b(cowboy|sheriff|outlaw)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'cowboy';
+        else if (!autoActorWardrobe.hat && /\b(engineer|inspector)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'hard_hat';
+
         actors.push({
           id: actorId,
           assetId,
@@ -951,6 +998,7 @@ export function buildSceneBindings(analysis, execution) {
               ? 'stumble'
               : sc.actionSequence[0]?.action || 'idle',
           actionSequence: sc.actionSequence,
+          ...(Object.keys(autoActorWardrobe).length > 0 ? { puppetConfig: autoActorWardrobe } : {}),
         });
       }
     });
@@ -972,18 +1020,20 @@ export function buildSceneBindings(analysis, execution) {
       });
     }
 
-    if (sc.entities.hasCrowd) {
+    const isAct2ComedyBeat = idx >= 1 && idx <= 3 && !/blueprint/i.test(sc.camera || '');
+    if (sc.entities.hasCrowd || (isAct2ComedyBeat && actors.length <= 2 && /\b(crowd|people|everyone|barber|soldiers|sailors|students|laugh|panic|watch|stare)\b/i.test(`${sc.visualCue || ''} ${sc.captionText || ''}`))) {
       actors.push({
         id: `crowd_${idx + 1}_a`,
         assetId: '__crowd__',
         role: 'crowd',
         scale: 0.9,
         facing: 'left',
+        viewAngle: 'three_quarter',
         path: [
           { tPct: 0, xPct: 0.18 },
           { tPct: 1, xPct: 0.12 },
         ],
-        action: sc.mood === 'horror' ? 'panic' : 'walk',
+        action: sc.mood === 'horror' ? 'panic' : /\b(laugh|mock)\b/i.test(sc.visualCue || '') ? 'laugh' : 'walk',
       });
       actors.push({
         id: `crowd_${idx + 1}_b`,
@@ -991,11 +1041,12 @@ export function buildSceneBindings(analysis, execution) {
         role: 'crowd',
         scale: 0.88,
         facing: 'right',
+        viewAngle: 'three_quarter',
         path: [
           { tPct: 0, xPct: 0.78 },
           { tPct: 1, xPct: 0.85 },
         ],
-        action: sc.mood === 'horror' ? 'panic' : 'walk',
+        action: sc.mood === 'horror' ? 'panic' : /\b(shock|stare|gasp)\b/i.test(sc.visualCue || '') ? 'shock' : 'walk',
       });
     }
 

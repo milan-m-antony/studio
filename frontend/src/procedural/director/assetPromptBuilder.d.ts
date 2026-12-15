@@ -8,7 +8,7 @@ export interface AssetCodeAnalysis {
   gripType: GripType | string;
   category: string;
   subCategory: string;
-  format: 'module_export' | 'layered_25d_body';
+  format: 'module_export' | 'cutout_vector';
   actions: string[];
   lineCount: number;
   techniques: string[];

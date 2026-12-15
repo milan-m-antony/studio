@@ -757,6 +757,10 @@ export function applyScenePatch(currentState, patch) {
     patch.sceneTheme === 'forest' ||
     patch.sceneTheme === 'western' ||
     patch.sceneTheme === 'city' ||
+    patch.sceneTheme === 'city_street' ||
+    patch.sceneTheme === 'elevator_lobby' ||
+    patch.sceneTheme === 'airplane_cabin' ||
+    patch.sceneTheme === 'office_courtroom' ||
     patch.sceneTheme === 'mountain' ||
     patch.sceneTheme === 'ocean' ||
     patch.sceneTheme === 'arena' ||
@@ -868,7 +872,22 @@ export function applyScenePatch(currentState, patch) {
     next.captions = cleanCaptions;
   }
 
-const VALID_BG_THEMES = ['forest', 'western', 'city', 'ocean', 'market', 'workshop', 'arena', 'cyber', 'cosmic', 'mountain'];
+const VALID_BG_THEMES = [
+  'forest',
+  'western',
+  'city',
+  'city_street',
+  'elevator_lobby',
+  'airplane_cabin',
+  'office_courtroom',
+  'ocean',
+  'market',
+  'workshop',
+  'arena',
+  'cyber',
+  'cosmic',
+  'mountain',
+];
 const VALID_TRANSITION_TYPES = ['cut', 'fade', 'crossfade', 'wipe', 'impact', 'whip'];
 
 function sanitizeShotEnvironmentState(raw) {
@@ -900,10 +919,15 @@ function sanitizeShotActors(rawList) {
         assetId: String(a.assetId).trim(),
         role: validRoles.includes(a.role) ? a.role : 'companion',
       };
+      if (typeof a.label === 'string' && a.label.trim()) out.label = a.label.trim().slice(0, 48);
+      if (typeof a.action === 'string' && a.action.trim()) out.action = a.action.trim().slice(0, 40);
       if (a.xPct !== undefined) out.xPct = Number(clampNumber(a.xPct, -0.2, 1.2, 0.5).toFixed(3));
       if (a.yPct !== undefined) out.yPct = Number(clampNumber(a.yPct, -0.2, 1.2, 0.78).toFixed(3));
       if (a.scale !== undefined) out.scale = Number(clampNumber(a.scale, 0.25, 4.0, 1.0).toFixed(2));
       if (a.facing === 'left' || a.facing === 'right') out.facing = a.facing;
+      if (a.puppetConfig && typeof a.puppetConfig === 'object') {
+        out.puppetConfig = { ...a.puppetConfig };
+      }
       if (Array.isArray(a.path) && a.path.length > 0) {
         out.path = a.path.slice(0, 12).map((pt) => ({
           tPct: Number(clampNumber(pt?.tPct, 0, 1, 0).toFixed(3)),
@@ -1099,6 +1123,18 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
       }
       if (s?.puppetConfig && typeof s.puppetConfig === 'object') {
         shotObj.puppetConfig = { ...s.puppetConfig };
+      }
+      if (Array.isArray(s?.annotations) && s.annotations.length > 0) {
+        shotObj.annotations = s.annotations.slice(0, 12).map((ann) => ({ ...ann }));
+      }
+      if (Array.isArray(s?.facialKeyframes) && s.facialKeyframes.length > 0) {
+        shotObj.facialKeyframes = s.facialKeyframes.slice(0, 12).map((kf) => ({ ...kf }));
+      }
+      if (typeof s?.holdStill === 'boolean') {
+        shotObj.holdStill = s.holdStill;
+      }
+      if (typeof s?.tensionHold === 'boolean') {
+        shotObj.tensionHold = s.tensionHold;
       }
       shotObj.configHash = computeShotConfigHash(shotObj, next);
       return shotObj;

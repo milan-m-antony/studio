@@ -72,7 +72,7 @@ export function AssetLibraryView({
 
   const [folderTick, setFolderTick] = useState(0);
   const [showFolderForm, setShowFolderForm] = useState(false);
-  const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set(getRagReferenceAssetIds()));
+  const [starredIds, setStarredIds] = useState<Set<string>>(() => new Set(getRagReferenceAssetIds(catalog)));
   const [starredOnly, setStarredOnly] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newSubCategoryName, setNewSubCategoryName] = useState('');
@@ -98,6 +98,11 @@ export function AssetLibraryView({
     const structSubs = folderStruct.subCategoriesByCategory[selectedCategory] || [];
     return structSubs.filter((s) => presentSubs.has(s) || !ASSET_CATEGORIES.includes(selectedCategory));
   }, [catalog, folderStruct, selectedCategory]);
+
+  const liveStarredCount = useMemo(
+    () => catalog.filter((a) => starredIds.has(a.id)).length,
+    [catalog, starredIds]
+  );
 
   const visibleCategories = useMemo(() => {
     const populated = new Set(catalog.map((a) => a.category));
@@ -235,7 +240,7 @@ export function AssetLibraryView({
               Folder-Card Asset Library
             </div>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              {filteredAssets.length} of {catalog.length} assets across {folderStruct.categories.length} folders &bull; {enabledAssetIds.length} active in scene
+              {filteredAssets.length} of {catalog.length} assets across {visibleCategories.length} folders &bull; {enabledAssetIds.length} active in scene
             </p>
           </div>
 
@@ -301,8 +306,8 @@ export function AssetLibraryView({
                   : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0D0F17] text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E]'
               }`}
             >
-              <Star className={`h-3.5 w-3.5 ${starredOnly || starredIds.size > 0 ? 'fill-[#F5CE4E] text-[#F5CE4E]' : ''}`} />
-              Refs ({starredIds.size})
+              <Star className={`h-3.5 w-3.5 ${starredOnly || liveStarredCount > 0 ? 'fill-[#F5CE4E] text-[#F5CE4E]' : ''}`} />
+              Refs ({liveStarredCount})
             </button>
 
             <WarmTooltip content="Create a new Category Folder or Sub-Category" side="bottom">

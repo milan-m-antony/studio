@@ -98,6 +98,33 @@
       "duration": 0.22,
       "peakDb": -3.0,
       "sampleRate": 48000
+    },
+    "coin_clink": {
+      "filename": "coin_clink.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (handle_coins.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.793,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "bell_ding": {
+      "filename": "bell_ding.wav",
+      "license": "CC0-1.0 (Kenney.nl)",
+      "source": "Kenney CC0 Pack (impact_metal_heavy_000.ogg)",
+      "sourceUrl": "https://kenney.nl/assets",
+      "duration": 0.165,
+      "peakDb": -3.0,
+      "sampleRate": 48000
+    },
+    "explosion": {
+      "filename": "explosion.wav",
+      "license": "CC0-1.0 (Studio FFmpeg Procedural)",
+      "source": "Studio Procedural CC0 Synth",
+      "sourceUrl": "",
+      "duration": 0.42,
+      "peakDb": -3.0,
+      "sampleRate": 48000
     }
   }
 }

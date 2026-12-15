@@ -342,6 +342,262 @@ export const BUILTIN_ASSETS = [
     isCustom: false,
     builtInKind: 'fx_rain',
   },
+  {
+    id: 'ricks_cutout_sheriff',
+    name: 'Ricks Cutout Sheriff',
+    assetRole: 'character',
+    category: 'Characters',
+    subCategory: 'Heroes',
+    tags: ['sheriff', 'cowboy', 'puppet', 'ricks', 'hero', 'character'],
+    gripType: 'companion',
+    anchor: 'groundWorld',
+    supportedActions: ['Idle', 'Walk', 'Run', 'Aim', 'Shoot', 'Laugh', 'Shock', 'Point', 'Shrug'],
+    moods: ['sunset_isolation', 'forest_calm', 'western_sunset'],
+    description: 'Multi-angle Ricks-style Bean Puppet sheriff with badge, vest, mustache, and live facial acting.',
+    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+    isCustom: true,
+    puppetConfig: {
+      role: 'sheriff',
+      outfit: 'sheriff_coat',
+      hat: 'cowboy',
+      hair: 'short',
+      beard: 'sheriff_stash',
+      eyeStyle: 'squint',
+      browStyle: 'furrowed',
+      viewAngle: 'front',
+    },
+    drawCode: [
+      '// @name: Ricks Cutout Sheriff',
+      '// @role: character',
+      '// @format: cutout_vector',
+      '// @actions: Idle, Walk, Run, Aim, Shoot, Laugh, Shock, Point, Shrug',
+      '// @anchor: groundWorld',
+      '// Modular Ricks-style Multi-Angle Sheriff Puppet (front, three_quarter, side, back)',
+    ].join('\n'),
+  },
+  {
+    id: 'ricks_cutout_outlaw',
+    name: 'Ricks Cutout Outlaw',
+    assetRole: 'character',
+    category: 'Characters',
+    subCategory: 'Rivals',
+    tags: ['outlaw', 'jack', 'rival', 'puppet', 'ricks', 'character'],
+    gripType: 'companion',
+    anchor: 'groundWorld',
+    supportedActions: ['Idle', 'Walk', 'Run', 'Aim', 'Shoot', 'Laugh', 'Shock', 'Cry', 'Jump'],
+    moods: ['sunset_isolation', 'forest_calm', 'horror'],
+    description: 'Multi-angle Ricks-style Bean Puppet outlaw in black duster with smug gold-tooth grin.',
+    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+    isCustom: true,
+    puppetConfig: {
+      role: 'jack',
+      outfit: 'outlaw_duster',
+      hat: 'cowboy',
+      hair: 'short',
+      beard: 'none',
+      eyeStyle: 'wink',
+      browStyle: 'smug',
+      mouthStyle: 'grin_gold',
+      viewAngle: 'three_quarter',
+    },
+    drawCode: [
+      '// @name: Ricks Cutout Outlaw',
+      '// @role: character',
+      '// @format: cutout_vector',
+      '// @actions: Idle, Walk, Run, Aim, Shoot, Laugh, Shock, Cry, Jump',
+      '// @anchor: groundWorld',
+      '// Modular Ricks-style Multi-Angle Outlaw Puppet (front, three_quarter, side, back)',
+    ].join('\n'),
+  },
+  {
+    id: 'ricks_cutout_revolver',
+    name: 'Cylinder Six-Shooter',
+    assetRole: 'equipment',
+    category: 'Weapons & Gear',
+    subCategory: 'Sidearms',
+    tags: ['revolver', 'gun', 'six-shooter', 'holster', 'western', 'ricks'],
+    gripType: 'single_hand',
+    anchor: 'hipWorld',
+    secondaryAnchor: 'primaryGrip',
+    supportedActions: ['Idle', 'Walk', 'Aim', 'Shoot', 'React'],
+    moods: ['sunset_isolation', 'forest_calm', 'horror'],
+    description: 'Cutout six-shooter revolver with visible brass cylinder chambers, hammer cock, and muzzle flash.',
+    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+    isCustom: true,
+    drawCode: `// @name: Cylinder Six-Shooter
+// @role: equipment
+// @format: cutout_vector
+// @actions: Idle, Walk, Aim, Shoot, React
+// @anchor: hipWorld
+ctx.save();
+const INK = '#1c1917';
+const act = String(action || 'idle').toLowerCase();
+const isFiring = act === 'shoot' || (Number(recoilPulse) || 0) > 0.1;
+const hammerCock = act === 'aim' ? 0.85 : isFiring ? 0.35 : 0;
+ctx.scale(0.62, 0.62);
+ctx.fillStyle = '#7c2d12'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+ctx.beginPath();
+ctx.moveTo(-10, -2); ctx.lineTo(6, -2);
+ctx.quadraticCurveTo(3, 22, -6, 44);
+ctx.lineTo(-26, 38); ctx.quadraticCurveTo(-14, 18, -10, -2);
+ctx.closePath(); ctx.fill(); ctx.stroke();
+ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+ctx.beginPath(); ctx.ellipse(16, 10, 12, 10, 0, 0, Math.PI); ctx.stroke();
+ctx.save(); ctx.translate(-2, -16); ctx.rotate(-hammerCock * 0.55);
+ctx.fillStyle = '#64748b'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+ctx.beginPath(); ctx.moveTo(-4, 2); ctx.lineTo(-16, -12); ctx.lineTo(-8, -15); ctx.lineTo(6, 0); ctx.closePath();
+ctx.fill(); ctx.stroke(); ctx.restore();
+ctx.fillStyle = '#64748b'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+ctx.beginPath(); ctx.roundRect(0, -19, 38, 25, 4); ctx.fill(); ctx.stroke();
+ctx.fillStyle = 'rgba(15, 23, 42, 0.72)'; ctx.fillRect(6, -17, 26, 21);
+for (let i = 0; i < 3; i++) {
+  if (i === 0) { ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 1.6; ctx.strokeRect(8, -15 + i * 6.5, 22, 5); continue; }
+  ctx.fillStyle = '#facc15'; ctx.fillRect(8, -15 + i * 6.5, 16, 5);
+  ctx.fillStyle = '#cbd5e1'; ctx.fillRect(24, -15 + i * 6.5, 6, 5);
+}
+ctx.fillStyle = '#64748b'; ctx.strokeStyle = INK;
+ctx.fillRect(38, -19, 60, 11); ctx.strokeRect(38, -19, 60, 11);
+ctx.fillStyle = '#334155'; ctx.fillRect(38, -8, 42, 6); ctx.strokeRect(38, -8, 42, 6);
+if (isFiring) {
+  const flash = Math.max(0.35, Number(recoilPulse) || (0.6 + 0.4 * Math.abs(Math.sin((t || 0) * 14))));
+  const g = ctx.createRadialGradient(104, -14, 2, 112, -14, 38);
+  g.addColorStop(0, 'rgba(255,255,235,' + flash + ')');
+  g.addColorStop(0.5, 'rgba(251,191,36,' + (flash * 0.85) + ')');
+  g.addColorStop(1, 'rgba(251,191,36,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(110, -14, 38, 0, Math.PI * 2); ctx.fill();
+}
+ctx.restore();`,
+  },
+  {
+    id: 'ricks_cutout_bottle',
+    name: 'Glass Saloon Bottle',
+    assetRole: 'equipment',
+    category: 'Props',
+    subCategory: 'World Props',
+    tags: ['bottle', 'glass', 'saloon', 'shatter', 'target', 'prop', 'ricks'],
+    gripType: 'ground_prop',
+    anchor: 'groundWorld',
+    supportedActions: ['Idle', 'Attack', 'React'],
+    moods: ['sunset_isolation', 'forest_calm'],
+    description: 'Cutout emerald glass bottle with cork stopper, parchment label, and shattering shard animation.',
+    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+    isCustom: true,
+    drawCode: `// @name: Glass Saloon Bottle
+// @role: equipment
+// @format: cutout_vector
+// @actions: Idle, Attack, React
+// @anchor: groundWorld
+ctx.save();
+const INK = '#1c1917';
+const act = String(action || 'idle').toLowerCase();
+const brokenProg = (act === 'attack' || act === 'react') ? (((t || 0) * 1.4) % 1) : -1;
+ctx.scale(0.85, 0.85);
+if (brokenProg < 0) {
+  ctx.fillStyle = '#15803d'; ctx.strokeStyle = INK; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.moveTo(-24, 0); ctx.lineTo(-24, -68); ctx.quadraticCurveTo(-24, -88, -10, -96);
+  ctx.lineTo(-10, -128); ctx.lineTo(10, -128); ctx.lineTo(10, -96); ctx.quadraticCurveTo(24, -88, 24, -68);
+  ctx.lineTo(24, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#b45309'; ctx.fillRect(-7, -138, 14, 11); ctx.strokeRect(-7, -138, 14, 11);
+  ctx.fillStyle = '#fef3c7'; ctx.fillRect(-20, -64, 40, 40); ctx.strokeRect(-20, -64, 40, 40);
+  ctx.fillStyle = '#991b1b'; ctx.fillRect(-14, -56, 28, 7);
+} else {
+  ctx.fillStyle = '#15803d'; ctx.strokeStyle = INK; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-24, 0); ctx.lineTo(-24, -14); ctx.lineTo(-10, -6); ctx.lineTo(4, -16); ctx.lineTo(24, -8); ctx.lineTo(24, 0);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  for (let i = 0; i < 12; i++) {
+    const a = -2.8 + i * 0.5, dist = brokenProg * (110 + (i % 3) * 45);
+    const sx = Math.cos(a) * dist, sy = -65 + Math.sin(a) * dist + brokenProg * brokenProg * 150;
+    ctx.save(); ctx.translate(sx, sy); ctx.rotate(brokenProg * 11 + i);
+    ctx.fillStyle = i % 3 === 0 ? '#fef3c7' : '#15803d'; ctx.strokeStyle = INK; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-10, -6); ctx.lineTo(12, 0); ctx.lineTo(-4, 11); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+}
+ctx.restore();`,
+  },
+  {
+    id: 'ricks_cutout_frontier_town',
+    name: 'Frontier Town 1-Point BG',
+    assetRole: 'background',
+    category: 'Backgrounds',
+    subCategory: 'Western',
+    tags: ['town', 'western', 'saloon', 'clouds', 'water tower', 'background', 'ricks'],
+    gripType: 'ground_prop',
+    anchor: 'groundWorld',
+    supportedActions: ['Static', 'Pan'],
+    moods: ['sunset_isolation', 'forest_calm'],
+    description: '1-point perspective town with sunlit cumulus clouds, water tower, church steeple, General Store, and Saloon.',
+    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+    isCustom: true,
+    drawCode: `// @name: Frontier Town 1-Point BG
+// @role: background
+// @format: cutout_vector
+// @actions: Static, Pan
+// @anchor: groundWorld
+ctx.save();
+const w = width || 1080, h = height || 1920, gy = groundY || h * 0.68, tm = t || 0;
+const INK = '#1c1917';
+const sky = ctx.createLinearGradient(0, 0, 0, gy + 40);
+sky.addColorStop(0, '#3b82f6'); sky.addColorStop(0.55, '#93c5fd'); sky.addColorStop(1, '#fef3c7');
+ctx.fillStyle = sky; ctx.fillRect(-w * 0.2, -h * 0.2, w * 1.4, gy + h * 0.25);
+const drift = (tm * 18) % (w + 300);
+[0.18, 0.54, 0.85].forEach((xp, idx) => {
+  const cx = ((xp * w + drift) % (w + 260)) - 130, cy = h * (0.16 + (idx % 2) * 0.05);
+  const g = ctx.createLinearGradient(0, cy - 60, 0, cy + 40);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#cbd5e1');
+  ctx.fillStyle = g;
+  [[-65, 8, 32], [-25, -14, 46], [28, -8, 38], [66, 10, 28]].forEach(([px, py, r]) => {
+    ctx.beginPath(); ctx.arc(cx + px, cy + py, r, 0, Math.PI * 2); ctx.fill();
+  });
+});
+ctx.fillStyle = '#c27d53';
+ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w * 0.14, gy - h * 0.15); ctx.lineTo(w * 0.39, gy - h * 0.15); ctx.lineTo(w * 0.46, gy); ctx.fill();
+ctx.fillStyle = '#b46b42';
+ctx.beginPath(); ctx.moveTo(w * 0.54, gy); ctx.lineTo(w * 0.64, gy - h * 0.18); ctx.lineTo(w * 0.9, gy - h * 0.18); ctx.lineTo(w, gy); ctx.fill();
+const dirt = ctx.createLinearGradient(0, gy - 10, 0, h * 1.2);
+dirt.addColorStop(0, '#edd8a4'); dirt.addColorStop(1, '#d4b475');
+ctx.fillStyle = dirt; ctx.fillRect(-w * 0.2, gy - 10, w * 1.4, h * 0.55);
+ctx.fillStyle = '#8d99ae'; ctx.strokeStyle = INK; ctx.lineWidth = 4;
+ctx.beginPath(); ctx.moveTo(-20, gy - h * 0.18); ctx.lineTo(w * 0.31, gy - h * 0.06); ctx.lineTo(w * 0.31, gy + 10); ctx.lineTo(-20, gy + h * 0.14); ctx.closePath(); ctx.fill(); ctx.stroke();
+ctx.fillStyle = '#a47148';
+ctx.beginPath(); ctx.moveTo(w + 20, gy - h * 0.18); ctx.lineTo(w * 0.69, gy - h * 0.06); ctx.lineTo(w * 0.69, gy + 10); ctx.lineTo(w + 20, gy + h * 0.14); ctx.closePath(); ctx.fill(); ctx.stroke();
+ctx.restore();`,
+  },
+  {
+    id: 'ricks_cutout_bang_fx',
+    name: 'Comic BANG! Burst FX',
+    assetRole: 'overlay',
+    category: 'Effects & Overlays',
+    subCategory: 'Comic FX',
+    tags: ['bang', 'burst', 'comic', 'impact', 'fx', 'overlay', 'ricks'],
+    gripType: 'ground_prop',
+    anchor: 'groundWorld',
+    supportedActions: ['Light', 'Pulse'],
+    moods: ['sunset_isolation', 'forest_calm', 'horror'],
+    description: 'Cutout golden 16-point BANG! starburst with bold #1c1917 ink contour and impact pop.',
+    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+    isCustom: true,
+    drawCode: `// @name: Comic BANG! Burst FX
+// @role: overlay
+// @format: cutout_vector
+// @actions: Light, Pulse
+// @anchor: groundWorld
+ctx.save();
+const w = width || 1080, h = height || 1920, tm = t || 0;
+const s = 0.72 + Math.abs(Math.sin(tm * 3.2)) * 0.28;
+ctx.translate(w * 0.5, h * 0.44);
+ctx.scale(s, s);
+ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 6;
+ctx.beginPath();
+for (let i = 0; i < 16; i++) {
+  const r = i % 2 === 0 ? 150 : 78, a = (i * Math.PI) / 8;
+  ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(a) * r, Math.sin(a) * r);
+}
+ctx.closePath(); ctx.fill(); ctx.stroke();
+ctx.fillStyle = '#dc2626'; ctx.font = '900 58px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+ctx.fillText('BANG!', 0, 4);
+ctx.restore();`,
+  },
 ];
 
 export const CHARACTER_SKINS = [
@@ -379,7 +635,43 @@ const FORGE_SCOPE_PARAMS = new Set([
   'noise1D',
   'glowCtx',
   'drawRimLight',
+  'viewAngle',
 ]);
+
+const AUTO_FIX_MATH_HELPERS = {
+  lerp: 'const lerp = (a, b, p) => a + (b - a) * Math.max(0, Math.min(1, Number(p) || 0));',
+  clamp: 'const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));',
+  smoothstep:
+    'const smoothstep = (e0, e1, x) => { const k = Math.max(0, Math.min(1, (x - e0) / ((e1 - e0) || 1e-6))); return k * k * (3 - 2 * k); };',
+  easeOut: 'const easeOut = (p) => 1 - Math.pow(1 - Math.max(0, Math.min(1, Number(p) || 0)), 3);',
+  easeInOut:
+    'const easeInOut = (p) => { const k = Math.max(0, Math.min(1, Number(p) || 0)); return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; };',
+  mix: 'const mix = (a, b, p) => a + (b - a) * Math.max(0, Math.min(1, Number(p) || 0));',
+  PI: 'const PI = Math.PI;',
+  TAU: 'const TAU = Math.PI * 2;',
+  seededRand:
+    'const seededRand = (seed) => { const x = Math.sin(Number(seed) * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };',
+  degToRad: 'const degToRad = (deg) => (Number(deg) * Math.PI) / 180;',
+  viewAngle:
+    "const viewAngle = String((typeof state !== 'undefined' && state?.viewAngle) || (typeof helpers !== 'undefined' && helpers?.viewAngle) || 'front').toLowerCase();",
+  time: 'const time = Number.isFinite(Number(t)) ? Number(t) : 0;',
+  s: "const s = (typeof scale === 'number' && Number.isFinite(scale) && scale > 0) ? scale : 1;",
+  act: "const act = String((typeof action !== 'undefined' ? action : state?.action) || 'idle').toLowerCase();",
+};
+
+const SCOPE_MATH_IMPL = {
+  lerp: (a, b, p) => a + (b - a) * Math.max(0, Math.min(1, Number(p) || 0)),
+  clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)),
+  smoothstep: (e0, e1, x) => {
+    const k = Math.max(0, Math.min(1, (x - e0) / (e1 - e0 || 1e-6)));
+    return k * k * (3 - 2 * k);
+  },
+  easeOut: (p) => 1 - Math.pow(1 - Math.max(0, Math.min(1, Number(p) || 0)), 3),
+  easeInOut: (p) => {
+    const k = Math.max(0, Math.min(1, Number(p) || 0));
+    return k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  },
+};
 
 /**
  * Strip accidental `const scale = ...` / `let t = ...` statements emitted by LLMs
@@ -626,9 +918,16 @@ export function compileCustomDrawCode(rawCode) {
       const sanitizedModuleSrc = withoutLeadComments
         .replace(/^\s*export\s+default\s+/m, 'const __defaultExport = ')
         .replace(/\bexport\s+(?=(?:function|const|let|var|class)\b)/g, '');
-      wrapperOffset = 2; // `"use strict";\n` lines above module src
+      const injectedModuleHelpers = Object.entries(AUTO_FIX_MATH_HELPERS)
+        .filter(([k]) => ['lerp', 'clamp', 'smoothstep', 'easeOut', 'easeInOut'].includes(k))
+        .filter(([k]) => !new RegExp(`\\b(?:function|const|let|var)\\s+${k}\\b`).test(sanitizedModuleSrc))
+        .map(([, decl]) => decl)
+        .join('\n');
+      const helperLinesCount = injectedModuleHelpers ? injectedModuleHelpers.split('\n').length : 0;
+      wrapperOffset = 2 + helperLinesCount; // `"use strict";\n` + optional math helper lines
       const moduleBootstrap = `
 "use strict";
+${injectedModuleHelpers}
 ${sanitizedModuleSrc}
 const __exp = typeof __defaultExport !== "undefined" ? __defaultExport : null;
 const __fn = typeof __exp === "function"
@@ -665,6 +964,9 @@ return { drawFn: __fn, exportedActions: __acts };
                 ? Number(baseState.progress)
                 : (tVal * 0.45) % 1;
             const actVal = String(safeEnv.action || baseState.action || 'idle').toLowerCase();
+            const viewAngleVal = String(
+              safeEnv.viewAngle || baseState.viewAngle || safeEnv.helpers?.viewAngle || 'front'
+            ).toLowerCase();
             const mergedState = {
               ...baseState,
               action: actVal,
@@ -672,6 +974,7 @@ return { drawFn: __fn, exportedActions: __acts };
               stateName: actVal,
               animAction: actVal,
               pose: actVal,
+              viewAngle: viewAngleVal,
               scale: scaleVal,
               t: tVal,
               progress: progressVal,
@@ -688,12 +991,18 @@ return { drawFn: __fn, exportedActions: __acts };
               x: safeEnv.x,
               y: safeEnv.y,
               action: actVal,
+              viewAngle: viewAngleVal,
               recoilPulse: safeEnv.recoilPulse || 0,
               anchors: safeEnv.anchors,
               palette: safeEnv.palette,
               spring: safeEnv.spring,
               tween: safeEnv.tween,
               noise1D: safeEnv.noise1D,
+              lerp: SCOPE_MATH_IMPL.lerp,
+              clamp: SCOPE_MATH_IMPL.clamp,
+              smoothstep: SCOPE_MATH_IMPL.smoothstep,
+              easeOut: SCOPE_MATH_IMPL.easeOut,
+              easeInOut: SCOPE_MATH_IMPL.easeInOut,
               glowCtx: safeEnv.glowCtx || null,
               drawRimLight: safeEnv.drawRimLight,
               ...baseHelpers,
@@ -715,6 +1024,9 @@ return { drawFn: __fn, exportedActions: __acts };
     );
     let body = singleFnWrapper ? singleFnWrapper[1] : code;
     body = stripRedeclaredScopeParams(body);
+    const optionalMathNames = Object.keys(SCOPE_MATH_IMPL).filter(
+      (fnName) => !new RegExp(`\\b(?:function|const|let|var)\\s+${fnName}\\b`).test(body)
+    );
     const makeRunner = (src) =>
       // eslint-disable-next-line no-new-func
       new Function(
@@ -731,6 +1043,7 @@ return { drawFn: __fn, exportedActions: __acts };
         'x',
         'y',
         'action',
+        'viewAngle',
         'recoilPulse',
         'spring',
         'tween',
@@ -738,6 +1051,7 @@ return { drawFn: __fn, exportedActions: __acts };
         'glowCtx',
         'drawRimLight',
         'helpers',
+        ...optionalMathNames,
         src
       );
     let runner;
@@ -768,6 +1082,9 @@ return { drawFn: __fn, exportedActions: __acts };
             ? Number(env.state.progress)
             : (tVal * 0.45) % 1;
         const actVal = String(env.action || env.state?.action || 'idle').toLowerCase();
+        const viewAngleVal = String(
+          env.viewAngle || env.state?.viewAngle || env.helpers?.viewAngle || 'front'
+        ).toLowerCase();
         const mergedState = {
           ...(env.state && typeof env.state === 'object' ? env.state : {}),
           action: actVal,
@@ -775,6 +1092,7 @@ return { drawFn: __fn, exportedActions: __acts };
           stateName: actVal,
           animAction: actVal,
           pose: actVal,
+          viewAngle: viewAngleVal,
           scale: env.scale,
           t: tVal,
           progress: progressVal,
@@ -793,12 +1111,18 @@ return { drawFn: __fn, exportedActions: __acts };
                 x: env.x,
                 y: env.y,
                 action: actVal,
+                viewAngle: viewAngleVal,
                 recoilPulse: env.recoilPulse || 0,
                 anchors: env.anchors,
                 palette: env.palette,
                 spring: env.spring,
                 tween: env.tween,
                 noise1D: env.noise1D,
+                lerp: SCOPE_MATH_IMPL.lerp,
+                clamp: SCOPE_MATH_IMPL.clamp,
+                smoothstep: SCOPE_MATH_IMPL.smoothstep,
+                easeOut: SCOPE_MATH_IMPL.easeOut,
+                easeInOut: SCOPE_MATH_IMPL.easeInOut,
                 glowCtx: env.glowCtx || null,
                 drawRimLight: env.drawRimLight,
               };
@@ -816,13 +1140,15 @@ return { drawFn: __fn, exportedActions: __acts };
           env.x,
           env.y,
           actVal,
+          viewAngleVal,
           env.recoilPulse || 0,
           env.spring,
           env.tween,
           env.noise1D,
           env.glowCtx || null,
           env.drawRimLight,
-          helpersObj
+          helpersObj,
+          ...optionalMathNames.map((fnName) => SCOPE_MATH_IMPL[fnName])
         );
       },
       error: '',
@@ -913,6 +1239,20 @@ export function extractActionsFromDrawCode(rawCode) {
     addAction(m[1]);
   }
 
+  // Also detect `/walk|run|march/.test(_act)` and `.indexOf('walk')` patterns used by forged puppets
+  const regexTestRe = /\/([a-zA-Z0-9_| -]{2,64})\/[gimsuy]*\s*\.test\(\s*(?:_?act|action|rawAct|state\.action|helpers\.action)\b/g;
+  while ((m = regexTestRe.exec(withoutBlockComments)) !== null) {
+    const firstToken = String(m[1] || '').split('|')[0].replace(/[^a-zA-Z0-9_-]+/g, ' ').trim();
+    if (firstToken && firstToken.length >= 2 && firstToken.length <= 24) {
+      addAction(firstToken);
+    }
+  }
+
+  const indexOfRe = /\b(?:_?act|action|rawAct|state\.action)\s*\.indexOf\(\s*['"]([a-zA-Z0-9_-]{2,24})['"]\s*\)/g;
+  while ((m = indexOfRe.exec(withoutBlockComments)) !== null) {
+    addAction(m[1]);
+  }
+
   return Array.from(foundMap.values());
 }
 
@@ -978,6 +1318,118 @@ export function inspectAssetCapabilities(asset, starredSet = null) {
   };
 }
 
+export const PUPPET_OUTFITS = [
+  'default',
+  'dress',
+  'cowboy_vest',
+  'sheriff_coat',
+  'outlaw_duster',
+  'explorer_jacket',
+  'knight_armor',
+  'royal_robe',
+  'tuxedo',
+  'engineer_vest',
+  'lab_coat',
+  'suit_tie',
+  'worker_overalls',
+  'captain_coat',
+  'apron',
+];
+
+export const PUPPET_HATS = [
+  'none',
+  'cowboy',
+  'fedora',
+  'cap',
+  'hard_hat',
+  'top_hat',
+  'crown',
+  'hood',
+  'helmet',
+  'headband',
+];
+export const PUPPET_HAIR_STYLES = ['none', 'short', 'parted', 'spiky', 'curly', 'long', 'ponytail', 'mohawk'];
+export const PUPPET_EYE_PRESETS = ['normal', 'squint', 'wince', 'shock', 'happy', 'angry', 'wink', 'aim', 'cry', 'closed'];
+export const PUPPET_BROW_PRESETS = ['neutral', 'raised', 'furrowed', 'smug', 'laugh', 'worried'];
+export const PUPPET_BEARD_PRESETS = ['none', 'stubble', 'mustache', 'goatee', 'full', 'sheriff_stash'];
+export const PUPPET_VIEW_ANGLES = ['front', 'three_quarter', 'side', 'back'];
+
+export const PUPPET_ACTION_GROUPS = {
+  locomotion: ['Idle', 'Walk', 'Run', 'Sneak', 'Jump', 'Fall', 'Dodge'],
+  postures: ['Stand', 'Sit', 'Crouch', 'Kneel', 'LieDown'],
+  gestures: ['Point', 'Wave', 'Shrug', 'Facepalm', 'Think', 'CrossArms', 'Clap', 'Laugh', 'Shock', 'Cry'],
+  props: ['Hold', 'Reach', 'Pickup', 'Aim', 'Shoot', 'Slash', 'Throw'],
+};
+
+export const PUPPET_ACTION_LIBRARY = [
+  ...PUPPET_ACTION_GROUPS.locomotion,
+  ...PUPPET_ACTION_GROUPS.postures,
+  ...PUPPET_ACTION_GROUPS.gestures,
+  ...PUPPET_ACTION_GROUPS.props,
+];
+
+/**
+ * Resolves any saved Equipment category asset into modular DrawBeanPuppet slot overrides
+ * `{ role, outfit, hat, hair, beard, equipment, viewAngle, customHeadAssetId, customTorsoAssetId, customHipAssetId, customHandAssetId }`
+ * so built-in or custom Equipment assets equip cleanly onto the exact matching skeleton socket.
+ */
+export function resolveEquipmentPuppetSlot(asset, basePuppet = {}) {
+  const out = { ...(basePuppet || {}) };
+  if (!asset || (asset.assetRole && asset.assetRole !== 'equipment')) {
+    return out;
+  }
+  const text = `${asset.name || ''} ${asset.subCategory || ''} ${(asset.tags || []).join(' ')} ${asset.description || ''}`.toLowerCase();
+  const hasCustomDraw = typeof asset.drawCode === 'string' && asset.drawCode.trim().length > 20;
+  const anchorName = String(asset.anchor || '').trim();
+
+  if (hasCustomDraw && asset.id) {
+    if (anchorName === 'headWorld') out.customHeadAssetId = asset.id;
+    else if (anchorName === 'torsoWorld') out.customTorsoAssetId = asset.id;
+    else if (anchorName === 'hipWorld') out.customHipAssetId = asset.id;
+    else if (anchorName === 'primaryGrip' || anchorName === 'supportGrip' || anchorName === 'handWorld') {
+      out.customHandAssetId = asset.id;
+    }
+  }
+
+  if (/\btuxedo\b/.test(text)) out.outfit = 'tuxedo';
+  else if (/\b(dress|gown|skirt)\b/.test(text)) out.outfit = 'dress';
+  else if (/\b(cowboy|western).*vest\b/.test(text)) out.outfit = 'cowboy_vest';
+  else if (/\b(sheriff).*coat\b/.test(text)) out.outfit = 'sheriff_coat';
+  else if (/\b(outlaw|duster|trench)\b/.test(text)) out.outfit = 'outlaw_duster';
+  else if (/\b(engineer|safety\s*vest|hi-?vis)\b/.test(text)) out.outfit = 'engineer_vest';
+  else if (/\blab\s*coat\b/.test(text)) out.outfit = 'lab_coat';
+  else if (/\b(suit|tie|lawyer|judge)\b/.test(text)) out.outfit = 'suit_tie';
+  else if (/\b(overalls?|driver|mechanic)\b/.test(text)) out.outfit = 'worker_overalls';
+  else if (/\b(captain|pilot|admiral)\b/.test(text)) out.outfit = 'captain_coat';
+  else if (/\bapron\b/.test(text)) out.outfit = 'apron';
+
+  if (/\b(cowboy|stetson|rancher)\s*hat\b/.test(text)) out.hat = 'cowboy';
+  else if (/\bfedora\b/.test(text)) out.hat = 'fedora';
+  else if (/\b(hard\s*hat|helmet)\b/.test(text)) out.hat = /\bhelmet\b/.test(text) ? 'helmet' : 'hard_hat';
+  else if (/\btop\s*hat\b/.test(text)) out.hat = 'top_hat';
+  else if (/\bcrown\b/.test(text)) out.hat = 'crown';
+  else if (/\b(cap|trucker|visor)\b/.test(text)) out.hat = 'cap';
+
+  if (/\bwrench\b/.test(text)) out.equipment = 'wrench';
+  else if (/\bblueprint\b/.test(text)) out.equipment = 'blueprint_roll';
+  else if (/\bgavel\b/.test(text)) out.equipment = 'gavel';
+  else if (/\b(mic|microphone)\b/.test(text)) out.equipment = 'mic';
+  else if (/\bcrowbar\b/.test(text)) out.equipment = 'crowbar';
+  else if (/\b(tape\s*measure|ruler)\b/.test(text)) out.equipment = 'tape_measure';
+  else if (/\b(clipboard|checklist)\b/.test(text)) out.equipment = 'clipboard';
+  else if (/\b(wheel)\b/.test(text)) out.equipment = 'wheel';
+  else if (/\b(mallet|hammer)\b/.test(text)) out.equipment = 'mallet';
+  else if (/\b(revolver|gun|pistol|six-?shooter)\b/.test(text)) out.gun = true;
+  else if (asset.id && asset.drawCode) {
+    out.equipment = out.equipment || asset.id;
+  }
+
+  if (asset.puppetSlot && typeof asset.puppetSlot === 'object') {
+    Object.assign(out, asset.puppetSlot);
+  }
+  return out;
+}
+
 function readStoredFolders() {
   if (typeof window === 'undefined') return {};
   try {
@@ -1004,13 +1456,36 @@ function writeStoredFolders(folderMap) {
   window.localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(folderMap));
 }
 
-export function getRagReferenceAssetIds() {
+function pruneOrphanedRagRefs(validIdSet) {
+  if (typeof window === 'undefined' || !(validIdSet instanceof Set)) return;
+  try {
+    const raw = window.localStorage.getItem(RAG_REF_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return;
+    const cleaned = Array.from(new Set(parsed.map(String).filter((id) => validIdSet.has(id))));
+    if (cleaned.length !== parsed.length) {
+      window.localStorage.setItem(RAG_REF_STORAGE_KEY, JSON.stringify(cleaned));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getRagReferenceAssetIds(catalogOrIds = null) {
   if (typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(RAG_REF_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+    const list = Array.isArray(parsed) ? Array.from(new Set(parsed.map(String).filter(Boolean))) : [];
+    if (Array.isArray(catalogOrIds)) {
+      const allowed = new Set(
+        catalogOrIds.map((x) => (typeof x === 'string' ? x : x?.id)).filter(Boolean)
+      );
+      return list.filter((id) => allowed.has(id));
+    }
+    return list;
   } catch {
     return [];
   }
@@ -1834,14 +2309,14 @@ function runOnceCutoutStarredCleanup() {
         writeStoredCustomAssets(existingCustom.filter((item) => item && starredSet.has(item.id)));
         const deletedBuiltins = readDeletedBuiltinIds();
         for (const b of BUILTIN_ASSETS) {
-          if (!starredSet.has(b.id)) deletedBuiltins.add(b.id);
+          if (!starredSet.has(b.id) && !b.id.startsWith('ricks_cutout_')) deletedBuiltins.add(b.id);
         }
         writeDeletedBuiltinIds(deletedBuiltins);
       } else {
-        // Even with zero starred refs, remove legacy unstarred built-ins so new Cutout library starts clean
+        // Even with zero starred refs, remove legacy unstarred built-ins while keeping Ricks Cutout starters
         const deletedBuiltins = readDeletedBuiltinIds();
         for (const b of BUILTIN_ASSETS) {
-          deletedBuiltins.add(b.id);
+          if (!b.id.startsWith('ricks_cutout_')) deletedBuiltins.add(b.id);
         }
         writeDeletedBuiltinIds(deletedBuiltins);
       }
@@ -1850,6 +2325,16 @@ function runOnceCutoutStarredCleanup() {
       window.localStorage.setItem(CUTOUT_STARRED_STYLE_UPGRADE_FLAG, '1');
       upgradeStarredAssetsToCutoutStyle();
     }
+    // Ensure new Ricks Cutout starter assets are never hidden by older cleanup flags
+    const deletedSet = readDeletedBuiltinIds();
+    let changedDeleted = false;
+    for (const b of BUILTIN_ASSETS) {
+      if (b.id.startsWith('ricks_cutout_') && deletedSet.has(b.id)) {
+        deletedSet.delete(b.id);
+        changedDeleted = true;
+      }
+    }
+    if (changedDeleted) writeDeletedBuiltinIds(deletedSet);
   } catch {
     // ignore storage errors
   }
@@ -1894,7 +2379,9 @@ export function getAssetCatalog() {
       })
     );
   }
-  return Array.from(byId.values());
+  const catalogList = Array.from(byId.values());
+  pruneOrphanedRagRefs(new Set(byId.keys()));
+  return catalogList;
 }
 
 export function saveCustomAsset(assetInput) {
@@ -1984,6 +2471,15 @@ export function saveCustomAsset(assetInput) {
     ...(isBuiltinOverride && !rawCodeCheck
       ? { builtInKind: BUILTIN_ASSETS.find((b) => b.id === id)?.builtInKind }
       : {}),
+    ...(typeof assetInput.secondaryAnchor === 'string' && assetInput.secondaryAnchor.trim()
+      ? { secondaryAnchor: String(assetInput.secondaryAnchor).trim() }
+      : {}),
+    ...(assetInput.puppetConfig && typeof assetInput.puppetConfig === 'object'
+      ? { puppetConfig: { ...assetInput.puppetConfig } }
+      : {}),
+    ...(assetInput.puppetSlot && typeof assetInput.puppetSlot === 'object'
+      ? { puppetSlot: { ...assetInput.puppetSlot } }
+      : {}),
     ...(typeof assetInput.drawCode3D === 'string' && assetInput.drawCode3D.trim()
       ? { drawCode3D: String(assetInput.drawCode3D) }
       : {}),
@@ -2004,6 +2500,14 @@ export function deleteCustomAsset(assetId) {
     const deleted = readDeletedBuiltinIds();
     deleted.add(assetId);
     writeDeletedBuiltinIds(deleted);
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const refs = getRagReferenceAssetIds().filter((id) => id !== assetId);
+      window.localStorage.setItem(RAG_REF_STORAGE_KEY, JSON.stringify(refs));
+    } catch {
+      // ignore storage errors
+    }
   }
   return getAssetCatalog();
 }
@@ -2030,4 +2534,105 @@ export function importCustomAssetsJson(rawText) {
     byId.set(saved.id, saved);
   }
   return getAssetCatalog();
+}
+
+/**
+ * Surgically repairs a targeted compile/runtime error in custom drawCode
+ * (missing math helpers like `lerp`/`clamp`, scope redeclarations, stray closing braces)
+ * WITHOUT rewriting surrounding working asset code.
+ */
+export function autoFixDrawCodeError(rawCode, errorMessage = '') {
+  const san = sanitizeCustomDrawCode(rawCode);
+  let code = san.code || String(rawCode || '');
+  const notes = [...san.notes];
+  const err = String(errorMessage || '').trim();
+
+  if (!code.trim()) {
+    return { code, fixed: false, notes, remainingError: 'Code editor is empty.' };
+  }
+
+  // 1. Missing identifier: inject ONLY the missing helper declaration after top metadata comments
+  const refMatch = err.match(/([a-zA-Z_$][\w$]*)\s+is not defined|Can't find variable:\s*([a-zA-Z_$][\w$]*)/i);
+  if (refMatch) {
+    const missingIdent = refMatch[1] || refMatch[2];
+    const helperDecl = AUTO_FIX_MATH_HELPERS[missingIdent];
+    if (helperDecl && !new RegExp(`\\b(?:const|let|var|function)\\s+${missingIdent}\\b`).test(code)) {
+      const lines = code.split(/\r?\n/);
+      let insertIdx = 0;
+      let inBlock = false;
+      while (insertIdx < lines.length) {
+        const trimmed = lines[insertIdx].trim();
+        if (inBlock) {
+          if (trimmed.includes('*/')) inBlock = false;
+          insertIdx++;
+          continue;
+        }
+        if (!trimmed || trimmed.startsWith('//')) {
+          insertIdx++;
+          continue;
+        }
+        if (trimmed.startsWith('/*')) {
+          if (!trimmed.includes('*/')) inBlock = true;
+          insertIdx++;
+          continue;
+        }
+        break;
+      }
+      lines.splice(insertIdx, 0, helperDecl);
+      code = lines.join('\n');
+      notes.push(`injected missing '${missingIdent}' helper`);
+    }
+  }
+
+  // 2. Scope redeclaration: `Identifier 'x' has already been declared`
+  const dupMatch = err.match(/Identifier\s+['"`]([a-zA-Z_$][\w$]*)['"`]\s+has already been declared/i);
+  if (dupMatch) {
+    const dupIdent = dupMatch[1];
+    if (FORGE_SCOPE_PARAMS.has(dupIdent)) {
+      const stripped = stripRedeclaredScopeParams(code);
+      if (stripped !== code) {
+        code = stripped;
+        notes.push(`converted redeclared scope param '${dupIdent}'`);
+      }
+    } else {
+      let seenFirst = false;
+      const deduped = code
+        .split(/\r?\n/)
+        .map((line) => {
+          const declRe = new RegExp(`^(\\s*)(?:const|let|var)\\s+(${dupIdent})\\s*=\\s*(.+)$`);
+          const m = line.match(declRe);
+          if (!m) return line;
+          if (!seenFirst) {
+            seenFirst = true;
+            return line;
+          }
+          notes.push(`removed duplicate 'const ${dupIdent}'`);
+          return `${m[1]}${m[2]} = ${m[3]}`;
+        })
+        .join('\n');
+      code = deduped;
+    }
+  }
+
+  // 3. Unexpected token '}' near a specific line
+  const unexpectedClose = err.match(/Line\s+(\d+):\s*Unexpected token\s+['"`]?\}['"`]?/i);
+  if (unexpectedClose) {
+    const lineIdx = Math.max(0, Number(unexpectedClose[1]) - 1);
+    const lines = code.split(/\r?\n/);
+    if (lines[lineIdx] && lines[lineIdx].trim() === '}') {
+      lines.splice(lineIdx, 1);
+      code = lines.join('\n');
+      notes.push(`removed stray '}' on line ${lineIdx + 1}`);
+    }
+  }
+
+  compiledCodeCache.delete(san.code);
+  compiledCodeCache.delete(code);
+  const recheck = compileCustomDrawCode(code);
+  return {
+    code,
+    fixed: !recheck.error && (code !== String(rawCode || '') || notes.length > 0),
+    notes,
+    remainingError: recheck.error || '',
+  };
 }

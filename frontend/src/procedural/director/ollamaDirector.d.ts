@@ -186,6 +186,11 @@ export interface CategorizedReferenceEntry {
   codeActions: string[];
 }
 
+export function autoDressPuppetForSceneText(
+  sceneText: string,
+  catalog?: StudioAsset[] | null
+): Record<string, unknown>;
+
 export function retrieveCategorizedReferences(
   subjectCategory: SubjectCategory | string,
   roleHint: ForgeAssetRole | string,
@@ -231,6 +236,18 @@ export function forgeImageToVectorCodeWithAI(
     cloudAi?: CloudAiConfig;
   }
 ): Promise<EquipmentForgeResult & { detectedBlueprint?: UploadedImageDetection; supportedActions?: string[] }>;
+
+export function surgicalPatchAssetErrorWithAI(
+  drawCode: string,
+  errorMessage: string,
+  options?: {
+    baseUrl?: string;
+    model?: string;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    cloudAi?: CloudAiConfig;
+  }
+): Promise<{ code: string; fixed: boolean; note: string }>;
 
 export function buildImageHybridBlueprint(
   imageInfo: UploadedImageInfo,
