@@ -2,7 +2,7 @@
 
 # 🎬 Studio
 
-**2D Cartoon in a Lit 3D World Studio · CC0 GLB `setPresets` + Post-Processing (`Ink / DOF / Bloom`) · Kokoro-82M + Faster-Whisper Word Sync · Auto CC0 Foley (`-3 dBFS` WAV) · `1080×1920` WebCodecs `.MP4` Export**
+**16-Style All-Skills 3D & 2D Shorts Studio · CC0 GLB `setPresets` + Three.js Post-Processing (`Ink / DOF / Bloom`) · Kokoro-82M + Faster-Whisper Word Sync (`3.5 WPS`) · Auto CC0 Foley (`-3 dBFS` WAV) · `1080×1920` WebCodecs `.MP4` Export**
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
@@ -24,7 +24,9 @@
 
 | Area | Highlights |
 | :--- | :--- |
-| **🌍 Lit 3D Sets & Post-Processing (`threeStageRenderer.js`, `setBuilder.js`)** | Data-driven CC0 Kenney GLB `setPresets` (`town_day`, `town_golden`, `home_interior`, `office`, `school_hall`, `countryside_river_bridge`, `castle_courtyard`, `workshop_lab`) with `MeshToonMaterial`, `PCFSoftShadowMap`, `THREE.Fog`, `EffectComposer` (`Ink` + `BokehPass` DOF + `UnrealBloomPass`), and continuous gliding `THREE.PerspectiveCamera` (`computeShotCamera`). |
+| **🎨 16-Style All-Skills Picker (`styleBibles.js`, `StyleSkillPicker.tsx`)** | Portal-rendered hover-preview selector with real YouTube reference thumbnails grouped into **8 Three.js 3D styles** (Rick Clips, Zack D. PBR, Fern Noir, 3D Cutaway, Three D Series, Blocky 3D, Claymation, Zelva 2.5D) and **8 2D Vector/Canvas styles** (All Answers Blueprint, CGP Grey Essay, Vox Editorial, MinutePhysics Doodle, Paint Comic, Aimkid Rubber-Hose, Shadow Puppet, Ghibli Cooking ASMR). |
+| **🛠️ Unified 2D / 3D Sandbox (`AssetSandboxView.tsx`, `ThreeSandboxView.tsx`)** | Flip seamlessly between **2D Cutout Sandbox** (29 skeleton actions, modular wardrobe & socket composer) and **3D Three.js Sandbox** (`Ref Brain`, PBR/Toon materials, Photo-to-3D, auto-detected 3D actions, `Auto Fix`, `.GLB` export) with automatic `Detect from Code` metadata and live 3D WebGL hover previews in Library (`AssetHoverPreview.tsx`). |
+| **🌍 Lit 3D Sets & Post-Processing (`threeStageRenderer.js`, `setBuilder.js`)** | Data-driven CC0 Kenney GLB `setPresets` (`town_day`, `town_golden`, `home_interior`, `office`, `school_hall`, `countryside_river_bridge`, `castle_courtyard`, `workshop_lab`, `pirate_ship_deck`) with `MeshToonMaterial`, `PCFSoftShadowMap`, `THREE.Fog`, `EffectComposer` (`Ink` + `BokehPass` DOF + `UnrealBloomPass`), and continuous gliding `THREE.PerspectiveCamera` (`computeShotCamera`). |
 | **🎭 Multi-Angle Bean Puppets (`characters.js`, `CanvasTexture`)** | Head-unit proportioned **Bean-Character Puppets** (`drawBeanPuppet`) with `front`/`three_quarter`/`side`/`back` angles, 5-frame snappy easing + dead-still holds, deterministic blinks, `flipX`-safe socketed equipment (`headWorld`, `torsoWorld`, `hipWorld`, `primaryGrip`), and Faster-Whisper jaw sync. |
 | **🎙️ Kokoro-82M + Faster-Whisper & Auto CC0 SFX** | Local **Kokoro-82M** (Apache-2.0: `am_michael`, `am_adam`, `bm_george`) narration + **Faster-Whisper** exact word-level caption & jaw sync, mixed (`0 dB` speech / `-18 dB` ducked music) with auto-cached Kenney/Wikimedia CC0 `-3 dBFS` `48 kHz` WAV Foley in `assets/sfx/` (`sfxResolver.js`). |
 | **✅ Automated Storyboard Linter & `.MP4` Export** | `validateStoryboard.js` auto-patches speech cue word pacing, `<=3s` facial beats, `flipX` weapon orientation, and Shorts caption safe-zone (`y < 1440`), feeding WebCodecs `.MP4` export with per-shot `shotId`/`locked`/`configHash` incremental caching. |
@@ -104,12 +106,11 @@ uvicorn main:app --reload --port 8000
 
 ---
 
-## 🧩 4-Role Asset Forge & AI Copy Prompts
-In **Forge** and **Asset Lab**, every generated/copied prompt adapts cleanly to our **Lit 3D World + `CanvasTexture` Bean Puppet + `#1d4ed8` Blue Blueprint** architecture:
-- **Equipment** (`primaryGrip` / `groundWorld`): Bold `#1c1917` cel-outlined weapons/props drawn right-facing (`+X`) so `flipX` mirrors left cleanly (never `180°` upside down), wired for `recoilPulse`.
-- **Character** (`CanvasTexture` in Lit 3D): Transparent canvas with ground origin `(0, 0)`, Bean-Character proportions, `<= 3s` blinking/facial acting keyframes, `squashStretch`, and Faster-Whisper `jawOpen` speech sync.
-- **Background** (`background`): `#1d4ed8` Blue Blueprint X-Ray schematic cutaways or bespoke perspective backdrops rendered with zoom/shake overshoot bounds.
-- **Overlay / FX** (`overlay`): Transparent screen-space comic FX & 1-frame impact flashes keeping the `1080×1920` Shorts caption safe zone (`y < 1440`) unobstructed.
+## 🧩 Unified 2D / 3D Sandbox & Automatic Asset Detection
+In **Sandbox** (`2D Cutout` ↔ `3D Three.js`), **Detect from Code** automatically classifies assets, extracts actions (`// @actions: ...`), and assigns metadata (`category`, `subCategory`, `tags`, `anchor`) without manual role switching:
+- **2D Cutout Sandbox**: Rig & Customize multi-angle Bean-Character puppets (`front`, `three_quarter`, `side`, `back`), modular wardrobe sockets (`headWorld`, `torsoWorld`, `hipWorld`, `primaryGrip`), and `#1d4ed8` Blueprint / FX cutouts.
+- **3D Three.js Sandbox**: Left-side interactive WebGL viewport (`ISO / FRONT / SIDE / TOP`, PBR/Toon finishes, outline, spin, zoom, live 3D actions) + right-side `New Asset`, `Copy AI Prompt` (guided by saved 3D references), `Library Sample` browser, `AI Forge & Photo-to-3D`, `Auto Fix`, and `.GLB` export.
+- **2D / 3D Library (`AssetLibraryView.tsx`, `AssetHoverPreview.tsx`)**: Filter by `All`, `2D`, or `3D`, with live animated 2D canvas and offscreen Three.js WebGL 3D hover previews.
 
 ---
 

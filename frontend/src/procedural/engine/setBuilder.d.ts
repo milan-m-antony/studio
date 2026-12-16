@@ -25,6 +25,12 @@ export interface SetSpec {
   props: SetSpecPlacement[];
 }
 
+export function isConfirmedMissingExternalTextureUrl(url: string): boolean;
+export function selectTextureRoleForName(matName?: string): 'wood' | 'brick' | 'cobblestone' | null;
+export function getResolvedTextureSync(roleKey: string): THREE.Texture | null;
+export function registerResolvedTextures(
+  resolvedTextures: Record<string, { id?: string; urlPath?: string }>
+): Promise<number>;
 export function muteToToonPalette(colorLike: THREE.ColorRepresentation, matName?: string): THREE.Color;
 export function applyMutedToonMaterials<T extends THREE.Object3D>(rootObj: T): T;
 export const PRESET_IDS: string[];

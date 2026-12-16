@@ -1,4 +1,4 @@
-import type { StudioAsset } from '../assets/assetRegistry.js';
+﻿import type { StudioAsset } from '../assets/assetRegistry.js';
 
 export interface CapturedPoint {
   x: number;

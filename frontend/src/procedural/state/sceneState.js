@@ -1,4 +1,5 @@
 import { VALID_MOODS } from './moods.js';
+import { DEFAULT_STYLE_SKILL_ID, getStyleBible } from './styleBibles.js';
 
 export const STORY_TEMPLATES = ['rescue', 'chase', 'standoff', 'discovery'];
 
@@ -191,6 +192,7 @@ export const DEFAULT_SCENE_STATE = Object.freeze({
   customAssetActions: {},
   storyLayout: 'standard',
   visualStyle: 'edutainment_cutout',
+  styleSkillId: DEFAULT_STYLE_SKILL_ID,
   use3DStage: true,
   storyStageCode: '',
   endingQuote: '',
@@ -214,10 +216,10 @@ export function clampNumber(value, min, max, fallback) {
  * Distributes `totalDuration` across items proportionally to their narration/caption length,
  * with a floor weight so brief beats remain readable and playable.
  */
-export function computeNarrationWeightedTimings(items, totalDuration, gapSeconds = 0.08) {
+export function computeNarrationWeightedTimings(items, totalDuration, gapSeconds = 0) {
   if (!Array.isArray(items) || items.length === 0) return [];
   const dur = clampNumber(totalDuration, 4.0, MAX_SCENE_DURATION, 12.0);
-  const gap = clampNumber(gapSeconds, 0, 0.25, 0.08);
+  const gap = clampNumber(gapSeconds, 0, 0.25, 0);
   const minSlice = Math.min(1.6, dur / Math.max(1, items.length * 1.4));
 
   const weights = items.map((item) => {
@@ -255,10 +257,10 @@ export function computeNarrationWeightedTimings(items, totalDuration, gapSeconds
  * Rebalances discrete shot windows using actual measured Edge-TTS buffer durations
  * so every spoken sentence fits cleanly inside its scene window without clipping.
  */
-export function rebalanceShotsWithTtsDurations(shots, durationsSec, totalDuration, gapSeconds = 0.08, maxPostVoiceGapSec = null) {
+export function rebalanceShotsWithTtsDurations(shots, durationsSec, totalDuration, gapSeconds = 0, maxPostVoiceGapSec = null) {
   if (!Array.isArray(shots) || shots.length === 0) return [];
   const dur = clampNumber(totalDuration, 4.0, MAX_SCENE_DURATION, 12.0);
-  const gap = clampNumber(gapSeconds, 0, 0.25, 0.08);
+  const gap = clampNumber(gapSeconds, 0, 0.25, 0);
 
   const spoken = shots.map((_, idx) => {
     const d = Number(durationsSec?.[idx]);
@@ -1358,6 +1360,14 @@ const VALID_FOCAL_ENTITIES = ['auto', 'hero', 'opponent', 'companion', 'prop'];
   if (typeof patch.visualStyle === 'string' && VISUAL_STYLES.includes(patch.visualStyle)) {
     next.visualStyle = patch.visualStyle;
   }
+  if (typeof patch.styleSkillId === 'string' && patch.styleSkillId.trim()) {
+    const bible = getStyleBible(patch.styleSkillId);
+    next.styleSkillId = bible.id;
+    next.use3DStage = bible.use3D;
+    if (patch.visualStyle === undefined) {
+      next.visualStyle = 'edutainment_cutout';
+    }
+  }
   if (typeof patch.chiaroscuroMode === 'boolean') {
     next.chiaroscuroMode = patch.chiaroscuroMode;
   }
@@ -1537,6 +1547,7 @@ export function computeShotConfigHash(shot, state = null) {
     panY: s.panY ?? null,
     camTilt: s.camTilt ?? null,
     visualStyle: state?.visualStyle || 'edutainment_cutout',
+    styleSkillId: state?.styleSkillId || DEFAULT_STYLE_SKILL_ID,
     mood: state?.mood || '',
     orientation: state?.orientation || '9:16',
     captionStyle: state?.captionStyle || 'bold',

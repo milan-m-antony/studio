@@ -15,11 +15,89 @@ export function getModelsLoadVersion() {
 let sharedToonGradient = null;
 const glbTemplateCache = new Map();
 const glbLoadPromises = new Map();
+const resolvedTextureCache = new Map();
+
+const MISSING_COLORMAP_DATA_URI =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+export function isConfirmedMissingExternalTextureUrl(url) {
+  const s = String(url || '').trim();
+  if (!s || s.startsWith('data:') || s.startsWith('blob:') || s.startsWith('/api/')) return false;
+  return /(?:^|[\\/])Textures[\\/]colormap\.png(?:[?#].*)?$/i.test(s);
+}
+
+export function createSafeGltfLoader() {
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((url) =>
+    isConfirmedMissingExternalTextureUrl(url) ? MISSING_COLORMAP_DATA_URI : url
+  );
+  return new GLTFLoader(manager);
+}
+
+export function selectTextureRoleForName(matName = '') {
+  const s = String(matName || '').toLowerCase();
+  if (/wood|plank|timber|oak|bark|log|crate|box|barrel|deck|dock|table/.test(s)) return 'wood';
+  if (/brick|furnace|oven|chimney|building|wall/.test(s)) return 'brick';
+  if (/cobble|stone|rock|bridge|tower|pillar|concrete|road|pavement|courtyard|ground/.test(s)) {
+    return 'cobblestone';
+  }
+  return null;
+}
+
+export function getResolvedTextureSync(roleKey) {
+  return resolvedTextureCache.get(String(roleKey || '').toLowerCase()) || null;
+}
+
+export async function registerResolvedTextures(resolvedTextures) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return 0;
+  if (!resolvedTextures || typeof resolvedTextures !== 'object') return 0;
+  const loader = new THREE.TextureLoader();
+  let loaded = 0;
+  await Promise.all(
+    Object.entries(resolvedTextures).map(
+      ([roleKey, meta]) =>
+        new Promise((resolve) => {
+          const url = meta?.urlPath;
+          if (!url) {
+            resolve(null);
+            return;
+          }
+          const cleanRole = String(meta?.id || roleKey || '').toLowerCase();
+          if (resolvedTextureCache.has(cleanRole)) {
+            loaded += 1;
+            resolve(resolvedTextureCache.get(cleanRole));
+            return;
+          }
+          loader.load(
+            url,
+            (tex) => {
+              tex.wrapS = THREE.RepeatWrapping;
+              tex.wrapT = THREE.RepeatWrapping;
+              tex.repeat.set(2, 2);
+              if ('colorSpace' in tex && THREE.SRGBColorSpace) {
+                tex.colorSpace = THREE.SRGBColorSpace;
+              }
+              tex.needsUpdate = true;
+              resolvedTextureCache.set(cleanRole, tex);
+              resolvedTextureCache.set(String(roleKey || '').toLowerCase(), tex);
+              loaded += 1;
+              resolve(tex);
+            },
+            undefined,
+            () => resolve(null)
+          );
+        })
+    )
+  );
+  if (loaded > 0) modelsLoadVersion += 1;
+  return loaded;
+}
 
 function getTwoStepToonGradient() {
   if (sharedToonGradient) return sharedToonGradient;
-  const data = new Uint8Array([118, 255]);
-  const tex = new THREE.DataTexture(data, 2, 1, THREE.RedFormat);
+  const data = new Uint8Array([118, 118, 118, 255, 255, 255, 255, 255]);
+  const tex = new THREE.DataTexture(data, 2, 1, THREE.RGBAFormat);
+  tex.unpackAlignment = 4;
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -69,8 +147,12 @@ export function applyMutedToonMaterials(rootObj) {
     const next = list.map((m) => {
       const matName = String(m?.name || child.name || '');
       const col = muteToToonPalette(m?.color, matName);
+      const role = selectTextureRoleForName(matName);
+      const roleTex = role ? getResolvedTextureSync(role) : null;
+      const preservedMap = m?.map && m.map.image ? m.map : null;
       return new THREE.MeshToonMaterial({
-        color: col,
+        color: roleTex || preservedMap ? new THREE.Color(0xe2e8f0).lerp(col, 0.35) : col,
+        map: preservedMap || roleTex || null,
         gradientMap: grad,
       });
     });
@@ -252,7 +334,7 @@ export async function preloadSetModels(setSpecsOrIds = [], manifestOverride = nu
     }
   }
 
-  const loader = new GLTFLoader();
+  const loader = createSafeGltfLoader();
   let loaded = 0;
   await Promise.all(
     Array.from(neededIds).map(async (id) => {
@@ -321,12 +403,12 @@ export function findNearestKitId(unknownIdOrQuery, manifest = getModelManifestSy
   if (exact) return exact.id;
 
   const qTokens = new Set(query.split(/[^a-z0-9]+/).filter((w) => w.length >= 2));
-  let best = manifest[0];
-  let bestScore = -1;
+  let best = null;
+  let bestScore = 0;
   for (const entry of manifest) {
     const entryTokens = new Set([
-      ...String(entry.id || '').toLowerCase().split(/[^a-z0-9]+/),
-      ...(Array.isArray(entry.tags) ? entry.tags.map((t) => String(t).toLowerCase()) : []),
+      ...String(entry.id || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2),
+      ...(Array.isArray(entry.tags) ? entry.tags.map((t) => String(t).toLowerCase()).filter((w) => w.length >= 2) : []),
     ]);
     let score = 0;
     for (const tok of qTokens) {
@@ -436,6 +518,13 @@ const BIOME_SET_PRESETS = {
       { kit: 'castle_bridge_straight', pos: [0, 0, -4.5], rotY: 0, scale: 1.4 },
     ],
   },
+  ocean_ship: {
+    ground: '#0369a1',
+    skyPreset: 'golden',
+    fogColor: 'horizon',
+    structures: [],
+    props: [],
+  },
 };
 
 export function getBiomeSetSpec(themeKey = 'western', moodKey = 'day') {
@@ -493,8 +582,20 @@ export function buildSet(setSpec, options = {}) {
   const manifestById = new Map(manifest.map((m) => [m.id, m]));
 
   const group = new THREE.Group();
+  const groundTex = getResolvedTextureSync('cobblestone') || getResolvedTextureSync('wood');
+  let groundMap = null;
+  if (groundTex && typeof groundTex.clone === 'function') {
+    groundMap = groundTex.clone();
+    groundMap.wrapS = THREE.RepeatWrapping;
+    groundMap.wrapT = THREE.RepeatWrapping;
+    groundMap.repeat.set(14, 14);
+    groundMap.needsUpdate = true;
+  }
   const groundMat = new THREE.MeshToonMaterial({
-    color: muteToToonPalette(spec.ground || '#64748b', 'ground'),
+    color: groundMap
+      ? new THREE.Color(0xffffff).lerp(muteToToonPalette(spec.ground || '#64748b', 'ground'), 0.45)
+      : muteToToonPalette(spec.ground || '#64748b', 'ground'),
+    map: groundMap,
     gradientMap: getTwoStepToonGradient(),
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), groundMat);

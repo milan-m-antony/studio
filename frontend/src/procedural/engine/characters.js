@@ -2175,7 +2175,16 @@ export function drawBeanPuppet(ctx, cfg = {}) {
     squashY = 1,
     hatTilt = 0,
     jawOpen = null,
+    characterMode = 'bean_puppet',
   } = cfg;
+
+  const effCharMode = String(characterMode || 'bean_puppet');
+  const isBlockyMode = effCharMode === 'blocky_3d';
+  const isClayMode = effCharMode === 'clay_3d';
+  const isNoirMannequin = effCharMode === 'mannequin_minimal';
+  const isCgpStickman = effCharMode === 'cgp_stickman';
+  const isShadowPuppet = effCharMode === 'shadow_puppet';
+  const isRubberHose = effCharMode === 'rubber_hose';
 
   const scaleVal = Math.max(0.15, Number(s) || 1);
   // Boots end around local y = +140 in puppet space; align feet directly onto groundY when anchored
@@ -2261,7 +2270,7 @@ export function drawBeanPuppet(ctx, cfg = {}) {
     ctx.scale(sx, sy);
     ctx.translate(0, -140);
   }
-  const INK = '#241726';
+  const INK = isShadowPuppet ? '#0f0a06' : isClayMode ? '#9a3412' : '#241726';
 
   if (!effSeated) {
     ctx.fillStyle = 'rgba(0,0,0,0.26)';
@@ -2377,18 +2386,22 @@ export function drawBeanPuppet(ctx, cfg = {}) {
     ctx.translate(0, -62);
   }
   ctx.scale(torsoCompressX, 1);
-  ctx.fillStyle = bodyCol;
+  ctx.fillStyle = isShadowPuppet ? '#1c1008' : isNoirMannequin ? '#1e293b' : isCgpStickman ? '#0f172a' : bodyCol;
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 5;
+  ctx.lineWidth = isClayMode ? 2.5 : 5;
   ctx.beginPath();
-  if (effOutfit === 'dress') {
+  if (isCgpStickman) {
+    ctx.roundRect(-9, -35, 18, 108, 9);
+  } else if (isBlockyMode) {
+    ctx.roundRect(-52, -36, 104, 108, 8);
+  } else if (effOutfit === 'dress') {
     ctx.moveTo(-38, -34);
     ctx.quadraticCurveTo(-56, 36, -64, 96);
     ctx.lineTo(64, 96);
     ctx.quadraticCurveTo(56, 36, 38, -34);
     ctx.closePath();
   } else {
-    ctx.roundRect(-48, -35, 96, 108, 42);
+    ctx.roundRect(-48, -35, 96, 108, isRubberHose ? 46 : 42);
   }
   ctx.fill();
   // Subtle Ricks-style volumetric rim/side shading inside capsule torso
@@ -2980,37 +2993,71 @@ export function drawBeanPuppet(ctx, cfg = {}) {
   ctx.translate(0, headCenterLocalY);
   ctx.rotate(totalHeadTilt + bobTilt);
 
-  // Face Kit Head Base (1 Head Unit H) + subtle 3D radial light & curved crescent chin shadow
-  let headFill = '#fafaf9';
-  if (typeof ctx.createRadialGradient === 'function') {
+  // Face Kit Head Base (1 Head Unit H) + style-adaptive silhouette
+  let headFill = isShadowPuppet
+    ? '#1c1008'
+    : isNoirMannequin
+    ? '#334155'
+    : isBlockyMode
+    ? '#fde047'
+    : isClayMode
+    ? '#ffedd5'
+    : '#fafaf9';
+  if (!isShadowPuppet && !isNoirMannequin && !isBlockyMode && typeof ctx.createRadialGradient === 'function') {
     const hGrad = ctx.createRadialGradient(-16, -18, 6, 0, 0, 58);
-    hGrad.addColorStop(0, '#ffffff');
-    hGrad.addColorStop(0.68, '#f8fafc');
-    hGrad.addColorStop(1, '#e2e8f0');
+    hGrad.addColorStop(0, isClayMode ? '#fff7ed' : '#ffffff');
+    hGrad.addColorStop(0.68, isClayMode ? '#fed7aa' : '#f8fafc');
+    hGrad.addColorStop(1, isClayMode ? '#fb923c' : '#e2e8f0');
     headFill = hGrad;
   }
   ctx.fillStyle = headFill;
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 56, 52, 0, 0, Math.PI * 2);
+  ctx.lineWidth = isClayMode ? 2.5 : 5;
+  const drawHeadShape = (inset = 0) => {
+    ctx.beginPath();
+    if (isBlockyMode) {
+      ctx.roundRect(-52 + inset, -48 + inset, 104 - inset * 2, 96 - inset * 2, 14);
+    } else {
+      ctx.ellipse(0, 0, 56 - inset, 52 - inset, 0, 0, Math.PI * 2);
+    }
+  };
+  drawHeadShape(0);
   ctx.fill();
 
   ctx.save();
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 55, 51, 0, 0, Math.PI * 2);
+  drawHeadShape(1);
   ctx.clip();
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
+  ctx.fillStyle = isClayMode ? 'rgba(154, 52, 18, 0.14)' : 'rgba(15, 23, 42, 0.14)';
   ctx.beginPath();
   ctx.ellipse(0, 26, 62, 34, 0, 0, Math.PI);
   ctx.fill();
+  if (isClayMode) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+    ctx.beginPath();
+    ctx.ellipse(-22, -22, 14, 7, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 56, 52, 0, 0, Math.PI * 2);
+  drawHeadShape(0);
   ctx.stroke();
+  if (isCgpStickman && !isBackView) {
+    // Iconic CGP Grey round glasses
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(faceShiftX - 19, -6, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(faceShiftX + 19, -6, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(faceShiftX - 6, -6);
+    ctx.lineTo(faceShiftX + 6, -6);
+    ctx.stroke();
+  }
 
-  if (isBackView) {
+  if (isBackView || isNoirMannequin || isShadowPuppet) {
     // Back-of-head hair / head cap silhouette (no face/eyes/nose)
     ctx.fillStyle = effHair === 'none' ? '#e7e5e4' : (hairColor || '#292524');
     ctx.strokeStyle = INK;
@@ -3483,6 +3530,47 @@ export function drawBeanPuppet(ctx, cfg = {}) {
       ctx.fillStyle = '#f8fafc';
       ctx.fillRect(-14, -36, 28, 8);
     }
+  } else if (effHat === 'pirate_hat' || (effHat === '' && (role === 'pirate' || role === 'captain'))) {
+    // Classic Tricorne Captain / Pirate Hat with gold trim & skull emblem
+    ctx.fillStyle = '#18181b';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(-60, -28);
+    ctx.quadraticCurveTo(-48, -82, 0, -90);
+    ctx.quadraticCurveTo(48, -82, 60, -28);
+    ctx.quadraticCurveTo(0, -18, -60, -28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-52, -32);
+    ctx.quadraticCurveTo(0, -22, 52, -32);
+    ctx.stroke();
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(0, -56, 8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (effHat === 'bandana' || (effHat === '' && role === 'sailor')) {
+    ctx.fillStyle = '#dc2626';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -26, 48, Math.PI * 1.06, Math.PI * -0.06);
+    ctx.lineTo(48, -28);
+    ctx.quadraticCurveTo(0, -36, -48, -28);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(46, -28);
+    ctx.lineTo(64, -18);
+    ctx.lineTo(54, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   } else if (effHat === 'top_hat' || (effHat === '' && role === 'undertaker')) {
     ctx.fillStyle = '#18181b';
     ctx.strokeStyle = INK;

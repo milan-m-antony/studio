@@ -265,7 +265,15 @@ export async function loadAndNormalizeGlb(url, options = {}) {
     return resolvedGlbCache.get(fullUrl).clone(true);
   }
   if (!resolvedGlbPromises.has(fullUrl)) {
-    const loader = new GLTFLoader();
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((u) => {
+      const s = String(u || '').trim();
+      if (!s || s.startsWith('data:') || s.startsWith('blob:') || s.startsWith('/api/')) return u;
+      return /(?:^|[\\/])Textures[\\/]colormap\.png(?:[?#].*)?$/i.test(s)
+        ? 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
+        : u;
+    });
+    const loader = new GLTFLoader(manager);
     const p = new Promise((resolve) => {
       loader.load(
         fullUrl,

@@ -24,7 +24,7 @@ import type {
   DirectorMode,
 } from './components/AiSceneDirectorSidebar';
 import { StudioSettingsView } from './components/StudioSettingsView';
-import { ScultaStudioView } from './components/ScultaStudioView';
+import { ThreeSandboxView } from './components/ThreeSandboxView';
 import { VideoGalleryView } from './components/VideoGalleryView';
 import {
   getAiRuntimeStatus,
@@ -57,7 +57,7 @@ import {
 import type { StudioSettings } from './types';
 
 type ThemeMode = 'light' | 'dark';
-type StudioTab = 'stage' | 'library' | 'sandbox' | 'sculta' | 'settings' | 'gallery';
+type StudioTab = 'stage' | 'library' | 'sandbox' | 'settings' | 'gallery';
 
 const SETTINGS_STORAGE_KEY = 'studio_settings_v1';
 
@@ -177,6 +177,8 @@ export function App() {
   }, [aiRuntime.activeCount]);
   const [assetCatalog, setAssetCatalog] = useState<StudioAsset[]>(() => getAssetCatalog());
   const [sandboxSeedAsset, setSandboxSeedAsset] = useState<StudioAsset | null>(null);
+  const [threeSandboxAsset, setThreeSandboxAsset] = useState<StudioAsset | null>(null);
+  const [sandboxDimension, setSandboxDimension] = useState<'2d' | '3d'>('2d');
   const [galleryVideos, setGalleryVideos] = useState<ExportedVideoRecord[]>([]);
   const [aiMode, setAiMode] = useState<DirectorMode>('story');
   const [aiMessages, setAiMessages] = useState<DirectorChatEntry[]>(() => {
@@ -302,7 +304,22 @@ export function App() {
   );
 
   const openSandbox = (asset: StudioAsset | null = null) => {
+    const is3d = Boolean(
+      asset &&
+        (asset.assetDimension === '3d' ||
+          asset.drawCode3D ||
+          asset.glbDataUrl ||
+          asset.assetType === 'three3d' ||
+          (asset.tags || []).includes('3d_glb'))
+    );
+    if (is3d && asset) {
+      setThreeSandboxAsset(asset);
+      setSandboxDimension('3d');
+      setTab('sandbox');
+      return;
+    }
     setSandboxSeedAsset(asset);
+    setSandboxDimension('2d');
     setTab('sandbox');
   };
 
@@ -372,8 +389,7 @@ export function App() {
               const tabTips: Record<StudioTab, string> = {
                 stage: 'Stage: Preview, timeline scrubber, AI Director & MP4 export',
                 library: 'Library: Folder-Card asset manager with scene toggles',
-                sandbox: 'Sandbox: Pose dummy tester & raw <canvas> paste editor',
-                sculta: 'Sculta 3D Studio: watertight .glb & .svg blueprints',
+                sandbox: 'Unified 2D & Three.js 3D Asset Sandbox',
                 settings: 'Settings: Ollama URL, render defaults & asset backup',
                 gallery: 'Gallery: View, play, download, or delete exported MP4 videos',
               };
@@ -648,7 +664,7 @@ export function App() {
         )}
 
         {/* Main Stage / Library / Sandbox / Settings */}
-        <main className={`relative z-10 flex-1 min-h-0 ${tab === 'sculta' ? 'overflow-y-auto' : 'overflow-hidden'} select-text flex flex-col ${hideBottomDock ? 'px-2 py-1.5' : 'px-2 sm:px-3 py-2'}`}>
+        <main className="relative z-10 flex-1 min-h-0 overflow-hidden select-text flex flex-col px-2 sm:px-3 py-2">
           <div className={`flex-1 min-h-0 flex flex-col w-full mx-auto ${tab === 'stage' ? 'max-w-none' : 'max-w-[1440px]'}`}>
             {tab === 'stage' && (
               <ProceduralStage
@@ -700,22 +716,107 @@ export function App() {
             )}
 
             {tab === 'sandbox' && (
-              <AssetSandboxView
-                initialAsset={sandboxSeedAsset}
-                catalog={assetCatalog}
-                activeSkinId={sceneState.skinId}
-                settings={settings}
-                onChangeSkin={(skinId) => handlePatchScene({ skinId }, true)}
-                onFoldersUpdated={() => setAssetCatalog(getAssetCatalog())}
-                onSaveAsset={(input) => {
-                  const saved = saveCustomAsset(input);
-                  setAssetCatalog(getAssetCatalog());
-                  return saved;
-                }}
-                onEnableInScene={(assetId) =>
-                  handlePatchScene({ addAssetIds: [assetId] }, true)
-                }
-              />
+              <div className="flex flex-col gap-2.5 h-full min-h-0">
+                <div className="flex items-center justify-between px-1 shrink-0">
+                  <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/15 bg-white/80 dark:bg-[#11131A]/90 p-1 shadow-sm">
+                    {([
+                      ['2d', '2D Cutout Sandbox'],
+                      ['3d', '3D Three.js Sandbox'],
+                    ] as const).map(([dim, lbl]) => (
+                      <button
+                        key={dim}
+                        type="button"
+                        onClick={() => setSandboxDimension(dim)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1 text-xs font-extrabold transition-all ${
+                          sandboxDimension === dim
+                            ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] shadow'
+                            : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {dim === '3d' ? <Box className="h-3.5 w-3.5" /> : <Wrench className="h-3.5 w-3.5" />}
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="hidden sm:inline text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {sandboxDimension === '3d'
+                      ? 'Three.js 3D · Ref Brain · PBR Textures · Image-to-3D · Editable .GLB'
+                      : '2D Cutout · Rig & Customize Characters · Auto-Detected Asset Metadata'}
+                  </span>
+                </div>
+
+                <div className="flex-1 min-h-0">
+                  {sandboxDimension === '2d' ? (
+                    <AssetSandboxView
+                      initialAsset={sandboxSeedAsset}
+                      catalog={assetCatalog}
+                      activeSkinId={sceneState.skinId}
+                      settings={settings}
+                      onChangeSkin={(skinId) => handlePatchScene({ skinId }, true)}
+                      onFoldersUpdated={() => setAssetCatalog(getAssetCatalog())}
+                      onSaveAsset={(input) => {
+                        const saved = saveCustomAsset(input);
+                        setAssetCatalog(getAssetCatalog());
+                        return saved;
+                      }}
+                      onEnableInScene={(assetId) =>
+                        handlePatchScene({ addAssetIds: [assetId] }, true)
+                      }
+                      onOpenLibrary={() => setTab('library')}
+                    />
+                  ) : (
+                    <ThreeSandboxView
+                      settings={settings}
+                      initialAsset={threeSandboxAsset}
+                      onBackToStage={() => setTab('stage')}
+                      onOpenLibrary={() => setTab('library')}
+                      onSaveToLibrary={(item) => {
+                        const safeName = item.name.trim() || 'Custom 3D Prop';
+                        const drawCode = [
+                          `// @name: ${safeName}`,
+                          `// @actions: Idle`,
+                          `// @anchor: groundWorld`,
+                          `const s = (typeof scale === 'number' && scale > 0) ? scale : 1;`,
+                          `ctx.save();`,
+                          `ctx.fillStyle = '#1e293b';`,
+                          `ctx.strokeStyle = '#1c1917';`,
+                          `ctx.lineWidth = 4 * s;`,
+                          `ctx.beginPath();`,
+                          `ctx.roundRect(-24 * s, -32 * s, 48 * s, 32 * s, 6 * s);`,
+                          `ctx.fill();`,
+                          `ctx.stroke();`,
+                          `ctx.fillStyle = '#f5ce4e';`,
+                          `ctx.font = \`bold \${Math.round(9 * s)}px sans-serif\`;`,
+                          `ctx.textAlign = 'center';`,
+                          `ctx.fillText('3D GLB', 0, -12 * s);`,
+                          `ctx.restore();`,
+                        ].join('\n');
+                        saveCustomAsset({
+                          ...(item.id ? { id: item.id } : {}),
+                          isCustom: true,
+                          name: safeName,
+                          assetRole: item.assetRole,
+                          assetType: 'three3d',
+                          assetDimension: '3d',
+                          category: item.category,
+                          subCategory: item.subCategory,
+                          tags: item.tags,
+                          gripType: item.assetRole === 'background' ? 'ground_prop' : 'prop',
+                          anchor: 'groundWorld',
+                          supportedActions: item.supportedActions?.length ? item.supportedActions : ['Idle'],
+                          description: item.description,
+                          transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+                          drawCode,
+                          drawCode3D: item.drawCode3D,
+                          glbDataUrl: item.glbDataUrl,
+                          ...(item.previewDataUrl ? { imageDataUrl: item.previewDataUrl } : {}),
+                        });
+                        setAssetCatalog(getAssetCatalog());
+                      }}
+                    />
+                  )}
+                </div>
+              </div>
             )}
 
             {tab === 'settings' && (
@@ -743,52 +844,7 @@ export function App() {
               />
             )}
 
-            {tab === 'sculta' && (
-              <ScultaStudioView
-                settings={settings}
-                onBackToStage={() => setTab('stage')}
-                onSaveToLibrary={(item) => {
-                  const title = item.keyword
-                    .split(/\s+/)
-                    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
-                    .join(' ');
-                  const drawCode = [
-                    `// @name: ${title} (Sculta 3D)`,
-                    `// @actions: Idle`,
-                    `// @anchor: groundWorld`,
-                    `const s = (typeof scale === 'number' && scale > 0) ? scale : 1;`,
-                    `ctx.save();`,
-                    `ctx.fillStyle = '#334155';`,
-                    `ctx.strokeStyle = '#1c1917';`,
-                    `ctx.lineWidth = 4 * s;`,
-                    `ctx.beginPath();`,
-                    `ctx.roundRect(-24 * s, -32 * s, 48 * s, 32 * s, 6 * s);`,
-                    `ctx.fill();`,
-                    `ctx.stroke();`,
-                    `ctx.fillStyle = '#f5ce4e';`,
-                    `ctx.font = \`bold \${Math.round(9 * s)}px sans-serif\`;`,
-                    `ctx.textAlign = 'center';`,
-                    `ctx.fillText('3D GLB', 0, -12 * s);`,
-                    `ctx.restore();`,
-                  ].join('\n');
-                  saveCustomAsset({
-                    isCustom: true,
-                    name: `${title} (Sculta 3D)`,
-                    assetRole: 'equipment',
-                    category: 'Sculta 3D',
-                    subCategory: 'Sculta 3D GLB',
-                    tags: ['sculta', '3d_glb', item.id, ...item.keyword.toLowerCase().split(/\s+/)],
-                    gripType: 'prop',
-                    anchor: 'groundWorld',
-                    supportedActions: ['Idle'],
-                    description: `Watertight Sculta 3D GLB (${item.urlPath})`,
-                    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
-                    drawCode,
-                  });
-                  setAssetCatalog(getAssetCatalog());
-                }}
-              />
-            )}
+            {/* 3D Sandbox rendered via 2D/3D flip inside Sandbox tab */}
 
             {tab === 'gallery' && (
               <VideoGalleryView
@@ -925,16 +981,7 @@ export function App() {
                 <Settings className="h-4 w-4" />
               </button>
             </WarmTooltip>
-            <WarmTooltip content="Sculta 3D (.glb + .svg Blueprint Studio)" side="top">
-              <button
-                type="button"
-                onClick={() => setTab('sculta')}
-                aria-label="Sculta 3D Studio"
-                className={dockIconClass(tab === 'sculta')}
-              >
-                <Box className="h-4 w-4" />
-              </button>
-            </WarmTooltip>
+            {/* Unified Sandbox handles both 2D & 3D */}
           </div>
 
           {/* Centered '+' FAB Nestled in Cradle: Open Sandbox to Paste/Create Asset */}

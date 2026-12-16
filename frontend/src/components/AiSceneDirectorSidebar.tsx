@@ -49,11 +49,12 @@ import {
   computeNarrationWeightedTimings,
   parseSceneJson,
   serializeSceneJson,
-  VISUAL_STYLE_META,
   type CaptionStyleId,
   type ProceduralSceneState,
   type VisualStyleId,
 } from '../procedural/state/sceneState.js';
+import { DEFAULT_STYLE_SKILL_ID, getStyleBible } from '../procedural/state/styleBibles.js';
+import { StyleSkillPicker } from './StyleSkillPicker';
 import type { StudioSettings } from '../types';
 import { LatticeLoader } from './LatticeLoader';
 import { ThoughtLine, type ThoughtStep } from './ThoughtLine';
@@ -71,6 +72,7 @@ export interface StoryAutomationOptions {
   enableTitleOverlay: boolean;
   enableSpeechBubbles: boolean;
   visualStyle: VisualStyleId;
+  styleSkillId?: string;
   enableAiStage?: boolean;
   autoExportMp4: boolean;
 }
@@ -343,6 +345,7 @@ export function AiSceneDirectorSidebar({
     enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
     enableSpeechBubbles: false,
     visualStyle: sceneState.visualStyle || 'edutainment_cutout',
+    styleSkillId: sceneState.styleSkillId || DEFAULT_STYLE_SKILL_ID,
     enableAiStage: true,
     autoExportMp4: false,
   });
@@ -357,6 +360,7 @@ export function AiSceneDirectorSidebar({
       captionStyle: settings.render_defaults.caption_style ?? 'bold',
       enableTitleOverlay: settings.render_defaults.title_overlay_enabled ?? false,
       visualStyle: sceneState.visualStyle || 'edutainment_cutout',
+      styleSkillId: sceneState.styleSkillId || DEFAULT_STYLE_SKILL_ID,
     }));
   }, [
     settings.render_defaults.voiceover_enabled,
@@ -365,6 +369,7 @@ export function AiSceneDirectorSidebar({
     settings.render_defaults.caption_enabled,
     settings.render_defaults.caption_style,
     settings.render_defaults.title_overlay_enabled,
+    sceneState.styleSkillId,
   ]);
 
   // Auto-select controls (Voice, Music, Captions, Title, Bubbles, AI Diorama, Visual-Only, Visual Style)
@@ -1201,27 +1206,27 @@ export function AiSceneDirectorSidebar({
                               </select>
                             </div>
 
-                            <select
-                              value={automation.visualStyle}
-                              onChange={(e) => {
-                                const nextVs = e.target.value as VisualStyleId;
-                                setAutomation((a) => ({ ...a, visualStyle: nextVs }));
-                                const patchObj: Partial<ProceduralSceneState> = { visualStyle: nextVs };
+                            <StyleSkillPicker
+                              value={automation.styleSkillId || sceneState.styleSkillId || DEFAULT_STYLE_SKILL_ID}
+                              onChange={(nextSkillId) => {
+                                const bible = getStyleBible(nextSkillId);
+                                setAutomation((a) => ({
+                                  ...a,
+                                  visualStyle: 'edutainment_cutout',
+                                  styleSkillId: bible.id,
+                                }));
+                                const patchObj: Partial<ProceduralSceneState> = {
+                                  visualStyle: 'edutainment_cutout',
+                                  styleSkillId: bible.id,
+                                  use3DStage: bible.use3D,
+                                };
                                 if (onPatchScene) {
                                   onPatchScene(patchObj);
                                 } else {
                                   onLoadSceneState({ ...sceneState, ...patchObj });
                                 }
                               }}
-                              aria-label="Visual Style"
-                              className="w-full rounded-lg border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#08090F] px-2 py-1 text-[10px] font-semibold text-zinc-700 dark:text-[#F5CE4E]"
-                            >
-                              {['auto', 'edutainment_cutout'].map((vs) => (
-                                <option key={vs} value={vs}>
-                                  {VISUAL_STYLE_META[vs as VisualStyleId]?.label || 'Lit 3D + 2D Bean Cutout'}
-                                </option>
-                              ))}
-                            </select>
+                            />
 
                             <div className="grid grid-cols-4 gap-1">
                               {Array.from(

@@ -1,4 +1,5 @@
 import type { MoodId } from './moods.js';
+import type { StyleSkillId } from './styleBibles.js';
 
 export type StoryTemplateId = 'rescue' | 'chase' | 'standoff' | 'discovery';
 export type CaptionStyleId = 'bottom' | 'center' | 'bold';
@@ -397,6 +398,7 @@ export interface ProceduralSceneState {
   customAssetActions?: Record<string, string>;
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
+  styleSkillId?: StyleSkillId;
   use3DStage?: boolean;
   storyStageCode?: string;
   endingQuote?: string;

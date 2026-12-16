@@ -5,7 +5,9 @@ This document defines mandatory project rules for all agents working in `c:\proj
 ## 1. Project Map
 
 - `frontend/` — React + TypeScript + Vite web application (`vite.config.ts`, port `5173`).
-  - `frontend/src/procedural/` — Core HTML5 Canvas + Lit 3D **Cutout Animated Edutainment Shorts** engine (`1080×1920 @ 60fps`):
+  - `frontend/src/procedural/` — Core **16-Style All-Skills** HTML5 Canvas + Lit Three.js 3D engine (`1080×1920` 9:16 & `1920×1080` 16:9):
+    - `state/styleBibles.js` (+ `.d.ts`) — Single source of truth for all 16 installed `.agents/skills/video-*` production styles (8 Three.js `3D` + 8 `2D` styles), palettes, `use3D`, `posterizeFps`, canonical references, and director rules.
+    - `components/StyleSkillPicker.tsx` — Portal-rendered grouped `3D`/`2D` style picker inside the AI Director sidebar with live SVG visual hover previews.
     - `assets/assetRegistry.js` (+ `.d.ts`) — Asset catalog across `16` separated `ASSET_CATEGORIES`, `10`-asset folder sets (`partitionCategoryIntoSets`), `inspectAssetCapabilities`, `sanitizeCustomDrawCode`, `compileCustomDrawCode`, `extractActionsFromDrawCode`, `getRagReferenceAssetIds`, `saveCustomAsset`.
     - `director/ollamaDirector.js` (+ `.d.ts`) — Hybrid Cloud/Ollama AI directing targeting Lit 3D Cutout / Bean-Character puppets + `#1d4ed8` Blueprint X-Ray cutaways with automatic cross-engine failover, Pass 1/Pass 2 Vision synthesis, strict ★ Starred RAG (`retrieveCategorizedReferences`, `selectLibraryReferenceExamples`), structured screenplay parsing (`parseDirectStoryJsonPrompt`), and `appendDatasetRecord`.
     - `director/editRouter.js` (+ `.d.ts`) — Deterministic tool-calling Edit router (`resolveStructuredEditIntent`: `replace_asset`, `remove_asset`, `add_asset`, `set_duration`, `switch_style`, `blueprint_cutaway`, `puppet_expression`).

@@ -4,7 +4,9 @@
  * weapon, costume, prop, background, or overlay renders zoomed-in and animated.
  */
 import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
 import type { StudioAsset } from '../procedural/assets/assetRegistry.js';
+import { loadAndNormalizeGlb } from '../procedural/engine/modelResolver.js';
 import { renderSandboxDummy } from '../procedural/engine/timeline.js';
 import { getMoodPreset } from '../procedural/state/moods.js';
 
@@ -19,12 +21,100 @@ const PREVIEW_H = 202;
 const CARD_W = 384; // PREVIEW_W + 24px horizontal padding
 const CARD_EST_H = 318; // header + canvas + pills + description + actions
 
+const preview3dCache = new Map<string, string>();
+let shared3dRenderer: THREE.WebGLRenderer | null = null;
+
+function isThreeAsset(asset: StudioAsset | null): boolean {
+  if (!asset) return false;
+  return (
+    asset.assetDimension === '3d' ||
+    asset.assetType === 'three3d' ||
+    Boolean(asset.drawCode3D?.trim()) ||
+    Boolean(asset.glbDataUrl?.trim()) ||
+    /\bTHREE\./.test(asset.drawCode || '')
+  );
+}
+
+async function render3dAssetThumbnail(asset: StudioAsset): Promise<string | null> {
+  if (typeof document === 'undefined') return null;
+  const code = (asset.drawCode3D || (/\bTHREE\./.test(asset.drawCode || '') ? asset.drawCode : '') || '').trim();
+  const cacheKey = `${asset.id}:${code.length}:${asset.glbDataUrl ? asset.glbDataUrl.length : 0}`;
+  const cached = preview3dCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    if (!shared3dRenderer) {
+      shared3dRenderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: true,
+      });
+      shared3dRenderer.setPixelRatio(1);
+      shared3dRenderer.setSize(PREVIEW_W * 2, PREVIEW_H * 2, false);
+      shared3dRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    }
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0d121c');
+    const camera = new THREE.PerspectiveCamera(40, PREVIEW_W / PREVIEW_H, 0.05, 120);
+
+    const hemi = new THREE.HemisphereLight('#fef9c3', '#1e293b', 1.35);
+    scene.add(hemi);
+    const key = new THREE.DirectionalLight('#fffbeb', 1.9);
+    key.position.set(4, 7, 5);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight('#38bdf8', 0.75);
+    rim.position.set(-4, 3, -4);
+    scene.add(rim);
+
+    let root: THREE.Object3D | null = null;
+    if (code) {
+      const fn = new Function('THREE', code);
+      const built = fn(THREE);
+      if (built && (built as THREE.Object3D).isObject3D) {
+        root = built as THREE.Object3D;
+      }
+    } else if (asset.glbDataUrl) {
+      root = await loadAndNormalizeGlb(asset.glbDataUrl, { targetHeightM: 1.8, applyOutline: true });
+    }
+    if (!root) return null;
+
+    if (typeof root.userData?.update === 'function') {
+      try {
+        root.userData.update(0, asset.supportedActions?.[0] || 'Idle');
+      } catch {
+        // ignore animation hook errors in static thumbnail
+      }
+    }
+
+    scene.add(root);
+    const box = new THREE.Box3().setFromObject(root);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+    const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+    const dist = maxDim * 2.15;
+    camera.position.set(center.x + dist * 0.72, center.y + dist * 0.45, center.z + dist * 0.78);
+    camera.lookAt(center);
+
+    shared3dRenderer.render(scene, camera);
+    const dataUrl = shared3dRenderer.domElement.toDataURL('image/png');
+    preview3dCache.set(cacheKey, dataUrl);
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
 export function AssetHoverPreview({ asset, anchorRect }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number>(0);
   const startTsRef = useRef<number | null>(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const [visible, setVisible] = useState(false);
+  const [generated3dUrl, setGenerated3dUrl] = useState<string | null>(null);
+  const is3D = isThreeAsset(asset);
 
   // Position floating card cleanly beside the hovered row without clipping
   useEffect(() => {
@@ -46,9 +136,22 @@ export function AssetHoverPreview({ asset, anchorRect }: Props) {
     setVisible(true);
   }, [asset, anchorRect]);
 
-  // Run focused studio preview loop via renderSandboxDummy
+  // Generate or read cached 3D snapshot when hovering a 3D asset without saved imageDataUrl
   useEffect(() => {
-    if (!visible || !asset) return;
+    let cancelled = false;
+    setGenerated3dUrl(null);
+    if (!visible || !asset || !is3D || asset.imageDataUrl) return;
+    void render3dAssetThumbnail(asset).then((url) => {
+      if (!cancelled && url) setGenerated3dUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, asset, is3D]);
+
+  // Run focused studio preview loop via renderSandboxDummy (2D assets only)
+  useEffect(() => {
+    if (!visible || !asset || is3D) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -135,7 +238,7 @@ export function AssetHoverPreview({ asset, anchorRect }: Props) {
         </span>
       </div>
 
-      {/* Studio 16:9 Canvas */}
+      {/* Studio 16:9 Canvas or Actual 3D Model Snapshot */}
       <div
         style={{
           width: PREVIEW_W,
@@ -144,12 +247,26 @@ export function AssetHoverPreview({ asset, anchorRect }: Props) {
           overflow: 'hidden',
           border: '1px solid rgba(30,38,56,0.9)',
           background: '#0b0f17',
+          position: 'relative',
         }}
       >
-        <canvas
-          ref={canvasRef}
-          style={{ display: 'block', width: PREVIEW_W, height: PREVIEW_H }}
-        />
+        {(is3D && (asset.imageDataUrl || generated3dUrl)) ? (
+          <>
+            <img
+              src={asset.imageDataUrl || generated3dUrl || ''}
+              alt={asset.name}
+              style={{ display: 'block', width: PREVIEW_W, height: PREVIEW_H, objectFit: 'contain', background: '#0d121c' }}
+            />
+            <span className="absolute top-2 right-2 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[9px] font-extrabold text-white">
+              {asset.glbDataUrl ? '3D GLB' : '3D MESH'}
+            </span>
+          </>
+        ) : (
+          <canvas
+            ref={canvasRef}
+            style={{ display: 'block', width: PREVIEW_W, height: PREVIEW_H }}
+          />
+        )}
       </div>
 
       {/* Metadata pills */}

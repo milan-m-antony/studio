@@ -6,6 +6,7 @@ import {
   resolveEquipmentPuppetSlot,
 } from '../assets/assetRegistry.js';
 import { getMoodPreset } from '../state/moods.js';
+import { getStyleBible } from '../state/styleBibles.js';
 import { getSetPresetById } from './setBuilder.js';
 import {
   clampNumber,
@@ -1935,6 +1936,7 @@ export function renderAt(
     .sort((a, b) => String(b.drawCode || '').length - String(a.drawCode || '').length)
     .slice(0, 1);
 
+  const styleBible = getStyleBible(state.styleSkillId);
   const resolvedVisualStyle =
     activeVisualStyle === 'auto'
       ? 'edutainment_cutout'
@@ -1942,6 +1944,11 @@ export function renderAt(
   const isEdutainmentCutout = resolvedVisualStyle === 'edutainment_cutout';
   const isBlueprintCutawayShot = Boolean(
     hasDiscreteShots &&
+      (!styleBible.use3D ||
+        (activeShot?.blueprintSpec &&
+          typeof activeShot.blueprintSpec === 'object' &&
+          activeShot.blueprintSpec.kind &&
+          activeShot.blueprintSpec.kind !== 'gears_lever')) &&
       (activeShot?.camera === 'blueprint_xray' ||
         (activeShot?.blueprintSpec && typeof activeShot.blueprintSpec === 'object'))
   );
@@ -1956,8 +1963,8 @@ export function renderAt(
     heroOverrideChar = customChars.shift();
   }
 
-  // Code Engine AI Story Diorama Stage (`state.storyStageCode`): renders cohesive custom physical stage/props
-  if (typeof state.storyStageCode === 'string' && state.storyStageCode.trim().length > 40) {
+  // Legacy 2D Code Engine Story Stage is bypassed whenever the All-Skills Cutout / 3D engine is active
+  if (!isEdutainmentCutout && typeof state.storyStageCode === 'string' && state.storyStageCode.trim().length > 40) {
     const compiledStage = compileCustomDrawCode(state.storyStageCode);
     if (compiledStage?.fn && !compiledStage.error) {
       const stageActorPool = [
@@ -2079,7 +2086,7 @@ export function renderAt(
     }
   }
 
-  if (hasMetaphorLayout) {
+  if (!isEdutainmentCutout && hasMetaphorLayout) {
     renderMetaphorStoryLayout({
       ctx,
       metrics,
@@ -2458,6 +2465,8 @@ export function renderAt(
     activeShot?.bgTheme ||
     (isWorkshopScene && !/\b(outside|road|highway|forest|mountain|cyber)\b/.test(shotText)
       ? 'workshop'
+      : /\b(pirate|galleon|vessel|ship|ocean|sea|sail|deck|cannon|navy|frigate)\b/.test(shotText)
+      ? 'ocean_ship'
       : /\b(manhole|sidewalk|crosswalk|pavement|avenue|curb|traffic|city\s*street)\b/.test(shotText)
       ? 'city_street'
       : /\b(elevator|lift|lobby|floor\s+button|close\s+door)\b/.test(shotText)
@@ -2487,7 +2496,7 @@ export function renderAt(
       ? []
       : explicitBgAsset
       ? [explicitBgAsset]
-      : explicitBgId
+      : explicitBgId || isEdutainmentCutout
       ? []
       : customBgs;
   const usesCustomBgLayer = activeBgList.length > 0;
@@ -2545,8 +2554,61 @@ export function renderAt(
       drawEnvironmentStateOverlay(ctx, metrics, t, activeShot.environmentState);
     }
   } else if (isEdutainmentCutout) {
-    // 2D fallback perspective backdrop draws later ONLY if Lit 3D WebGL stage is unavailable (e.g. Node tests)
-    if (usesCustomBgLayer || Boolean(getLoadedBackdropImage(backdropUrl)) || state.use3DStage === false || typeof document === 'undefined') {
+    if (!styleBible.use3D) {
+      // Authentic 2D Skill Style Canvas Rendering (All Answers, CGP Grey, Vox, MinutePhysics, Paint Comic, aimkid, Shadow Puppet, Ghibli)
+      const rm = styleBible.renderMode;
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      const topHexStr = `#${Number(styleBible.skyTopHex).toString(16).padStart(6, '0')}`;
+      const botHexStr = `#${Number(styleBible.skyHorizonHex).toString(16).padStart(6, '0')}`;
+      g.addColorStop(0, topHexStr);
+      g.addColorStop(1, botHexStr);
+      ctx.fillStyle = g;
+      ctx.fillRect(-W * 0.25, -H * 0.25, W * 1.5, H * 1.5);
+
+      if (rm === 'blueprint_2d') {
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 1;
+        const step = 48 * scale;
+        for (let gx = 0; gx <= W; gx += step) {
+          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+        }
+        for (let gy = 0; gy <= H; gy += step) {
+          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+        }
+      } else if (rm === 'vox_2d' || rm === 'paint_comic_2d') {
+        ctx.fillStyle = rm === 'vox_2d' ? '#fff200' : '#ef4444';
+        ctx.fillRect(W * 0.08, H * 0.08, W * 0.84, 8 * scale);
+        if (state.storyTitle) {
+          ctx.fillStyle = '#0f172a';
+          ctx.font = `800 ${Math.round(22 * scale)}px Georgia, serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText(String(state.storyTitle).toUpperCase().slice(0, 36), W * 0.5, H * 0.065);
+        }
+      } else if (rm === 'shadow_puppet_25d') {
+        const rg = ctx.createRadialGradient(W * 0.5, H * 0.45, 20, W * 0.5, H * 0.45, Math.max(W, H) * 0.7);
+        rg.addColorStop(0, 'rgba(245, 158, 11, 0.36)');
+        rg.addColorStop(1, 'rgba(12, 8, 4, 0.85)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(0, 0, W, H);
+      } else if (rm === 'rubber_hose_2d') {
+        ctx.fillStyle = '#ffe047';
+        ctx.beginPath();
+        ctx.ellipse(W * 0.5, groundY + H * 0.48, W * 0.85, H * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#090d16';
+        ctx.lineWidth = 5 * scale;
+        ctx.stroke();
+      }
+      ctx.fillStyle = styleBible.groundHex || '#94a3b8';
+      ctx.fillRect(-W * 0.25, groundY, W * 1.5, H - groundY + H * 0.25);
+      ctx.strokeStyle = styleBible.inkHex || '#1c1917';
+      ctx.lineWidth = 2.5 * scale;
+      ctx.beginPath();
+      ctx.moveTo(-W * 0.2, groundY);
+      ctx.lineTo(W * 1.2, groundY);
+      ctx.stroke();
+    } else if (usesCustomBgLayer || Boolean(getLoadedBackdropImage(backdropUrl)) || state.use3DStage === false || typeof document === 'undefined') {
+      // 2D fallback perspective backdrop draws ONLY if Lit 3D WebGL stage is unavailable (e.g. Node tests)
       drawCutoutPerspectiveBackdrop(ctx, metrics, t, bgCamX, state.mood, resolvedShotTheme, {
         showChurch: shotCam !== 'impact_closeup',
         scrollSpeed: /\b(gallop|ride|charge|chase)\b/.test(shotText) ? 260 : 0,
@@ -2688,17 +2750,20 @@ export function renderAt(
     activeShot?.setSpec || state.setSpec || activeShot?.setPreset || state.setPreset
   );
   const useThreeWorld = Boolean(
-    isEdutainmentCutout &&
+    styleBible.use3D &&
+      isEdutainmentCutout &&
       !isBlueprintCutawayShot &&
       !isCustomStyleStage &&
-      (!usesCustomBgLayer || hasActiveSetSpec) &&
+      (!explicitBgId || explicitBgId === '__builtin__' || hasActiveSetSpec) &&
       (!customBackdropImg || hasActiveSetSpec) &&
       state.use3DStage !== false &&
       typeof document !== 'undefined'
   );
   let diagReason = '';
   if (!useThreeWorld) {
-    diagReason = state.use3DStage === false
+    diagReason = !styleBible.use3D
+      ? styleBible.shortLabel
+      : state.use3DStage === false
       ? 'use3DStage false'
       : customBackdropImg
       ? 'customBackdropImg'
@@ -2909,6 +2974,18 @@ export function renderAt(
 
       if (actor.assetId === '__crowd__') {
         const { action } = evaluateActorAction(actor, null, shotProg, shotText, 'panic', state.mood);
+        if (useThreeWorld) {
+          threeStageActors.push({
+            screenX: x,
+            elevPx: Math.max(0, groundY - y),
+            z3d: facing === 'left' ? -0.45 : 0.05,
+            scaleMul: actorScale * 0.9,
+            drawIntoCanvas: (c2d, cw, ch) => {
+              drawLightweightCrowdActor(c2d, cw * 0.5, ch - 18, (ch / 180) * 1.0, t, action, facing, aIdx + 1);
+            },
+          });
+          return;
+        }
         drawLightweightCrowdActor(ctx, x, y, scale * actorScale, t, action, facing, aIdx + 1);
         return;
       }
@@ -2989,6 +3066,7 @@ export function renderAt(
           eyeColor: puppetMeta?.eyeColor || '#1c1917',
           equipment: puppetMeta?.equipment || null,
           action: puppetMeta?.action || actor?.action || activeShot?.action || 'idle',
+          characterMode: styleBible.characterMode || 'bean_puppet',
           catalog: assetCatalog || getAssetCatalog(),
           customHeadAssetId: puppetMeta?.customHeadAssetId || '',
           customTorsoAssetId: puppetMeta?.customTorsoAssetId || '',
@@ -3074,6 +3152,7 @@ export function renderAt(
           s: scale * actorScale * 0.85,
           t,
           action: actToUse,
+          characterMode: styleBible.characterMode || 'bean_puppet',
           viewAngle: actor.viewAngle || puppetMeta?.viewAngle || actorAsset.puppetConfig.viewAngle || (facing === 'left' ? 'side' : 'three_quarter'),
           facing: facing === 'left' ? -1 : 1,
           catalog: assetCatalog || getAssetCatalog(),
@@ -3802,6 +3881,7 @@ export function renderAt(
             s: heroS * 1.08,
             t,
             action: resolvedHeroAct,
+            characterMode: styleBible.characterMode || 'bean_puppet',
             viewAngle: heroActorSpec?.viewAngle || heroOverrideChar.puppetConfig.viewAngle || state.viewAngle || 'three_quarter',
             facing: heroActorSpec?.facing === 'left' ? -1 : 1,
             catalog: assetCatalog || getAssetCatalog(),
@@ -3907,7 +3987,11 @@ export function renderAt(
             (heroActorSpec?.puppetConfig && typeof heroActorSpec.puppetConfig === 'object' ? heroActorSpec.puppetConfig : null) ||
             (activeShot?.puppetConfig && typeof activeShot.puppetConfig === 'object' ? activeShot.puppetConfig : null);
           const inferredHeroRole =
-            /\b(manhole|city\s+engineer|engineer|safety\s+inspector)\b/.test(storyContext)
+            /\b(pirate|captain|buccaneer|galleon|corsair)\b/.test(storyContext)
+              ? 'pirate'
+              : /\b(sailor|quartermaster|deckhand|navy)\b/.test(storyContext)
+              ? 'sailor'
+              : /\b(manhole|city\s+engineer|engineer|safety\s+inspector)\b/.test(storyContext)
               ? 'engineer'
               : /\b(truck\s+driver|driver)\b/.test(storyContext)
               ? 'driver'
@@ -4028,6 +4112,7 @@ export function renderAt(
             rHandProp: hp?.rHandProp || (!hp?.gun && !storyMentionsGun ? defaultStoryProp : null),
             lHandProp: hp?.lHandProp || null,
             customBodyColor: state.heroColor || null,
+            characterMode: styleBible.characterMode || 'bean_puppet',
             isTalking: isWordSpeakingAtTime(state.wordTimings, t, activeSpeaker === 'hero' || state.captionEnabled),
           };
           if (useThreeWorld) {
@@ -4411,6 +4496,7 @@ export function renderAt(
 
   let rendered3dCanvas = false;
   let renderedModelCount = 0;
+  let threeDiagSummary = null;
   if (useThreeWorld) {
     let glCanvas = null;
     try {
@@ -4420,6 +4506,7 @@ export function renderAt(
         t,
         sceneTheme: resolvedShotTheme,
         mood: state.mood,
+        styleSkillId: styleBible.id,
         cameraParams: {
           shotZoom,
           pivotX,
@@ -4452,6 +4539,7 @@ export function renderAt(
     if (glCanvas) {
       rendered3dCanvas = true;
       renderedModelCount = Number(glCanvas.__modelCount || 0);
+      threeDiagSummary = glCanvas.__threeDiag || null;
       ctx.drawImage(glCanvas, 0, 0, W, H);
     } else {
       ctx.save();
@@ -4495,6 +4583,11 @@ export function renderAt(
     state.__renderDiag = rendered3dCanvas
       ? { mode: '3D', reason: threeReason, preset: activePreset, modelCount: renderedModelCount }
       : { mode: '2D', reason: threeReason, preset: activePreset, modelCount: 0 };
+    state.__threeDiag = {
+      shotActors: Array.isArray(activeShot?.actors) ? activeShot.actors.length : 0,
+      resolvedShotTheme,
+      three: threeDiagSummary,
+    };
   }
 
   // Pass 3 & 4 (Screen-Space Composite): Atmospheric Horizon Haze & Depth-of-Field Background Separation

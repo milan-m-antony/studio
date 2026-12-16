@@ -10,6 +10,7 @@ import {
   syncShotLocksAndHashes,
   VISUAL_STYLES,
 } from '../src/procedural/state/sceneState.js';
+import { getStyleBible, STYLE_BIBLE_LIST } from '../src/procedural/state/styleBibles.js';
 import { buildCowboyFiveBulletsPreset, buildManholeRoundTrapPreset } from '../src/procedural/director/edutainmentPresets.js';
 import {
   buildStoryProposalLocally,
@@ -126,12 +127,16 @@ import { selectAssetsForStory } from '../src/procedural/director/assetSelector.j
 import { buildStoryPackage, SHOT_TYPES, validateStoryPackage } from '../src/procedural/director/storyPackage.js';
 import * as THREE from 'three';
 import {
+  applyMutedToonMaterials,
   buildSet,
   cullSightLineObstructions,
   findNearestKitId,
   getBiomeSetSpec,
   getSetPresetById,
+  isConfirmedMissingExternalTextureUrl,
+  registerResolvedTextures,
   selectPresetForStory,
+  selectTextureRoleForName,
   setModelManifest,
   setSetPresets,
 } from '../src/procedural/engine/setBuilder.js';
@@ -3002,6 +3007,86 @@ ctx.restore();`,
   // Node-safe resolver call
   const nodeRes = await resolveStoryboardModels({ title: 'Castle Bridge', narrationScript: 'Stone bridge' });
   assert.ok(Array.isArray(nodeRes.queries) && typeof nodeRes.items === 'object');
+}
+
+// Phase 1 Regression Tests: GLB texture URL guard, Toon material preservation, zero-score findNearestKitId
+{
+  assert.equal(isConfirmedMissingExternalTextureUrl('Textures/colormap.png'), true);
+  assert.equal(isConfirmedMissingExternalTextureUrl('/models/town/Textures/colormap.png'), true);
+  assert.equal(isConfirmedMissingExternalTextureUrl('data:image/png;base64,AAAA'), false, 'Embedded data URI must be preserved');
+  assert.equal(isConfirmedMissingExternalTextureUrl('blob:http://localhost:5173/123'), false, 'Blob URI must be preserved');
+  assert.equal(isConfirmedMissingExternalTextureUrl('/api/models/file/sculta/cannon.glb'), false);
+
+  assert.equal(selectTextureRoleForName('oak_barrel_plank'), 'wood');
+  assert.equal(selectTextureRoleForName('red_brick_furnace'), 'brick');
+  assert.equal(selectTextureRoleForName('castle_cobble_ground'), 'cobblestone');
+  assert.equal(selectTextureRoleForName('glass_window'), null);
+  assert.equal(await registerResolvedTextures({ wood: { urlPath: '/api/models/file/textures/wood.jpg' } }), 0, 'Node-safe registerResolvedTextures must return 0 without DOM');
+
+  const texDummy = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+  const meshWithValidMap = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, map: texDummy })
+  );
+  applyMutedToonMaterials(meshWithValidMap);
+  assert.equal(meshWithValidMap.material.map, texDummy, 'Valid embedded texture map must be preserved on MeshToonMaterial');
+
+  const noMatch = findNearestKitId('quantum_flux_capacitor_xyz', [
+    { id: 'survival_rock_a', tags: ['rock', 'stone'] },
+    { id: 'pirate_cannon', tags: ['pirate', 'cannon'] },
+  ]);
+  assert.equal(noMatch, null, 'findNearestKitId must return null on zero token overlap instead of manifest[0]');
+}
+
+// 16 Video Style Skills (`styleBibles.js`), Stage Style Switcher State, & Multi-Character Auto-Casting
+{
+  assert.equal(STYLE_BIBLE_LIST.length, 16, 'Must register all 16 All-Skills Video Style Bibles');
+  for (const bible of STYLE_BIBLE_LIST) {
+    assert.ok(Array.isArray(bible.references) && bible.references.length >= 2, `${bible.id} must have canonical YouTube reference links`);
+    assert.ok(bible.directorRules && bible.directorRules.length > 20, `${bible.id} must define directorRules`);
+  }
+
+  const s3d = applyScenePatch(createInitialSceneState(), { styleSkillId: 'video-fern-3d-noir-documentary' });
+  const s2d = applyScenePatch(createInitialSceneState(), { styleSkillId: 'video-all-answers-science-paradox' });
+  assert.equal(s3d.use3DStage, true, '3D Noir skill must enable Three.js 3D stage');
+  assert.equal(s2d.use3DStage, false, '2D Blueprint skill must render in 2D blueprint mode');
+  assert.notEqual(
+    computeShotConfigHash({ scene: 1, start: 0, end: 4 }, s3d),
+    computeShotConfigHash({ scene: 1, start: 0, end: 4 }, s2d),
+    'Shot cache hash must invalidate when styleSkillId changes'
+  );
+
+  // Render test for 2D style (CGP Grey) and 3D style fallback
+  const st2dCtx = createMockCtx();
+  renderAt(st2dCtx, 540, 960, 1.0, applyScenePatch(s2d, { duration: 4, sceneShots: [{ scene: 1, start: 0, end: 4, camera: 'wide_establishing', action: 'Point' }] }), false, null, []);
+  assert.equal(st2dCtx.getSaveDepth(), 0, '2D style skill renderAt must balance save/restore');
+  assert.ok(getStyleBible('video-rick-clips-3d-stickman').use3D, 'Default Rick Clips skill must use 3D');
+
+  // Multi-character enforcement: wide ocean pirate scene with 1 actor gets a supporting companion
+  const { manifest: multiCastManifest } = await runThinkPlanCreateFixLoop(
+    {
+      title: 'Pirate Crew Ghost Encounter',
+      narrationScript: 'The pirate captain and crew spotted a mysterious abandoned ship on dark ocean waves.',
+      duration: 8,
+      scenes: [
+        {
+          scene: 1,
+          start: 0,
+          end: 8,
+          camera: 'wide_establishing',
+          setPreset: 'pirate_ship_deck',
+          visualCue: 'Pirate captain and crew on wooden deck in ocean mist',
+          captionText: 'The crew froze as the ghost ship appeared.',
+          actors: [{ id: 'hero_1', role: 'character', action: 'Point' }],
+        },
+      ],
+    },
+    { assetCatalog: [], executeGeneration: false }
+  );
+  assert.ok(
+    multiCastManifest.sceneShots[0].actors.length >= 2,
+    'runThinkPlanCreateFixLoop must add supporting companion actor so wide/crew scenes never stay stuck with 1 character'
+  );
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

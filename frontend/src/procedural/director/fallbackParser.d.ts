@@ -63,6 +63,7 @@ export interface StoryProposal {
   storyIdeas?: StoryIdeaItem[];
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
+  styleSkillId?: string;
   endingQuote?: string;
   autoSettings?: {
     enableVoiceover?: boolean;
@@ -103,6 +104,7 @@ export interface StoryScriptPlan {
   error?: string;
   storyLayout?: StoryLayoutId;
   visualStyle?: VisualStyleId;
+  styleSkillId?: string;
   endingQuote?: string;
   autoSettings?: {
     enableVoiceover?: boolean;

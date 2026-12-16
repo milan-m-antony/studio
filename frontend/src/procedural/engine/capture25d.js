@@ -1,4 +1,4 @@
-import { compileCustomDrawCode } from '../assets/assetRegistry.js';
+﻿import { compileCustomDrawCode } from '../assets/assetRegistry.js';
 import { getMoodPreset } from '../state/moods.js';
 import {
   drawBackpack,

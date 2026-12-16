@@ -35,7 +35,9 @@ import {
 import {
   inferAssetGenre,
   inferStoryGenres,
+  lemmatizeToken,
   selectAssetsForStory,
+  tokenizeNormalized,
 } from './assetSelector.js';
 import {
   indexCreativeMemoryFromCatalog,
@@ -1031,8 +1033,21 @@ export async function executeResourcePlan(resourcePlan, analysis, inspection, op
           assetType: 'imageCutout',
           disposition: 'GENERATE',
         };
+      } else if (
+        item.assetRole === 'background' &&
+        /^(ocean_ship|western|city|city_street|forest|castle|elevator_lobby|airplane_cabin|office_courtroom|workshop|military_camp|classroom_hall|factory_lab)$/.test(
+          String(item.requirement?.bgTheme || '')
+        )
+      ) {
+        resolvedByKey[item.canonicalKey] = {
+          canonicalKey: item.canonicalKey,
+          assetId: '__builtin__',
+          assetName: `Lit 3D ${String(item.requirement?.bgTheme || 'stage').replace(/_/g, ' ')} Set`,
+          assetRole: 'background',
+          disposition: 'BUILTIN_3D_SET',
+        };
       } else {
-        // Never KIT_FALLBACK at 0.0: ask director once for an alternate requirement, then pick preset prop by tag or mark UNRESOLVED
+        // Never KIT_FALLBACK at 0.0: require strong token overlap (>=2 distinct topic tokens or >=3 score), else mark UNRESOLVED
         let resolvedQuery = `${item.assetName || ''} ${item.requirement?.promptHint || ''}`.trim();
         if (typeof options.askDirectorFn === 'function') {
           try {
@@ -1046,18 +1061,16 @@ export async function executeResourcePlan(resourcePlan, analysis, inspection, op
           ? options.modelManifest
           : getModelManifestSync();
         const isVehQuery = /\b(car|truck|taxi|bus|ambulance|police|vehicle|traffic|van)\b/i.test(resolvedQuery);
-        const genericKitStop = new Set(['lobby', 'environment', 'background', 'building', 'cutout', 'prop', 'story', 'scene']);
+        const genericKitStop = new Set(['lobby', 'environment', 'background', 'building', 'cutout', 'prop', 'story', 'scene', 'high', 'point', 'small', 'large']);
         const qTokens = new Set(
-          resolvedQuery
-            .toLowerCase()
-            .split(/[^a-z0-9]+/)
-            .filter((w) => w.length >= 3 && !genericKitStop.has(w))
+          tokenizeNormalized(resolvedQuery).filter((w) => w.length >= 3 && !genericKitStop.has(w))
         );
         const filteredKits = kitManifest.filter((m) => isVehQuery || m.category !== 'vehicle');
-        const hasTagHit = filteredKits.some((m) =>
-          (m.tags || []).some((tg) => qTokens.has(String(tg).toLowerCase()))
-        );
-        const nearestKitId = hasTagHit ? findNearestKitId(resolvedQuery, filteredKits) : null;
+        const hasStrongTagHit = filteredKits.some((m) => {
+          const matchedTags = (m.tags || []).filter((tg) => qTokens.has(lemmatizeToken(tg)));
+          return matchedTags.length >= Math.min(2, Math.max(1, qTokens.size));
+        });
+        const nearestKitId = hasStrongTagHit ? findNearestKitId(resolvedQuery, filteredKits) : null;
         resolvedByKey[item.canonicalKey] = {
           canonicalKey: item.canonicalKey,
           assetId: nearestKitId || `unresolved_${item.canonicalKey}`,
@@ -1156,14 +1169,26 @@ export function buildSceneBindings(analysis, execution) {
           autoActorWardrobe = resolveEquipmentPuppetSlot(eq, autoActorWardrobe);
         }
         if (!autoActorWardrobe.outfit) {
-          if (/\b(cowboy|sheriff|gunslinger|western)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = /\bsheriff\b/.test(actorRoleHintText) ? 'sheriff_coat' : 'cowboy_vest';
+          if (/\b(pirate|captain|buccaneer|corsair)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'captain_coat';
+          else if (/\b(sailor|quartermaster|first\s+mate|crew|deckhand|navy)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'worker_overalls';
+          else if (/\b(cowboy|sheriff|gunslinger|western)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = /\bsheriff\b/.test(actorRoleHintText) ? 'sheriff_coat' : 'cowboy_vest';
           else if (/\boutlaw|bandit\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'outlaw_duster';
+          else if (/\b(knight|paladin|crusader|medieval)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'knight_armor';
+          else if (/\b(king|queen|emperor|pharaoh|royal)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'royal_robe';
+          else if (/\b(chef|cook|baker|kitchen)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'apron';
+          else if (/\b(detective|noir|agent|spy)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'suit_tie';
+          else if (/\b(explorer|ranger|soldier|military|hiker)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'explorer_jacket';
           else if (/\b(woman|lady|girl|princess|dress)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'dress';
           else if (/\b(engineer|inspector|manhole)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'engineer_vest';
-          else if (/\b(scientist|inventor|doctor|lab)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'lab_coat';
+          else if (/\b(scientist|inventor|doctor|lab|astronaut)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'lab_coat';
           else if (/\b(mayor|executive|boss)\b/.test(actorRoleHintText)) autoActorWardrobe.outfit = 'tuxedo';
         }
-        if (!autoActorWardrobe.hat && /\b(cowboy|sheriff|outlaw)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'cowboy';
+        if (!autoActorWardrobe.hat && /\b(pirate|captain|buccaneer)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'pirate_hat';
+        else if (!autoActorWardrobe.hat && /\b(sailor|quartermaster|first\s+mate|deckhand)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'bandana';
+        else if (!autoActorWardrobe.hat && /\b(cowboy|sheriff|outlaw)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'cowboy';
+        else if (!autoActorWardrobe.hat && /\b(knight|soldier|astronaut)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'helmet';
+        else if (!autoActorWardrobe.hat && /\b(king|queen|emperor)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'crown';
+        else if (!autoActorWardrobe.hat && /\b(detective|noir)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'fedora';
         else if (!autoActorWardrobe.hat && /\b(engineer|inspector)\b/.test(actorRoleHintText)) autoActorWardrobe.hat = 'hard_hat';
 
         actors.push({
@@ -1824,6 +1849,10 @@ export async function runThinkPlanCreateFixLoop(scriptPlan, options = {}) {
 
     for (const shot of manifest.sceneShots || []) {
       const shotText = `${shot.title || ''} ${shot.visualCue || ''} ${shot.captionText || ''} ${manifest.title || ''}`;
+      if (!shot.setPreset && scriptPlan?.setPreset) {
+        shot.setPreset = scriptPlan.setPreset;
+        shot.setSpec = getSetPresetById(shot.setPreset, shot.props || null);
+      }
       if (!shot.setPreset) {
         issuesFound.push(`Scene ${shot.scene}: missing setPreset`);
         const picked = selectPresetForStory(shotText);
@@ -1835,11 +1864,11 @@ export async function runThinkPlanCreateFixLoop(scriptPlan, options = {}) {
 
       if (shot.blueprintSpec?.kind === 'revolver_five' && !isGunStory) {
         issuesFound.push(`Scene ${shot.scene}: unrelated revolver_five blueprint on non-gun story`);
-        shot.blueprintSpec = {
-          kind: 'gears_lever',
-          title: `X-RAY: ${(shot.title || 'MECHANISM').toUpperCase().slice(0, 32)}`,
-        };
-        fixesApplied.push(`Scene ${shot.scene}: switched blueprintSpec -> gears_lever`);
+        delete shot.blueprintSpec;
+        if (shot.camera === 'blueprint_xray') {
+          shot.camera = 'hero_closeup';
+        }
+        fixesApplied.push(`Scene ${shot.scene}: removed unrelated revolver_five blueprint in favor of 3D hero closeup`);
         passFixes += 1;
       }
 
@@ -1850,6 +1879,53 @@ export async function runThinkPlanCreateFixLoop(scriptPlan, options = {}) {
         shot.zoomStart = 1.0;
         shot.zoomEnd = shot.scene % 2 === 0 ? 1.14 : 1.1;
         fixesApplied.push(`Scene ${shot.scene}: added continuous camera glide`);
+        passFixes += 1;
+      }
+
+      const camMode = String(shot.camera || '').toLowerCase();
+      const isSoloMacro =
+        camMode === 'hero_closeup' ||
+        camMode === 'impact_closeup' ||
+        camMode === 'blueprint_xray' ||
+        camMode === 'insert';
+      const wantsMultiActor =
+        camMode === 'wide_establishing' ||
+        camMode === 'ms_two' ||
+        /\b(crew|pirate|sailor|soldier|crowd|team|worker|mayor|officer|rival|ghost|ship|friend|town|audience|people)\b/i.test(
+          `${shotText} ${storyBlob}`
+        );
+      const nonCrowdActors = Array.isArray(shot.actors)
+        ? shot.actors.filter((a) => a && a.assetId !== '__crowd__' && a.role !== 'crowd' && a.role !== 'prop')
+        : [];
+      if (nonCrowdActors.length === 1 && !isSoloMacro && wantsMultiActor) {
+        const lead = nonCrowdActors[0];
+        if (Array.isArray(lead.path) && lead.path.length > 0) lead.path[0].xPct = 0.34;
+        lead.xPct = 0.34;
+        lead.facing = 'right';
+        const isSea = /\b(pirate|ship|ocean|sailor|navy|vessel)\b/i.test(`${shotText} ${storyBlob}`);
+        shot.actors.push({
+          instanceId: `companion_s${shot.scene}`,
+          assetId: '__companion__',
+          role: 'companion',
+          label: isSea ? 'First Mate' : 'Witness',
+          action: shot.scene % 2 === 0 ? 'Point' : 'Shock',
+          viewAngle: 'three_quarter',
+          path: [
+            { tPct: 0, xPct: 0.68 },
+            { tPct: 1, xPct: 0.66 },
+          ],
+          xPct: 0.68,
+          facing: 'left',
+          puppetConfig: isSea
+            ? { outfit: 'worker_overalls', hat: 'bandana', eyeStyle: 'wide', hair: 'short' }
+            : { outfit: 'suit_tie', hat: 'none', eyeStyle: 'surprised', hair: 'side_part' },
+          actionSequence: [
+            { atPct: 0.0, action: 'Think' },
+            { atPct: 0.45, action: 'Shock' },
+          ],
+        });
+        issuesFound.push(`Scene ${shot.scene}: lone actor on multi-role scene`);
+        fixesApplied.push(`Scene ${shot.scene}: added supporting companion actor`);
         passFixes += 1;
       }
 

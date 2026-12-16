@@ -18,6 +18,7 @@ import {
   stripRedeclaredScopeParams,
 } from '../assets/assetRegistry.js';
 import { VALID_MOODS } from '../state/moods.js';
+import { getStyleBible } from '../state/styleBibles.js';
 import {
   clampNumber,
   computeNarrationWeightedTimings,
@@ -556,10 +557,24 @@ async function callCloudStructured(cloudAi, messages, timeoutMs, temperature = 0
         .map((m) => ({ text: String(m.content || '') }));
       const chatContents = messages
         .filter((m) => m.role !== 'system')
-        .map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: String(m.content || '') }],
-        }));
+        .map((m) => {
+          const parts = [{ text: String(m.content || '') }];
+          if (Array.isArray(m.images)) {
+            for (const img of m.images) {
+              if (typeof img !== 'string' || !img.trim()) continue;
+              const dataMatch = img.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+              if (dataMatch) {
+                parts.push({ inlineData: { mimeType: dataMatch[1], data: dataMatch[2] } });
+              } else if (!img.startsWith('http')) {
+                parts.push({ inlineData: { mimeType: 'image/jpeg', data: img } });
+              }
+            }
+          }
+          return {
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts,
+          };
+        });
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       const geminiInit = {
         method: 'POST',
@@ -1468,19 +1483,28 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
   const rawScenes = obj.scenes.slice(0, 14);
   const fullSummaryText = [
     title,
+    obj.sceneTheme || '',
+    obj.setPreset || '',
     obj.pacing_notes?.tone || '',
-    ...rawScenes.map((s) => `${s?.hook_line || ''} ${s?.visual_direction || s?.visualCue || ''} ${s?.voiceover || s?.narration || s?.captionText || ''}`),
+    ...rawScenes.map((s) =>
+      `${s?.title || ''} ${s?.hook_line || ''} ${s?.visual_direction || s?.visualCue || ''} ${s?.voice || s?.voiceover || s?.narration || s?.captionText || s?.caption || ''} ${s?.sceneTheme || ''} ${s?.setPreset || ''}`
+    ),
   ]
     .join(' ')
     .toLowerCase();
 
   const isWesternSummary = /\b(cowboy|western|outlaw|outlaws|gunslinger|saloon|frontier|dusty\s+trail|horseback)\b/.test(fullSummaryText);
+  const isOceanPirateSummary = /\b(pirate|galleon|vessel|cannon|ship|ocean|sea|navy|sailboat|rigging)\b/.test(fullSummaryText);
   const mood = VALID_MOODS.includes(obj.mood)
     ? obj.mood
     : isWesternSummary && !/\b(ghost|vampire|zombie|haunted|halloween|demon)\b/.test(fullSummaryText)
     ? 'sunset_isolation'
     : /\b(dragon|ash|dark|scorched|horror|monster|shadow|night|blood|roar|ember)\b/.test(fullSummaryText)
     ? 'horror'
+    : isOceanPirateSummary
+    ? /\b(ghost|fog|foggy|haunted|storm|abandoned|mist)\b/.test(fullSummaryText)
+      ? 'rainy_streetlamp'
+      : 'sunset_isolation'
     : /\b(magic|glow|fairy|portal|crystal|arcane|fantasy|enchant)\b/.test(fullSummaryText)
     ? 'fantasy'
     : /\b(rain|streetlamp|neon)\b/.test(fullSummaryText)
@@ -1495,8 +1519,20 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     obj.sceneTheme === 'market' ||
     obj.sceneTheme === 'western' ||
     obj.sceneTheme === 'city' ||
+    obj.sceneTheme === 'city_street' ||
+    obj.sceneTheme === 'ocean_ship' ||
+    obj.sceneTheme === 'ocean' ||
+    obj.sceneTheme === 'castle' ||
+    obj.sceneTheme === 'military_camp' ||
+    obj.sceneTheme === 'classroom_hall' ||
+    obj.sceneTheme === 'factory_lab' ||
+    obj.sceneTheme === 'elevator_lobby' ||
+    obj.sceneTheme === 'airplane_cabin' ||
+    obj.sceneTheme === 'office_courtroom' ||
     obj.sceneTheme === 'forest'
-      ? obj.sceneTheme
+      ? (obj.sceneTheme === 'ocean' ? 'ocean_ship' : obj.sceneTheme)
+      : /\b(pirate|galleon|vessel|cannon|ship|ocean|sea|navy|sailboat|rigging)\b/.test(fullSummaryText)
+      ? 'ocean_ship'
       : /\b(cowboy|western|outlaw|outlaws|gunslinger|saloon|frontier|dusty\s+trail|horseback)\b/.test(fullSummaryText)
       ? 'western'
       : /\b(earthquake|skyscraper|metropolis|modern\s+city|downtown)\b/.test(fullSummaryText)
@@ -1530,13 +1566,20 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
       ? obj.orientation
       : currentState?.orientation || '9:16';
 
-  const explicitTotalDur = Number(obj.total_duration_seconds ?? obj.duration);
+  const explicitTotalDur = Number(obj.total_duration_seconds ?? obj.durationSec ?? obj.duration);
+  const sumSceneDurs = rawScenes.reduce((acc, s) => acc + Math.max(0, Number(s?.durationSec) || 0), 0);
   const maxSceneEnd = rawScenes.reduce((mx, s) => {
     const e = Number(s?.end_seconds ?? s?.end);
     return Number.isFinite(e) && e > mx ? e : mx;
   }, 0);
   const dur = clampNumber(
-    Number.isFinite(explicitTotalDur) && explicitTotalDur > 0 ? explicitTotalDur : maxSceneEnd || rawScenes.length * 6,
+    Number.isFinite(explicitTotalDur) && explicitTotalDur > 0
+      ? explicitTotalDur
+      : maxSceneEnd > 0
+      ? maxSceneEnd
+      : sumSceneDurs > 0
+      ? sumSceneDurs
+      : rawScenes.length * 6,
     6,
     300,
     30
@@ -1573,34 +1616,41 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
   };
 
   const preparedScenes = rawScenes.map((s, idx) => {
-    const role = String(s?.role || '').toLowerCase();
+    const role = String(s?.role || s?.beatRole || '').toLowerCase();
     const hasExplicitEmptyVoice = Object.prototype.hasOwnProperty.call(s || {}, 'voiceover') && s.voiceover === '';
     const rawSpoken = hasExplicitEmptyVoice
       ? ''
-      : String(s?.voiceover || s?.narration || s?.dialogue || s?.line || s?.captionText || s?.hook_line || '').trim();
+      : String(s?.voice || s?.voiceover || s?.narration || s?.dialogue || s?.line || s?.captionText || s?.hook_line || '').trim();
     const dlg = normalizeSceneDialogue(s, rawSpoken);
     const spoken = hasExplicitEmptyVoice ? '' : dlg.cleanedSpoken;
     const visual = String(s?.visual_direction || s?.visualCue || s?.action || spoken).trim();
-    const rawCam = String(s?.camera || '').trim();
+    const rawCam = String(s?.camera || s?.shotCam || '').trim();
     let cam = validCamSet.has(rawCam) ? rawCam : 'wide_establishing';
     if (!validCamSet.has(rawCam)) {
-      if (idx === 0 || role === 'hook') cam = /\bclose/i.test(visual) ? 'hero_closeup' : 'wide_establishing';
+      if (rawCam === 'two_shot' || rawCam === 'ms_two') cam = 'wide_establishing';
+      else if (idx === 0 || role === 'hook') cam = /\bclose/i.test(visual) ? 'hero_closeup' : 'wide_establishing';
       else if (role === 'climax' || /\b(streak|release|fire answers|impact|clash)\b/i.test(visual)) cam = 'action_tracking';
-      else if (role === 'payoff_and_cta' || role === 'payoff' || idx === rawScenes.length - 1) cam = 'victory_wide';
+      else if (role === 'payoff_and_cta' || role === 'payoff' || role === 'callback_twist' || idx === rawScenes.length - 1) cam = 'victory_wide';
       else if (/\b(dragon|beast|eye|enemy|monster)\b/i.test(visual) && !/\bcrossbow|hero\b/i.test(visual)) cam = 'opponent_closeup';
       else if (/\b(close|crossbow|aim|draw|lantern)\b/i.test(visual)) cam = 'hero_closeup';
       else cam = idx % 2 === 1 ? 'hero_closeup' : 'action_tracking';
     }
 
     const action = String(s?.action || inferActionFromText(`${visual} ${spoken}`, role)).trim().slice(0, 40);
+    const explicitSceneDur = Number(s?.durationSec);
     const startSec = Number(s?.start_seconds ?? s?.start);
     const endSec = Number(s?.end_seconds ?? s?.end);
-      const item = {
+    const item = {
       scene: Number(s?.scene_number ?? s?.scene ?? idx + 1),
+      title: typeof s?.title === 'string' && s.title.trim() ? s.title.trim() : undefined,
+      beatRole: typeof s?.beatRole === 'string' && s.beatRole.trim() ? s.beatRole.trim() : undefined,
       camera: cam,
       action,
+      ...(typeof s?.expression === 'string' && s.expression.trim() ? { expression: s.expression.trim() } : {}),
+      ...(typeof s?.companionAction === 'string' && s.companionAction.trim() ? { companionAction: s.companionAction.trim() } : {}),
+      ...(typeof s?.companionExpression === 'string' && s.companionExpression.trim() ? { companionExpression: s.companionExpression.trim() } : {}),
       visualCue: visual.slice(0, 160),
-      captionText: spoken.slice(0, 240),
+      captionText: (spoken || String(s?.caption || '')).slice(0, 240),
     };
     if (cam === 'blueprint_xray') {
       const bpText = `${title} ${spoken} ${visual}`.toLowerCase();
@@ -1614,9 +1664,18 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     }
     if (typeof s?.bgTheme === 'string' && s.bgTheme.trim()) {
       item.bgTheme = s.bgTheme.trim().toLowerCase();
+    } else if (typeof s?.sceneTheme === 'string' && s.sceneTheme.trim()) {
+      item.bgTheme = s.sceneTheme.trim().toLowerCase();
+    }
+    if (typeof s?.setPreset === 'string' && s.setPreset.trim()) {
+      item.setPreset = s.setPreset.trim();
+    } else if (typeof obj?.setPreset === 'string' && obj.setPreset.trim()) {
+      item.setPreset = obj.setPreset.trim();
     }
     if (Array.isArray(s?.sfxEvents) && s.sfxEvents.length > 0) {
       item.sfxEvents = s.sfxEvents;
+    } else if (typeof s?.sfx === 'string' && s.sfx.trim()) {
+      item.sfxEvents = [{ atPct: 0.25, tag: s.sfx.trim(), reason: `${s.sfx.trim()} cue` }];
     }
     if (dlg.speaker) item.speaker = dlg.speaker;
     if (dlg.speechBubble) item.speechBubble = dlg.speechBubble;
@@ -1624,14 +1683,28 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     if (Number.isFinite(startSec) && Number.isFinite(endSec) && endSec > startSec) {
       item.start = Number(startSec.toFixed(2));
       item.end = Number(endSec.toFixed(2));
+    } else if (Number.isFinite(explicitSceneDur) && explicitSceneDur > 0.3) {
+      item._explicitDurationSec = explicitSceneDur;
     }
     return item;
   });
 
   const hasAllExplicitTimes = preparedScenes.every((s) => typeof s.start === 'number' && typeof s.end === 'number');
-  const scenes = hasAllExplicitTimes
-    ? preparedScenes
-    : computeNarrationWeightedTimings(preparedScenes, dur, 0.08);
+  let scenes;
+  if (hasAllExplicitTimes) {
+    scenes = preparedScenes;
+  } else if (preparedScenes.every((s) => typeof s._explicitDurationSec === 'number')) {
+    let cur = 0;
+    scenes = preparedScenes.map((s) => {
+      const sd = s._explicitDurationSec;
+      const out = { ...s, start: Number(cur.toFixed(2)), end: Number((cur + sd).toFixed(2)) };
+      delete out._explicitDurationSec;
+      cur += sd;
+      return out;
+    });
+  } else {
+    scenes = computeNarrationWeightedTimings(preparedScenes, dur, 0.08);
+  }
   const captions = scenes
     .filter((s) => s.captionText)
     .map((s) => ({ start: s.start, end: s.end, text: s.captionText }));
@@ -1656,6 +1729,8 @@ export function parseDirectStoryJsonPrompt(promptText, currentState = null) {
     template,
     mood,
     sceneTheme,
+    ...(typeof obj.setPreset === 'string' && obj.setPreset.trim() ? { setPreset: obj.setPreset.trim() } : {}),
+    ...(typeof obj.styleSkillId === 'string' && obj.styleSkillId.trim() ? { styleSkillId: obj.styleSkillId.trim() } : {}),
     visualStyle: typeof obj.visualStyle === 'string' && obj.visualStyle.trim() ? obj.visualStyle.trim().toLowerCase() : 'edutainment_cutout',
     ...(typeof obj.endingQuote === 'string' && obj.endingQuote.trim() ? { endingQuote: obj.endingQuote.trim() } : {}),
     autoSettings:
@@ -1900,9 +1975,12 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       return toks.some((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(proposalPromptLow));
     });
 
+    const proposalStyleBible = getStyleBible(options.styleSkillId || currentState?.styleSkillId);
     const systemPrompt = [
-      'You are Story Architect for Studio — an original Animated YouTube Shorts engine running "2D Characters in a Colourful 3D World" (ink-outlined toon 3D sets + Multi-Angle Pill-Body Bean Puppets + optional Blueprint X-Ray cutaways).',
+      `You are Story Architect for Studio — directing in locked Style Skill "${proposalStyleBible.name}" (${proposalStyleBible.id}).`,
+      `STYLE BIBLE RULES: ${proposalStyleBible.directorRules} (Canonical Ref: ${proposalStyleBible.references[0] || ''})`,
       'BEAT ORDER: HOOK (<=14 words, one absurd true fact, no greeting) -> SETTING (year, place, <=2 sentences) -> ACTION (3-4 escalating beats linked by "but/until/so") -> SNAP -> DEADPAN (one "Luckily ... Unluckily ..." pair) -> EXPLANATION (one idea via one everyday analogy, never narrate what is visible) -> CONSEQUENCE (the rule/result it created) -> CALLBACK TWIST (last line echoes the hook, loop-friendly, no outro).',
+      'MULTI-CHARACTER CASTING: Design stories with 2-4 distinct characters (hero, crew/allies, rival, witness) so scenes never feel empty with only 1 lone character.',
       'SCRIPT & GENRE FIDELITY RULE: Preserve the user\'s EXACT topic, characters, and setting faithfully. NEVER invent unrelated cyberpunk/voxel/dragon/pirate clichés unless the user explicitly asked for them!',
       `Choose template from: ${STORY_TEMPLATES.join(', ')}, sceneTheme from: city, western, workshop, market, forest, arena, cyber, cosmic, and musicStyle from: ${MUSIC_STYLES.join(', ')}.`,
       'Choose ALWAYS fps: 60 and orientation: "9:16" for vertical YouTube Shorts. Moods: ' + VALID_MOODS.join(', ') + '.',
@@ -2270,8 +2348,11 @@ export async function buildScriptWithAI(proposal, options = {}) {
       4
     );
 
+    const scriptStyleBible = getStyleBible(options.styleSkillId || proposal?.styleSkillId);
     const scriptSysPrompt = [
-      `Direct a high-retention ${cueTarget}-scene Animated Edutainment Short in "2D Characters in a Colourful 3D World" style spanning 0 to ${dur}s (~${totalWordBudget} words total at ${NARRATION_WPS} words/sec).`,
+      `Direct a high-retention ${cueTarget}-scene Animated Short in locked Style Skill "${scriptStyleBible.name}" spanning 0 to ${dur}s (~${totalWordBudget} words total at ${NARRATION_WPS} words/sec).`,
+      `STYLE BIBLE FORMULA: ${scriptStyleBible.directorRules} (Reference: ${scriptStyleBible.references[0] || ''})`,
+      'MULTI-CHARACTER RULE: Populate wide/dialogue scenes with 2-3 distinct characters in `actors[]` (varied outfits, hats, beards, hair, facing each other) so the stage is lively.',
       'MANDATORY BEAT ORDER: HOOK (<=14 words, one absurd true fact, no greeting) -> SETTING (year, place, <=2 sentences) -> ACTION (3-4 escalating beats linked by "but/until/so") -> SNAP -> DEADPAN (one "Luckily ... Unluckily ..." pair) -> EXPLANATION (one idea via one everyday analogy, never narrate what is visible; Blueprint X-ray is an optional visual ONLY for EXPLANATION) -> CONSEQUENCE (the rule/result it created) -> CALLBACK TWIST (last line echoes the hook, loop-friendly, no outro).',
       'FACT & ANALOGY GROUNDING: Output JSON with `facts: [{ claim, source }]` and `analogy` BEFORE `scenes`; every joke and deadpan beat must derive directly from `facts`.',
       '- Continuous Camera + 5-Frame Whip-Pan: Alternate shot cameras across (' + validCams.join(', ') + ') every 1.8s–4.5s with gliding push-in/creep across holds, and per-scene bgTheme switches (city_street, ocean_ship, military_camp, classroom_hall, factory_lab, elevator_lobby, airplane_cabin, office_courtroom, western, workshop).',
@@ -5937,4 +6018,18 @@ export async function surgicalPatchAssetErrorWithAI(drawCode, errorMessage, opti
       note: err instanceof Error ? err.message : 'AI surgical patch failed.',
     };
   }
+}
+
+export async function callCloudChatJson(cloudAi, systemPrompt, userPrompt, opts = {}) {
+  if (!cloudAi?.apiKey) return null;
+  const messages = [
+    { role: 'system', content: String(systemPrompt || '') },
+    {
+      role: 'user',
+      content: String(userPrompt || ''),
+      ...(opts.imageDataUrl ? { images: [opts.imageDataUrl] } : {}),
+    },
+  ];
+  const res = await callCloudStructured(cloudAi, messages, opts.timeoutMs ?? 30000, opts.temperature ?? 0.25, opts);
+  return res?.data || null;
 }

@@ -1,0 +1,193 @@
+{
+  "items": {
+    "pirate_cannon": {
+      "id": "cannon",
+      "keyword": "pirate cannon",
+      "file": "sculta/cannon.glb",
+      "urlPath": "/api/models/file/sculta/cannon.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "cannon"
+    },
+    "pirate_barrel": {
+      "id": "bent_rifle_barrel",
+      "keyword": "pirate barrel",
+      "file": "sculta/bent_rifle_barrel.glb",
+      "urlPath": "/api/models/file/sculta/bent_rifle_barrel.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "bent_rifle_barrel"
+    },
+    "pirate_crate": {
+      "id": "pirate_crate",
+      "keyword": "pirate crate",
+      "file": "sculta/pirate_crate.glb",
+      "urlPath": "/api/models/file/sculta/pirate_crate.glb",
+      "source": "sculta_3d",
+      "license": "CC0",
+      "author": "Sculta-3D",
+      "title": "pirate crate",
+      "watertight": true,
+      "svgUrlPath": "/api/models/file/sculta/pirate_crate.svg"
+    },
+    "pirate_cannon_ball": {
+      "id": "cannon",
+      "keyword": "pirate cannon ball",
+      "file": "sculta/cannon.glb",
+      "urlPath": "/api/models/file/sculta/cannon.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "cannon"
+    },
+    "cannon": {
+      "id": "cannon",
+      "keyword": "cannon",
+      "file": "sculta/cannon.glb",
+      "urlPath": "/api/models/file/sculta/cannon.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "cannon"
+    },
+    "city_roads_light_curved": {
+      "id": "city_roads_light_curved",
+      "keyword": "city roads light curved",
+      "file": "sculta/city_roads_light_curved.glb",
+      "urlPath": "/api/models/file/sculta/city_roads_light_curved.glb",
+      "source": "sculta_3d",
+      "license": "CC0",
+      "author": "Sculta-3D",
+      "title": "city roads light curved",
+      "watertight": true,
+      "svgUrlPath": "/api/models/file/sculta/city_roads_light_curved.svg"
+    },
+    "city_roads_sign_highway": {
+      "id": "city_roads_light_curved",
+      "keyword": "city roads sign highway",
+      "file": "sculta/city_roads_light_curved.glb",
+      "urlPath": "/api/models/file/sculta/city_roads_light_curved.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "city_roads_light_curved"
+    },
+    "nature_tree_oak": {
+      "id": "nature_tree_oak",
+      "keyword": "nature tree oak",
+      "file": "sculta/nature_tree_oak.glb",
+      "urlPath": "/api/models/file/sculta/nature_tree_oak.glb",
+      "source": "sculta_3d",
+      "license": "CC0",
+      "author": "Sculta-3D",
+      "title": "nature tree oak",
+      "watertight": true,
+      "svgUrlPath": "/api/models/file/sculta/nature_tree_oak.svg"
+    },
+    "fantasy_town_lantern": {
+      "id": "fantasy_town_lantern",
+      "keyword": "fantasy town lantern",
+      "file": "sculta/fantasy_town_lantern.glb",
+      "urlPath": "/api/models/file/sculta/fantasy_town_lantern.glb",
+      "source": "sculta_3d",
+      "license": "CC0",
+      "author": "Sculta-3D",
+      "title": "fantasy town lantern",
+      "watertight": true,
+      "svgUrlPath": "/api/models/file/sculta/fantasy_town_lantern.svg"
+    },
+    "fantasy_town_cart": {
+      "id": "fantasy_town_lantern",
+      "keyword": "fantasy town cart",
+      "file": "sculta/fantasy_town_lantern.glb",
+      "urlPath": "/api/models/file/sculta/fantasy_town_lantern.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "fantasy_town_lantern"
+    },
+    "survival_barrel": {
+      "id": "bent_rifle_barrel",
+      "keyword": "survival barrel",
+      "file": "sculta/bent_rifle_barrel.glb",
+      "urlPath": "/api/models/file/sculta/bent_rifle_barrel.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "bent_rifle_barrel"
+    },
+    "factory_box_large": {
+      "id": "factory_box_large",
+      "keyword": "factory box large",
+      "file": "sculta/factory_box_large.glb",
+      "urlPath": "/api/models/file/sculta/factory_box_large.glb",
+      "source": "sculta_3d",
+      "license": "CC0",
+      "author": "Sculta-3D",
+      "title": "factory box large",
+      "watertight": true,
+      "svgUrlPath": "/api/models/file/sculta/factory_box_large.svg"
+    },
+    "factory_button_floor_round": {
+      "id": "factory_box_large",
+      "keyword": "factory button floor round",
+      "file": "sculta/factory_box_large.glb",
+      "urlPath": "/api/models/file/sculta/factory_box_large.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "factory_box_large"
+    },
+    "nature_tree_pinedefaulta": {
+      "id": "nature_tree_oak",
+      "keyword": "nature tree pinedefaulta",
+      "file": "sculta/nature_tree_oak.glb",
+      "urlPath": "/api/models/file/sculta/nature_tree_oak.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "nature_tree_oak"
+    },
+    "nature_rock_largea": {
+      "id": "nature_tree_oak",
+      "keyword": "nature rock largea",
+      "file": "sculta/nature_tree_oak.glb",
+      "urlPath": "/api/models/file/sculta/nature_tree_oak.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "nature_tree_oak"
+    },
+    "manhole_cover": {
+      "id": "manhole_cover",
+      "keyword": "manhole cover",
+      "file": "sculta/manhole_cover.glb",
+      "urlPath": "/api/models/file/sculta/manhole_cover.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "manhole_cover"
+    }
+  },
+  "textures": {
+    "wood": {
+      "id": "wood",
+      "keyword": "wood",
+      "file": "textures/wood.jpg",
+      "urlPath": "/api/models/file/textures/wood.jpg",
+      "source": "polyhaven",
+      "license": "CC0"
+    },
+    "cobblestone": {
+      "id": "cobblestone",
+      "keyword": "cobblestone",
+      "file": "textures/cobblestone.jpg",
+      "urlPath": "/api/models/file/textures/cobblestone.jpg",
+      "source": "polyhaven",
+      "license": "CC0"
+    }
+  },
+  "packs": []
+}

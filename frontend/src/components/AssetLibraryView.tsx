@@ -67,6 +67,7 @@ export function AssetLibraryView({
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>('All');
   const [selectedTag, setSelectedTag] = useState<string>('All');
   const [scopeFilter, setScopeFilter] = useState<'all' | 'active' | 'custom'>('all');
+  const [dimensionFilter, setDimensionFilter] = useState<'all' | '2d' | '3d'>('all');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'custom_first' | 'name_asc'>('newest');
   const [query, setQuery] = useState('');
 
@@ -131,6 +132,9 @@ export function AssetLibraryView({
       if (selectedTag !== 'All' && !(a.tags || []).includes(selectedTag)) return false;
       if (scopeFilter === 'active' && !enabledSet.has(a.id)) return false;
       if (scopeFilter === 'custom' && !a.isCustom) return false;
+      const is3dAsset = a.assetDimension === '3d' || Boolean(a.drawCode3D || a.glbDataUrl || a.assetType === 'three3d' || (a.tags || []).includes('3d_glb'));
+      if (dimensionFilter === '2d' && is3dAsset) return false;
+      if (dimensionFilter === '3d' && !is3dAsset) return false;
       if (starredOnly && !starredIds.has(a.id)) return false;
       if (!q) return true;
       return (
@@ -140,7 +144,7 @@ export function AssetLibraryView({
         (a.tags || []).some((t) => t.includes(q))
       );
     });
-  }, [catalog, selectedCategory, selectedSubCategory, selectedTag, scopeFilter, enabledSet, query, starredOnly, starredIds]);
+  }, [catalog, selectedCategory, selectedSubCategory, selectedTag, scopeFilter, dimensionFilter, enabledSet, query, starredOnly, starredIds]);
 
   const groupedFolders = useMemo(() => {
     const cats =
@@ -271,6 +275,23 @@ export function AssetLibraryView({
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-white dark:bg-[#0D0F17] p-0.5 text-[11px] font-bold">
+              {(['all', '2d', '3d'] as const).map((dim) => (
+                <button
+                  key={dim}
+                  type="button"
+                  onClick={() => setDimensionFilter(dim)}
+                  className={`rounded-full px-2.5 py-1 uppercase transition-colors ${
+                    dimensionFilter === dim
+                      ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  {dim === 'all' ? 'All' : dim.toUpperCase()}
+                </button>
+              ))}
             </div>
 
             <select

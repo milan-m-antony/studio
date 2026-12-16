@@ -46,7 +46,6 @@ import {
   discoverOllamaModels,
   forgeEquipmentWithAI,
   forgeImageToVectorCodeWithAI,
-  generateStoryStageCodeWithAI,
   parseDirectStoryJsonPrompt,
   proposeStoryWithAI,
   synthesizeStoryAssets,
@@ -89,8 +88,10 @@ import {
   type ProceduralSceneState,
 } from '../procedural/state/sceneState.js';
 import { normalizeModelQuery, resolveStoryboardModels } from '../procedural/engine/modelResolver.js';
-import { registerResolvedModelTemplates } from '../procedural/engine/setBuilder.js';
+import { registerResolvedModelTemplates, registerResolvedTextures } from '../procedural/engine/setBuilder.js';
+import { tokenizeNormalized } from '../procedural/director/assetSelector.js';
 import type { StudioSettings } from '../types';
+import { DEFAULT_STYLE_SKILL_ID, getStyleBible } from '../procedural/state/styleBibles.js';
 import {
   AiSceneDirectorSidebar,
   type DirectorChatEntry,
@@ -325,7 +326,9 @@ export function ProceduralStage({
   const timeRef = useRef(0);
   const lastRafTsRef = useRef<number | null>(null);
   const ttsCtxRef = useRef<AudioContext | null>(null);
+  const ttsGainRef = useRef<GainNode | null>(null);
   const ttsSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const isPlayingRef = useRef<boolean>(false);
   const lastSpokenCueRef = useRef<number>(-1);
   const exportAbortRef = useRef<AbortController | null>(null);
   const latestManifestRef = useRef<ProductionManifest | null>(null);
@@ -348,6 +351,7 @@ export function ProceduralStage({
     preset: '',
     modelCount: 0,
   });
+  const [threeDiag, setThreeDiag] = useState<Record<string, unknown> | null>(null);
   const [kokoroOfflineBanner, setKokoroOfflineBanner] = useState<string>('');
   const forgeMeta = useForgeAssetMeta(forgedPreviewAsset, forgeShowDummy);
   const showForgeSandbox = Boolean(
@@ -399,7 +403,10 @@ export function ProceduralStage({
             allowAudio && !ttsAudioBufferRef.current ? sfxRef.current : null,
             assetCatalog
           );
-          const nextDiag = (sceneState as unknown as { __renderDiag?: { mode: '3D' | '2D'; reason: string; preset?: string; modelCount?: number } }).__renderDiag;
+          const nextDiag = (sceneState as unknown as {
+            __renderDiag?: { mode: '3D' | '2D'; reason: string; preset?: string; modelCount?: number };
+            __threeDiag?: Record<string, unknown> | null;
+          }).__renderDiag;
           if (
             nextDiag &&
             (nextDiag.mode !== renderDiag.mode ||
@@ -408,6 +415,22 @@ export function ProceduralStage({
               nextDiag.modelCount !== renderDiag.modelCount)
           ) {
             setRenderDiag(nextDiag);
+          }
+          const nextThreeDiag = (sceneState as unknown as {
+            __threeDiag?: {
+              shotActors?: number;
+              resolvedShotTheme?: string;
+              three?: { sceneTheme?: string; mood?: string; envVisible?: number; actors?: number; useComposer?: boolean; glError?: number } | null;
+            } | null;
+          }).__threeDiag;
+          const sigOf = (d: typeof nextThreeDiag | Record<string, unknown> | null | undefined) => {
+            const x = d as typeof nextThreeDiag;
+            return x
+              ? `${x.shotActors ?? 0}|${x.resolvedShotTheme || ''}|${x.three?.sceneTheme || ''}|${x.three?.mood || ''}|${x.three?.envVisible ?? 0}|${x.three?.actors ?? 0}|${x.three?.useComposer ?? ''}|${x.three?.glError ?? 0}`
+              : '';
+          };
+          if (nextThreeDiag && sigOf(nextThreeDiag) !== sigOf(threeDiag)) {
+            setThreeDiag(nextThreeDiag);
           }
         } catch (err) {
           console.error('[ProceduralStage] renderAt error:', err);
@@ -852,6 +875,7 @@ export function ProceduralStage({
       const buf = ttsAudioBufferRef.current;
       if (!buf || sfxMuted || offsetSec >= buf.duration) return;
       const token = ttsPlayTokenRef.current;
+      isPlayingRef.current = true;
       try {
         const AudioCtx =
           window.AudioContext ||
@@ -859,13 +883,23 @@ export function ProceduralStage({
         if (!AudioCtx) return;
         if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
         const actx = ttsCtxRef.current;
+        if (!ttsGainRef.current) {
+          ttsGainRef.current = actx.createGain();
+          ttsGainRef.current.connect(actx.destination);
+        }
+        ttsGainRef.current.gain.value = sfxMuted ? 0 : 1;
         const launch = () => {
-          if (ttsPlayTokenRef.current !== token) return;
+          if (!isPlayingRef.current || ttsPlayTokenRef.current !== token) return;
           const activeBuf = ttsAudioBufferRef.current;
           if (!activeBuf || offsetSec >= activeBuf.duration) return;
           const src = actx.createBufferSource();
           src.buffer = activeBuf;
-          src.connect(actx.destination);
+          src.connect(ttsGainRef.current || actx.destination);
+          src.onended = () => {
+            if (ttsSourceRef.current === src) {
+              ttsSourceRef.current = null;
+            }
+          };
           src.start(0, Math.max(0, offsetSec));
           ttsSourceRef.current = src;
         };
@@ -882,6 +916,17 @@ export function ProceduralStage({
   );
 
   useEffect(() => {
+    if (ttsGainRef.current) {
+      ttsGainRef.current.gain.value = sfxMuted ? 0 : 1;
+    }
+    if (sfxMuted) {
+      stopTtsPlayback();
+    } else if (isPlayingRef.current && !ttsSourceRef.current && ttsAudioBufferRef.current) {
+      startTtsPlaybackAt(timeRef.current);
+    }
+  }, [sfxMuted, stopTtsPlayback, startTtsPlaybackAt]);
+
+  useEffect(() => {
     return () => {
       stopTtsPlayback();
       exportAbortRef.current?.abort();
@@ -895,6 +940,7 @@ export function ProceduralStage({
   }, [lastExportResult]);
 
   useEffect(() => {
+    isPlayingRef.current = isPlaying;
     if (!isPlaying) {
       lastRafTsRef.current = null;
       stopTtsPlayback();
@@ -917,6 +963,8 @@ export function ProceduralStage({
           startTtsPlaybackAt(0);
         } else {
           nextT = dur;
+          isPlayingRef.current = false;
+          stopTtsPlayback();
           setIsPlaying(false);
         }
       }
@@ -939,6 +987,7 @@ export function ProceduralStage({
   const seekTo = useCallback(
     (seconds: number, resumePlay = false) => {
       const clamped = Math.max(0, Math.min(sceneState.duration, seconds));
+      isPlayingRef.current = false;
       setIsPlaying(false);
       stopTtsPlayback();
       timeRef.current = clamped;
@@ -947,6 +996,7 @@ export function ProceduralStage({
       drawAllCanvases(clamped, false);
       if (resumePlay) {
         sfxRef.current?.unlock();
+        isPlayingRef.current = true;
         setIsPlaying(true);
         startTtsPlaybackAt(clamped);
       }
@@ -975,14 +1025,43 @@ export function ProceduralStage({
     if (isExporting) return;
     sfxRef.current?.unlock();
     if (isPlaying) {
+      isPlayingRef.current = false;
       setIsPlaying(false);
       stopTtsPlayback();
     } else if (timeRef.current >= sceneState.duration - 0.02) {
       seekTo(0, true);
     } else {
       sfxRef.current?.resetAtTime(timeRef.current);
+      isPlayingRef.current = true;
       setIsPlaying(true);
-      startTtsPlaybackAt(timeRef.current);
+      if (ttsAudioBufferRef.current) {
+        startTtsPlaybackAt(timeRef.current);
+      } else if (sceneState.ttsText?.trim()) {
+        // Synthesize Kokoro preview audio on demand if user pressed Play before buffer existed
+        const kokoroVoice =
+          sceneState.ttsVoice === 'am_adam' || sceneState.ttsVoice === 'bm_george'
+            ? sceneState.ttsVoice
+            : 'am_michael';
+        void api
+          .synthesizeKokoroBundle({
+            text: sceneState.ttsText,
+            voice: kokoroVoice,
+            speed: settings.render_defaults.tts_speed ?? 1.15,
+          })
+          .then(async (bundle) => {
+            if (!isPlayingRef.current) return;
+            const AudioCtx =
+              window.AudioContext ||
+              (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+            if (!AudioCtx) return;
+            if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
+            const buf = await decodeBase64Wav(ttsCtxRef.current, bundle.wavBase64);
+            ttsAudioBufferRef.current = buf;
+            setTtsAudioBuffer(buf);
+            if (isPlayingRef.current) startTtsPlaybackAt(timeRef.current);
+          })
+          .catch(() => {});
+      }
     }
   };
 
@@ -1342,6 +1421,7 @@ export function ProceduralStage({
           forceLocal: false,
           assetCatalog,
           cloudAi: cloudAiCfg,
+          styleSkillId: sceneState.styleSkillId || DEFAULT_STYLE_SKILL_ID,
         });
         if (proposalSessionId !== proposalSessionIdRef.current) return;
         const hasIdeas = Array.isArray(proposal.storyIdeas) && proposal.storyIdeas.length > 0;
@@ -1797,12 +1877,16 @@ export function ProceduralStage({
             baseUrl: settings.providers.cloud_ai!.base_url,
           }
         : undefined;
-      const scriptPlan = await buildScriptWithAI(proposal, {
-        baseUrl: ollamaBaseUrl,
-        model: activeModelName,
-        forceLocal: false,
-        cloudAi: cloudAiCfg,
-      });
+      const scriptPlan = await buildScriptWithAI(
+        { ...proposal, styleSkillId: sceneState.styleSkillId || (proposal as { styleSkillId?: string }).styleSkillId || DEFAULT_STYLE_SKILL_ID },
+        {
+          baseUrl: ollamaBaseUrl,
+          model: activeModelName,
+          forceLocal: false,
+          cloudAi: cloudAiCfg,
+          styleSkillId: sceneState.styleSkillId || DEFAULT_STYLE_SKILL_ID,
+        }
+      );
       if (proposalSessionId !== proposalSessionIdRef.current) return;
 
       sfxRef.current?.playAiComplete(Boolean(scriptPlan.error));
@@ -2129,6 +2213,7 @@ export function ProceduralStage({
           orientation: scriptPlan.orientation,
           mood: scriptPlan.mood,
           sceneTheme: scriptPlan.sceneTheme,
+          setPreset: (scriptPlan as { setPreset?: string }).setPreset,
           template: scriptPlan.template,
           musicStyle: scriptPlan.musicStyle,
           scenes: scaledShotsBase || scriptPlan.scenes || [],
@@ -2168,14 +2253,22 @@ export function ProceduralStage({
           },
           { cloudAi: synthCloudCfg, includeSvg: true }
         );
+        if (modelRes?.resolvedTextures && Object.keys(modelRes.resolvedTextures).length > 0) {
+          await registerResolvedTextures(modelRes.resolvedTextures);
+        }
         if (modelRes?.items && Object.keys(modelRes.items).length > 0) {
           await registerResolvedModelTemplates(modelRes.items);
           const resolvedEntries = Object.entries(modelRes.items);
           for (const sh of productionManifest.sceneShots || []) {
             if (!sh) continue;
-            const shTxt = `${sh.visualCue || ''} ${sh.action || ''} ${sh.captionText || ''}`.toLowerCase();
+            const shTokens = new Set(
+              tokenizeNormalized(`${sh.visualCue || ''} ${sh.action || ''} ${sh.captionText || ''}`)
+            );
             const matchingKits = resolvedEntries
-              .filter(([kw]) => shTxt.includes(String(kw).toLowerCase()))
+              .filter(([kw]) => {
+                const kwTokens = tokenizeNormalized(String(kw));
+                return kwTokens.length > 0 && kwTokens.some((tok) => shTokens.has(tok));
+              })
               .map(([kw, meta]) => meta?.id || normalizeModelQuery(kw))
               .filter(Boolean);
             if (matchingKits.length > 0) {
@@ -2196,10 +2289,30 @@ export function ProceduralStage({
         // Offline/fallback continues cleanly with local manifest GLBs
       }
       const catalogById = new Map(expandedCatalog.map((a) => [a.id, a]));
-      // Keep Cutout stories purely in the Lit 3D + Bean Puppet style without leaking unrelated backdrops/companions
+      const explicitHeroId = (sceneState as unknown as { heroOverrideAssetId?: string }).heroOverrideAssetId;
+      const explicitUserIds = new Set<string>([
+        ...(Array.isArray(sceneState.enabledAssetIds) ? sceneState.enabledAssetIds : []),
+        ...(explicitHeroId ? [explicitHeroId] : []),
+      ]);
+      const isCutoutTarget =
+        (automation.visualStyle && automation.visualStyle !== 'auto'
+          ? automation.visualStyle
+          : scriptPlan.visualStyle || 'edutainment_cutout') === 'edutainment_cutout';
+      // Keep auto-assembled Cutout stories purely in the Lit 3D + Bean Puppet style while preserving explicit user picks
       for (const id of Array.from(combinedAssetIds)) {
         const assetItem = catalogById.get(id);
-        if (assetItem && (assetItem.assetRole === 'background' || /\b(shadow spirit|midnight peaks|forest_ranger|shadow_beast|spectral_ghost)\b/i.test(`${id} ${assetItem.name || ''}`))) {
+        if (!assetItem) continue;
+        if (
+          assetItem.assetRole === 'background' ||
+          /\b(shadow spirit|midnight peaks|forest_ranger|shadow_beast|spectral_ghost)\b/i.test(`${id} ${assetItem.name || ''}`)
+        ) {
+          combinedAssetIds.delete(id);
+        } else if (
+          isCutoutTarget &&
+          assetItem.assetRole === 'character' &&
+          !assetItem.puppetConfig &&
+          !explicitUserIds.has(id)
+        ) {
           combinedAssetIds.delete(id);
         }
       }
@@ -2207,48 +2320,10 @@ export function ProceduralStage({
         (productionManifest.sceneShots || []).map((s) => [s.scene, s])
       );
 
-      // Optional Code Engine Story Diorama Stage (uses Gemini API key or Ollama at $0 extra cost)
-      let resolvedStageCode = '';
-      let resolvedStageSfx: Array<{ tPct: number; type: string; intensity: number }> = [];
-      let resolvedEndingQuote = scriptPlan.endingQuote || '';
-      const shouldTryAiStage =
-        automation.enableAiStage !== false &&
-        (scriptPlan.storyLayout || 'standard') === 'standard' &&
-        Boolean(synthCloudCfg || selectedModel);
-      if (shouldTryAiStage) {
-        setPipelinePhase({
-          active: true,
-          stage: 'dot_matrix',
-          headline: 'Directing Interactive Diorama',
-          subtext: 'Synthesizing story props, choreography & timed sound cues...',
-          progressPct: 48,
-          canStop: true,
-        });
-        const aiStage = await generateStoryStageCodeWithAI(
-          {
-            ...scriptPlan,
-            scenes: scaledShotsBase || scriptPlan.scenes || [],
-            visualStyle:
-              automation.visualStyle && automation.visualStyle !== 'auto'
-                ? automation.visualStyle
-                : scriptPlan.visualStyle || sceneState.visualStyle || 'auto',
-          },
-          {
-            assetCatalog: expandedCatalog,
-            baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
-            model: selectedModel,
-            cloudAi: synthCloudCfg,
-          }
-        );
-        if (ac.signal.aborted || genSessionId !== generationSessionIdRef.current) return;
-        if (aiStage?.storyStageCode) {
-          resolvedStageCode = aiStage.storyStageCode;
-          resolvedStageSfx = aiStage.sfxEvents || [];
-          if (!resolvedEndingQuote && aiStage.endingQuote) {
-            resolvedEndingQuote = aiStage.endingQuote;
-          }
-        }
-      }
+      // All-Skills 3D/2D engine drives Stage directly without legacy 2D storyStageCode overrides
+      const resolvedStageCode = '';
+      const resolvedStageSfx: Array<{ tPct: number; type: string; intensity: number }> = [];
+      const resolvedEndingQuote = scriptPlan.endingQuote || '';
 
       const bindingMap = new Map(
         (synth.sceneAssetBindings || []).map((b) => [b.scene, b])
@@ -2304,6 +2379,10 @@ export function ProceduralStage({
                     environmentState: mShot.environmentState,
                     cameraPath: mShot.cameraPath,
                     transitionIn: mShot.transitionIn,
+                    setPreset: mShot.setPreset || (s as { setPreset?: string }).setPreset,
+                    setSpec: mShot.setSpec || (s as typeof mShot).setSpec,
+                    zoomStart: mShot.zoomStart ?? (s as { zoomStart?: number }).zoomStart,
+                    zoomEnd: mShot.zoomEnd ?? (s as { zoomEnd?: number }).zoomEnd,
                   }
                 : mergedShotSfx.length > 0
                 ? { sfxEvents: mergedShotSfx }
@@ -2350,11 +2429,19 @@ export function ProceduralStage({
           ? 'cosmic'
           : scriptPlan.sceneTheme || 'forest';
 
+      const resolvedSkillId =
+        automation.styleSkillId ||
+        (scriptPlan as { styleSkillId?: string }).styleSkillId ||
+        sceneState.styleSkillId ||
+        DEFAULT_STYLE_SKILL_ID;
+      const resolvedBible = getStyleBible(resolvedSkillId);
       const patch: Partial<ProceduralSceneState> = buildStoryResetPatch({
         storyTitle: scriptPlan.title,
         storyTemplate: scriptPlan.template,
         sceneTheme: resolvedStageTheme,
         storyLayout: 'standard',
+        styleSkillId: resolvedBible.id,
+        use3DStage: resolvedBible.use3D,
         visualStyle:
           automation.visualStyle && automation.visualStyle !== 'auto'
             ? automation.visualStyle
@@ -2476,7 +2563,7 @@ export function ProceduralStage({
                 const hit = segByScene.get(s.scene);
                 return hit ? hit.trimDur : 1.2;
               });
-              const packedRaw = rebalanceShotsWithTtsDurations(scaledShots, durationsPerShot, scriptPlan.duration, 0.02, null);
+              const packedRaw = rebalanceShotsWithTtsDurations(scaledShots, durationsPerShot, scriptPlan.duration, 0, 0.35);
               const packedEnd = Number((packedRaw[packedRaw.length - 1]?.end || scriptPlan.duration).toFixed(2));
               const expandedForTts =
                 packedEnd > scriptPlan.duration + 0.6 ? Math.min(300, Math.ceil(packedEnd + 0.35)) : scriptPlan.duration;
@@ -2591,13 +2678,14 @@ export function ProceduralStage({
         active: true,
         stage: 'complete',
         headline: 'Refined',
-        subtext: 'Scene synchronized — starting live playback.',
+        subtext: 'Scene synchronized — press Play to preview.',
         progressPct: 100,
       });
 
       sfxRef.current?.unlock();
       sfxRef.current?.playAiComplete(false);
-      seekTo(0, true);
+      // Park cleanly at 0.00s so voiceover never plays in the background while video is paused
+      seekTo(0, false);
 
       setMessages((prev) => [
         ...prev,
@@ -2899,35 +2987,37 @@ export function ProceduralStage({
             </span>
           </div>
 
-          {/* Center Aspect Ratio Switcher: Portrait 9:16 & Landscape 16:9 */}
-          <div className="justify-self-center inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10.5px] font-bold shadow-sm">
-            {(
-              [
-                ['9:16', 'Portrait 9:16 (1080×1920)'],
-                ['16:9', 'Landscape 16:9 (1920×1080)'],
-              ] as const
-            ).map(([ori, label]) => {
-              const active = sceneState.orientation === ori;
-              return (
-                <button
-                  key={ori}
-                  type="button"
-                  disabled={isExporting}
-                  onClick={() => {
-                    sfxRef.current?.playWheelToggle(ori === '9:16');
-                    onPatchScene({ orientation: ori });
-                  }}
-                  title={label}
-                  className={`rounded-full px-3 py-0.5 transition-colors disabled:opacity-50 ${
-                    active
-                      ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
-                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
-                  }`}
-                >
-                  {ori === '9:16' ? 'Portrait 9:16' : 'Landscape 16:9'}
-                </button>
-              );
-            })}
+          {/* Center Aspect Ratio */}
+          <div className="justify-self-center flex flex-wrap items-center justify-center gap-1.5">
+            <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10.5px] font-bold shadow-sm">
+              {(
+                [
+                  ['9:16', 'Portrait 9:16 (1080×1920)'],
+                  ['16:9', 'Landscape 16:9 (1920×1080)'],
+                ] as const
+              ).map(([ori, label]) => {
+                const active = sceneState.orientation === ori;
+                return (
+                  <button
+                    key={ori}
+                    type="button"
+                    disabled={isExporting}
+                    onClick={() => {
+                      sfxRef.current?.playWheelToggle(ori === '9:16');
+                      onPatchScene({ orientation: ori });
+                    }}
+                    title={label}
+                    className={`rounded-full px-3 py-0.5 transition-colors disabled:opacity-50 ${
+                      active
+                        ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                        : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {ori === '9:16' ? 'Portrait 9:16' : 'Landscape 16:9'}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 justify-self-end">
@@ -3053,6 +3143,7 @@ export function ProceduralStage({
               ref={canvasRef}
               width={metrics.width}
               height={metrics.height}
+              data-diag={JSON.stringify({ diag: renderDiag, three: threeDiag })}
               onDoubleClick={() => setCinemaModal(true)}
               className="block h-full w-full cursor-pointer"
             />

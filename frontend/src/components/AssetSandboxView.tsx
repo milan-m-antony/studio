@@ -8,9 +8,7 @@ import {
   ChevronRight,
   Code2,
   Copy,
-  Crosshair,
   Download,
-  EyeOff,
   Flame,
   FolderPlus,
   Footprints,
@@ -84,6 +82,7 @@ interface Props {
   onSaveAsset: (assetInput: Partial<StudioAsset> & { name: string; drawCode: string }) => StudioAsset;
   onEnableInScene: (assetId: string) => void;
   onFoldersUpdated?: () => void;
+  onOpenLibrary?: () => void;
 }
 
 const ROLE_TEMPLATES: Record<
@@ -194,11 +193,12 @@ export function AssetSandboxView({
   onSaveAsset,
   onEnableInScene,
   onFoldersUpdated,
+  onOpenLibrary,
 }: Props) {
   const [action, setAction] = useState<string>('idle');
   const [mood, setMood] = useState<MoodId>('forest_calm');
   const [bgMode, setBgMode] = useState<'studio' | 'checker' | 'mood'>('studio');
-  const [showAnchors, setShowAnchors] = useState(false);
+  const [showAnchors] = useState(false);
   const [hideDummy, setHideDummy] = useState(true);
   const [testHat, setTestHat] = useState(false);
   const [testScarf, setTestScarf] = useState(false);
@@ -235,7 +235,7 @@ export function AssetSandboxView({
   const [rotationDeg, setRotationDeg] = useState(0);
   const [drawCode, setDrawCode] = useState('');
   const [drawCode3D, setDrawCode3D] = useState('');
-  const [isBlankNewAsset, setIsBlankNewAsset] = useState(true);
+  const [, setIsBlankNewAsset] = useState(true);
   const [custom3dActive, setCustom3dActive] = useState(false);
   const [editorCodeMode, setEditorCodeMode] = useState<'2d' | '3d'>('2d');
   const [builtInKind, setBuiltInKind] = useState<string | undefined>(undefined);
@@ -486,30 +486,6 @@ export function AssetSandboxView({
       // ignore quota errors
     }
   }, [editingId, assetRole, name, category, subCategory, tagsText, anchor, gripType, offsetX, offsetY, scaleMult, rotationDeg, builtInKind, drawCode, drawCode3D, custom3dActive]);
-
-  const handleSelectAssetRole = (nextRole: AssetRole) => {
-    if (isBlankNewAsset || (!editingId && !drawCode.trim() && !drawCode3D.trim())) {
-      const tpl = ROLE_TEMPLATES[nextRole];
-      setIsBlankNewAsset(true);
-      setAssetRole(nextRole);
-      setEditingId('');
-      setBuiltInKind(undefined);
-      setHideDummy(true);
-      setCategory(tpl.category);
-      setSubCategory(tpl.subCategory);
-      setTagsText(nextRole);
-      setAnchor(tpl.anchor);
-      setGripType(tpl.gripType);
-      setDrawCode('');
-      setDrawCode3D('');
-      setCustom3dActive(false);
-      setAction('idle');
-      setSaveNotice(`Blank ${tpl.label} workspace ready — paste code, upload image, or use AI Forge.`);
-      return;
-    }
-    const seed = findRoleSeedAsset(nextRole, catalog);
-    loadSeedAssetIntoEditor(seed, nextRole);
-  };
 
   const handleStartNewAsset = () => {
     const tpl = ROLE_TEMPLATES[assetRole];
@@ -1449,39 +1425,6 @@ export function AssetSandboxView({
               </div>
             )}
 
-            <WarmTooltip
-              content={
-                view3D
-                  ? showAnchors
-                    ? 'Hide 3D floor grid, turntable ring & axes gizmo'
-                    : 'Show 3D floor grid, turntable ring & axes gizmo'
-                  : showAnchors
-                  ? 'Hide rig anchor crosshairs'
-                  : 'Show rig anchor crosshairs'
-              }
-              side="bottom"
-            >
-              <button
-                type="button"
-                onClick={() => setShowAnchors((v) => !v)}
-                aria-label="Show or hide socket anchors"
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
-                  showAnchors
-                    ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-800 dark:text-[#F5CE4E]'
-                    : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                }`}
-              >
-                {showAnchors ? <Crosshair className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-                {view3D
-                  ? showAnchors
-                    ? '3D Grid On'
-                    : '3D Grid Off'
-                  : showAnchors
-                  ? 'Sockets On'
-                  : 'Sockets Hidden'}
-              </button>
-            </WarmTooltip>
-
             {!view3D && assetRole === 'equipment' && (
               <WarmTooltip content={hideDummy ? 'Puppet On: preview equipment fitted onto the Base Modular Puppet sockets across actions & angles' : 'Hide Base Modular Puppet rig'} side="bottom">
                 <button
@@ -1495,60 +1438,6 @@ export function AssetSandboxView({
                 >
                   <User className="h-3 w-3" />
                   {hideDummy ? 'Puppet Off' : 'Puppet On'}
-                </button>
-              </WarmTooltip>
-            )}
-
-            {!view3D && assetRole === 'character' && (
-              <WarmTooltip content="Mix & match Eyes, Hair, Beard, Hat, Outfit & Library Equipment into a new reusable Character" side="bottom">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !composerMode;
-                    setComposerMode(next);
-                    setRightPanelTab(next ? 'rig' : 'editor');
-                    if (next) {
-                      setIsBlankNewAsset(false);
-                      setBuiltInKind(undefined);
-                      if (!drawCode.trim()) {
-                        setDrawCode(`// @format: cutout_vector\n// @actions: ${PUPPET_ACTION_LIBRARY.join(', ')}\n// Composed Modular Character Puppet — wardrobe & custom equipment bindings stored in puppetConfig`);
-                      }
-                    }
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold ${
-                    composerMode
-                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                      : 'border-zinc-200 dark:border-white/10 text-zinc-500'
-                  }`}
-                >
-                  <Sparkles className="h-3 w-3" />
-                  {composerMode ? 'Composer Active' : 'Compose Character'}
-                </button>
-              </WarmTooltip>
-            )}
-
-            {assetRole !== 'background' && assetRole !== 'overlay' && (
-              <WarmTooltip
-                content={
-                  view3D
-                    ? 'Switch back to Cutout Vector Sandbox'
-                    : 'Preview asset as interactive 3D WebGL model (~0.2s)'
-                }
-                side="bottom"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleToggle3DMode()}
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold transition-colors ${
-                    view3D
-                      ? 'border-[#F5CE4E] bg-[#F5CE4E] text-[#0A0B0E]'
-                      : 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-[#F5CE4E] hover:bg-amber-500/25'
-                  }`}
-                >
-                  <Box className="h-3 w-3" />
-                  {view3D
-                    ? `3D Active${render3dMs !== null ? ` (${render3dMs}ms)` : ''}`
-                    : '3D Mesh Preview'}
                 </button>
               </WarmTooltip>
             )}
@@ -1926,10 +1815,14 @@ export function AssetSandboxView({
               </button>
             </WarmTooltip>
 
-            <WarmTooltip content={`Load ${ROLE_TEMPLATES[assetRole].label} sample from Library`} side="bottom">
+            <WarmTooltip content="Open Asset Library to select any asset" side="bottom">
               <button
                 type="button"
                 onClick={() => {
+                  if (onOpenLibrary) {
+                    onOpenLibrary();
+                    return;
+                  }
                   const seed = findRoleSeedAsset(assetRole, catalog);
                   loadSeedAssetIntoEditor(seed, assetRole);
                 }}
@@ -2437,33 +2330,7 @@ export function AssetSandboxView({
             )}
           </div>
 
-          {/* Asset Type (Role) Switcher: Equipment | Character | Background | Overlay */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                Asset Type
-              </span>
-              <span className="font-mono text-[10px] text-zinc-400">
-                {ROLE_TEMPLATES[assetRole].scopeHint}
-              </span>
-            </div>
-            <div className="grid grid-cols-4 gap-1 rounded-2xl border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-1">
-              {(['equipment', 'character', 'background', 'overlay'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => handleSelectAssetRole(r)}
-                  className={`w-full rounded-xl py-1 text-[11px] font-semibold transition-all ${
-                    assetRole === r
-                      ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] shadow-sm'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  {ROLE_TEMPLATES[r].label}
-                </button>
-              ))}
-            </div>
-          </div>
+          {/* Unified single-asset flow: Asset Role is auto-detected via Detect from Code / AI Forge */}
 
           {codeError && (
             <div className="flex items-start justify-between gap-2 rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-500/15 px-3 py-2 text-xs text-red-700 dark:text-red-300">
@@ -2885,21 +2752,6 @@ export function AssetSandboxView({
               </div>
 
               <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 max-w-[95vw] flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/15 bg-[#121520]/85 px-4 py-2 backdrop-blur-xl shadow-2xl">
-                {assetRole !== 'background' && assetRole !== 'overlay' && (
-                  <button
-                    type="button"
-                    onClick={() => handleToggle3DMode()}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors ${
-                      view3D
-                        ? 'bg-[#F5CE4E] text-[#0A0B0E]'
-                        : 'border border-amber-500/60 bg-amber-500/20 text-[#F5CE4E]'
-                    }`}
-                  >
-                    <Box className="h-3.5 w-3.5" />
-                    {view3D ? `Cutout View (3D: ${render3dMs ?? '--'}ms)` : '3D Mesh Preview'}
-                  </button>
-                )}
-
                 {view3D && (
                   <>
                     <div className="inline-flex items-center rounded-full border border-white/15 bg-black/40 p-0.5 text-[11px] font-semibold">

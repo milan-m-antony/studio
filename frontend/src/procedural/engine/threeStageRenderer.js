@@ -15,6 +15,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { buildSet, cullSightLineObstructions, getBiomeSetSpec, getModelsLoadVersion } from './setBuilder.js';
+import { getStyleBible } from '../state/styleBibles.js';
 
 const NOINK_LAYER = 1;
 const stageCacheBySize = new Map();
@@ -22,8 +23,10 @@ let sharedToonGradient = null;
 
 function getStageToonGradient() {
   if (sharedToonGradient) return sharedToonGradient;
-  const data = new Uint8Array([118, 255]);
-  const tex = new THREE.DataTexture(data, 2, 1, THREE.RedFormat);
+  // 2x1 RGBAFormat (8 bytes) satisfies WebGL2 UNPACK_ALIGNMENT=4 cleanly across all drivers
+  const data = new Uint8Array([118, 118, 118, 255, 255, 255, 255, 255]);
+  const tex = new THREE.DataTexture(data, 2, 1, THREE.RGBAFormat);
+  tex.unpackAlignment = 4;
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -139,10 +142,23 @@ function buildWoodFence(group, xStart, xEnd, zPos, posts = 4) {
   addBoxMesh(group, Math.abs(span) + 0.2, 0.1, 0.08, midX, 0.45, zPos, 0x92400e);
 }
 
-function buildSculptedCloud3D(group, x, y, z, scale = 1, tint = 0xfef3c7) {
+function buildSculptedCloud3D(group, x, y, z, scale = 1, tint = 0xfef3c7, isBlocky = false) {
   const cloud = new THREE.Group();
   cloud.position.set(x, y, z);
   const mat = new THREE.MeshLambertMaterial({ color: tint });
+  if (isBlocky) {
+    [
+      [0, 0, 0, 2.8, 0.9, 1.4],
+      [-1.1, -0.25, 0.1, 1.4, 0.65, 1.2],
+      [1.2, -0.2, -0.1, 1.5, 0.7, 1.2],
+    ].forEach(([cx, cy, cz, bw, bh, bd]) => {
+      const blk = new THREE.Mesh(new THREE.BoxGeometry(bw * scale, bh * scale, bd * scale), mat);
+      blk.position.set(cx * scale, cy * scale, cz * scale);
+      cloud.add(blk);
+    });
+    group.add(cloud);
+    return cloud;
+  }
   [
     [0, 0, 0, 1.35],
     [-1.15, -0.22, 0.1, 0.95],
@@ -158,7 +174,9 @@ function buildSculptedCloud3D(group, x, y, z, scale = 1, tint = 0xfef3c7) {
   return cloud;
 }
 
-function buildBiomeEnvironmentGroup(themeKey, moodKey) {
+function buildBiomeEnvironmentGroup(themeKey, moodKey, renderMode = 'toon_ink_3d') {
+  const isBlockyWorld = renderMode === 'blocky_3d';
+  const isClayWorld = renderMode === 'clay_3d';
   const envGroup = new THREE.Group();
   const clouds = [];
   const isNight = moodKey === 'horror' || moodKey === 'rainy_streetlamp' || themeKey === 'cosmic';
@@ -176,7 +194,11 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
   const isForest = themeKey === 'forest' || themeKey === 'mountain';
 
   // Ground plane receiving PCFSoftShadowMap directional shadows
-  const groundColor = isNight
+  const groundColor = isBlockyWorld
+    ? 0x22c55e
+    : isClayWorld
+    ? 0xfde68a
+    : isNight
     ? 0x1e293b
     : isOceanShip
     ? 0x0369a1
@@ -208,7 +230,9 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
     makeMat(groundColor, 0.9, 0.04)
   );
   ground.rotation.x = -Math.PI / 2;
+  ground.position.y = isOceanShip ? -0.36 : 0;
   ground.receiveShadow = true;
+  ground.userData.isGround = true;
   envGroup.add(ground);
 
   // Perspective ground tracks / cobble stripes / interior floors
@@ -239,40 +263,8 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
     addBoxMesh(envGroup, 0.18, 0.035, 36, -0.72, 0.018, -12, 0xfacc15, { castShadow: false });
     addBoxMesh(envGroup, 0.18, 0.035, 36, 0.72, 0.018, -12, 0xfacc15, { castShadow: false });
   } else if (isOceanShip) {
-    // Sunlit ocean wave ridges + wooden ship deck foreground
-    for (let z = 3; z >= -26; z -= 3.8) {
-      addBoxMesh(envGroup, 18, 0.08, 0.45, 0, 0.04, z, 0x38bdf8, { castShadow: false, toonEdges: false });
-    }
-    addBoxMesh(envGroup, 7.6, 0.25, 11, 0, 0.12, 0.5, 0x926239, { toonEdges: true });
-    // Toon-inked warship in mid-distance with dazzle stripes, bridge & smokestack
-    addBoxMesh(envGroup, 12.5, 2.4, 3.4, 0, 1.2, -13.5, 0x475569, { toonEdges: true });
-    addBoxMesh(envGroup, 2.2, 2.42, 3.45, -2.5, 1.21, -13.5, 0xf8fafc, { toonEdges: true });
-    addBoxMesh(envGroup, 1.8, 2.42, 3.45, 1.8, 1.21, -13.5, 0x0f172a, { toonEdges: true });
-    addBoxMesh(envGroup, 4.2, 3.2, 2.4, -0.8, 3.8, -13.5, 0x64748b, { toonEdges: true });
-    addCylinderMesh(envGroup, 0.55, 0.65, 3.0, 12, 2.4, 3.6, -13.5, 0x1e293b, { toonEdges: true });
-  } else if (isMilitaryCamp) {
-    // Olive canvas tents, sandbags & briefing chalkboard
-    [-5.2, 5.4].forEach((tx, idx) => {
-      addCylinderMesh(envGroup, 0.15, 2.4, 3.2, 4, tx, 1.6, -7.5 - idx * 3, 0x3f6212, { ry: Math.PI / 4, toonEdges: true });
-    });
-    addBoxMesh(envGroup, 4.8, 0.65, 0.8, -2.8, 0.32, -3.5, 0xd6b374, { toonEdges: true });
-    addBoxMesh(envGroup, 3.2, 2.2, 0.18, 2.4, 2.1, -6.0, 0x14532d, { toonEdges: true });
-    addBoxMesh(envGroup, 3.4, 2.4, 0.12, 2.4, 2.1, -6.1, 0x78350f, { toonEdges: true });
-  } else if (isClassroomHall) {
-    // Back wall, green chalkboard & rows of wooden desks
-    addBoxMesh(envGroup, 16, 8.2, 0.8, 0, 4.1, -14, 0xfef3c7, { toonEdges: true });
-    addBoxMesh(envGroup, 7.2, 2.8, 0.16, 0, 3.5, -13.5, 0x14532d, { toonEdges: true });
-    [-3.2, 0, 3.2].forEach((dx) => {
-      addBoxMesh(envGroup, 1.8, 0.9, 1.2, dx, 0.45, -5.2, 0xb45309, { toonEdges: true });
-      addBoxMesh(envGroup, 1.8, 0.9, 1.2, dx, 0.45, -8.4, 0xb45309, { toonEdges: true });
-    });
-  } else if (isFactoryLab) {
-    // Steel trusses, conveyor belt & shipping crates
-    addBoxMesh(envGroup, 16, 8.5, 0.8, 0, 4.25, -16, 0x334155, { toonEdges: true });
-    addBoxMesh(envGroup, 8.5, 0.95, 1.6, 0, 0.48, -6.5, 0x1e293b, { toonEdges: true });
-    [-4.8, 4.8].forEach((cx) => {
-      addBoxMesh(envGroup, 1.4, 1.4, 1.4, cx, 0.7, -4.5, 0xb45309, { toonEdges: true });
-    });
+    // Deep ocean water base surrounding the pirate deck
+    addBoxMesh(envGroup, 40, 0.04, 52, 0, -0.34, -18, 0x075985, { castShadow: false, toonEdges: false });
   } else if (isOfficeCourtroom) {
     for (let z = 4; z >= -26; z -= 2.2) {
       addBoxMesh(envGroup, 11, 0.02, 0.08, 0, 0.01, z, 0x78350f, { castShadow: false });
@@ -365,17 +357,66 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
     addBoxMesh(envGroup, 8.2, 6.0, 0.6, 0, 3.0, -24, 0x94a3b8, { toonEdges: true });
     addBoxMesh(envGroup, 1.9, 4.0, 0.3, 0, 2.0, -23.6, 0x334155, { toonEdges: true });
   } else if (isOceanShip) {
-    // Sunlit ocean wave ridges + wooden ship deck foreground
-    for (let z = 3; z >= -26; z -= 3.8) {
-      addBoxMesh(envGroup, 18, 0.08, 0.45, 0, 0.04, z, 0x38bdf8, { castShadow: false, toonEdges: false });
+    // Rich 9:16-Framed Ocean Waves + Wooden Pirate Deck (Top flush at y=0.01) + Ghost Vessel
+    for (let i = 0; i < 14; i++) {
+      const z = 5 - i * 2.4;
+      const wave = addBoxMesh(envGroup, 28, 0.24, 0.7, 0, -0.22, z, i % 2 === 0 ? 0x0284c7 : 0x7dd3fc, {
+        castShadow: false,
+        toonEdges: false,
+      });
+      wave.userData.isWave = true;
+      wave.userData.waveIndex = i;
+      wave.userData.isGround = true;
     }
-    addBoxMesh(envGroup, 7.6, 0.25, 11, 0, 0.12, 0.5, 0x926239, { toonEdges: true });
-    // Toon-inked warship in mid-distance with dazzle stripes, bridge & smokestack
-    addBoxMesh(envGroup, 12.5, 2.4, 3.4, 0, 1.2, -13.5, 0x475569, { toonEdges: true });
-    addBoxMesh(envGroup, 2.2, 2.42, 3.45, -2.5, 1.21, -13.5, 0xf8fafc, { toonEdges: true });
-    addBoxMesh(envGroup, 1.8, 2.42, 3.45, 1.8, 1.21, -13.5, 0x0f172a, { toonEdges: true });
-    addBoxMesh(envGroup, 4.2, 3.2, 2.4, -0.8, 3.8, -13.5, 0x64748b, { toonEdges: true });
-    addCylinderMesh(envGroup, 0.55, 0.65, 3.0, 12, 2.4, 3.6, -13.5, 0x1e293b, { toonEdges: true });
+
+    const shipDeck = new THREE.Group();
+    shipDeck.userData.isShipPart = true;
+    shipDeck.userData.isGround = true;
+    // Main wooden planked deck with top flush at y = 0.01 so characters stand cleanly on planks
+    addBoxMesh(shipDeck, 5.4, 0.36, 11.2, 0, -0.17, 0.2, 0x7c4a26, { toonEdges: true });
+    for (let pz = -4.6; pz <= 4.6; pz += 0.98) {
+      addBoxMesh(shipDeck, 5.2, 0.37, 0.06, 0, -0.165, pz, 0x451a03, { castShadow: false, toonEdges: false });
+    }
+    // Bulwarks & Rails framed cleanly inside [-2.55, +2.55] so 9:16 camera sees deck railings
+    [-2.55, 2.55].forEach((rx) => {
+      addBoxMesh(shipDeck, 0.22, 0.88, 11.0, rx, 0.44, 0.2, 0x5c3317, { toonEdges: true });
+      addBoxMesh(shipDeck, 0.28, 0.14, 11.2, rx, 0.92, 0.2, 0x926239, { toonEdges: true });
+      for (let rz = -4.2; rz <= 4.2; rz += 2.1) {
+        addBoxMesh(shipDeck, 0.14, 0.82, 0.14, rx, 0.41, rz, 0x3f230f, { toonEdges: true });
+      }
+    });
+    // Left Port Mast + Yardarm + Billowing Sail + Diagonal Rigging Ropes visible in upper 9:16 sky
+    addCylinderMesh(shipDeck, 0.16, 0.22, 7.2, 10, -1.65, 3.6, -3.2, 0x5c3317, { toonEdges: true });
+    addCylinderMesh(shipDeck, 0.09, 0.11, 4.1, 8, -0.75, 4.9, -3.1, 0x78350f, { rz: Math.PI / 2, toonEdges: true });
+    addBoxMesh(shipDeck, 3.6, 2.25, 0.14, -0.75, 3.65, -2.95, 0xfafaf9, { toonEdges: true });
+    addCylinderMesh(shipDeck, 0.035, 0.035, 5.0, 6, -2.05, 2.4, -2.4, 0xd6b374, { rz: -0.22, toonEdges: false });
+    addCylinderMesh(shipDeck, 0.035, 0.035, 5.2, 6, 0.75, 2.6, -2.6, 0xd6b374, { rz: 0.44, toonEdges: false });
+    // Twin Iron & Wood Deck Cannons clearly visible on left & right deck
+    [-1.65, 1.65].forEach((cx) => {
+      addCylinderMesh(shipDeck, 0.18, 0.25, 1.35, 10, cx, 0.56, -1.9, 0x1e293b, { rx: Math.PI / 2, toonEdges: true });
+      addBoxMesh(shipDeck, 0.54, 0.4, 0.76, cx, 0.22, -1.75, 0x78350f, { toonEdges: true });
+    });
+    // Wooden rum barrel prop near starboard rail
+    addCylinderMesh(shipDeck, 0.34, 0.36, 0.78, 10, 1.85, 0.39, -0.5, 0x854d0e, { toonEdges: true });
+    envGroup.add(shipDeck);
+
+    // Mysterious Abandoned Ghost Vessel framed clearly in upper-right distance (x=1.4, z=-11.2)
+    const ghostShip = new THREE.Group();
+    ghostShip.userData.isGhostShip = true;
+    ghostShip.userData.isGround = true;
+    ghostShip.position.set(1.4, -0.05, -11.2);
+    addBoxMesh(ghostShip, 6.4, 2.1, 2.6, 0, 1.05, 0, 0x0f172a, { toonEdges: true });
+    addBoxMesh(ghostShip, 2.6, 1.35, 2.4, -1.6, 2.5, 0, 0x1e293b, { toonEdges: true });
+    addCylinderMesh(ghostShip, 0.14, 0.19, 6.2, 10, 0.1, 3.8, 0, 0x334155, { rz: 0.12, toonEdges: true });
+    addCylinderMesh(ghostShip, 0.08, 0.1, 4.0, 8, -0.15, 5.0, 0, 0x475569, { rz: Math.PI / 2 + 0.1, toonEdges: true });
+    addBoxMesh(ghostShip, 3.4, 2.3, 0.12, -0.1, 3.7, 0.18, 0x94a3b8, { toonEdges: true });
+    addBoxMesh(ghostShip, 0.52, 0.68, 0.52, -1.5, 3.45, 0.7, 0x2dd4bf, {
+      emissive: 0x14b8a6,
+      emissiveIntensity: 0.85,
+      castShadow: false,
+      toonEdges: true,
+    });
+    envGroup.add(ghostShip);
   } else if (isMilitaryCamp) {
     // Olive canvas tents, sandbags & briefing chalkboard
     [-5.2, 5.4].forEach((tx, idx) => {
@@ -428,29 +469,29 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
     addCylinderMesh(envGroup, 1.35, 1.45, 8.2, 12, 4.6, 4.1, -21.5, 0x78716c);
     addBoxMesh(envGroup, 2.6, 3.6, 0.5, 0, 1.8, -20.3, 0x292524);
   } else if (isForest) {
-    // Forest Clearing Pine Trees + Wooden Cabin + Boulders
+    // Forest Clearing Pine Trees + Wooden Cabin + Boulders framed inside 9:16 corridor
     const treeSpots = [
-      [-5.2, -3.5, 1.15],
-      [5.4, -4.5, 1.25],
-      [-6.2, -11, 1.4],
-      [6.0, -12, 1.35],
-      [-3.8, -19, 1.2],
-      [4.2, -20, 1.3],
+      [-3.1, -3.4, 1.05],
+      [3.2, -4.2, 1.15],
+      [-3.8, -9.0, 1.3],
+      [3.9, -9.8, 1.25],
+      [-2.9, -15.0, 1.15],
+      [3.1, -16.0, 1.2],
     ];
     treeSpots.forEach(([tx, tz, sc]) => {
-      addCylinderMesh(envGroup, 0.26 * sc, 0.34 * sc, 2.2 * sc, 8, tx, 1.1 * sc, tz, 0x78350f);
-      addCylinderMesh(envGroup, 0.1, 1.45 * sc, 2.8 * sc, 10, tx, 3.0 * sc, tz, 0x166534);
-      addCylinderMesh(envGroup, 0.05, 1.1 * sc, 2.3 * sc, 10, tx, 4.4 * sc, tz, 0x15803d);
+      addCylinderMesh(envGroup, 0.24 * sc, 0.32 * sc, 2.1 * sc, 8, tx, 1.05 * sc, tz, 0x78350f);
+      addCylinderMesh(envGroup, 0.1, 1.35 * sc, 2.6 * sc, 10, tx, 2.85 * sc, tz, 0x166534);
+      addCylinderMesh(envGroup, 0.05, 1.0 * sc, 2.1 * sc, 10, tx, 4.2 * sc, tz, 0x15803d);
     });
-    addBoxMesh(envGroup, 4.4, 3.4, 4.0, 0, 1.7, -23, 0x78350f);
-    addCylinderMesh(envGroup, 0.1, 3.6, 1.8, 4, 0, 4.2, -23, 0x451a03, { ry: Math.PI / 4 });
+    addBoxMesh(envGroup, 4.2, 3.2, 3.6, 0, 1.6, -18.5, 0x78350f);
+    addCylinderMesh(envGroup, 0.1, 3.4, 1.7, 4, 0, 4.0, -18.5, 0x451a03, { ry: Math.PI / 4 });
   } else if (isCity) {
-    // 3D Urban / Cyber Street Skyscrapers & Streetlamps
+    // 3D Urban / Cyber Street Skyscrapers & Streetlamps framed for 9:16 & 16:9
     [
-      [-6.5, -5, 4.2, 10, 5.5, 0x475569],
-      [6.5, -5, 4.2, 11, 5.5, 0x334155],
-      [-6.8, -14, 4.5, 13, 6.0, 0x64748b],
-      [6.8, -14, 4.5, 12, 6.0, 0x475569],
+      [-4.9, -4.8, 3.4, 9.5, 5.2, 0x475569],
+      [4.9, -4.8, 3.4, 10.5, 5.2, 0x334155],
+      [-5.2, -13.0, 3.8, 12.2, 5.6, 0x64748b],
+      [5.2, -13.0, 3.8, 11.4, 5.6, 0x475569],
     ].forEach(([bx, bz, bw, bh, bd, col]) => {
       addBoxMesh(envGroup, bw, bh, bd, bx, bh * 0.5, bz, col);
       addBoxMesh(envGroup, bw * 0.65, bh * 0.65, 0.12, bx + (bx < 0 ? bw * 0.51 : -bw * 0.51), bh * 0.55, bz, 0xfef08a, {
@@ -458,42 +499,37 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
         emissiveIntensity: 0.42,
       });
     });
-    addBoxMesh(envGroup, 4.6, 12.5, 4.6, 0, 6.25, -26, 0x334155);
+    addBoxMesh(envGroup, 4.6, 12.0, 4.2, 0, 6.0, -22, 0x334155);
   } else {
-    // Default Western / Workshop / Market 3D Perspective Street Set
+    // Default Western / Workshop / Market 3D Perspective Street Set framed for 9:16 & 16:9
     const leftWall = isWorkshop ? 0xb47844 : 0x8d99ae;
     const rightWall = isWorkshop ? 0x92603a : 0xa47148;
     const leftRoof = isWorkshop ? 0x78350f : 0x5c4033;
     const rightRoof = isWorkshop ? 0x451a03 : 0x7f4f24;
 
-    // Saloon / Craft Buildings + Raised Timber Boardwalks + Porch Pillars
     [
-      { x: -6.4, wall: leftWall, roof: leftRoof, porchX: -4.1 },
-      { x: 6.4, wall: rightWall, roof: rightRoof, porchX: 4.1 },
+      { x: -5.0, wall: leftWall, roof: leftRoof, porchX: -3.05 },
+      { x: 5.0, wall: rightWall, roof: rightRoof, porchX: 3.05 },
     ].forEach(({ x, wall, roof, porchX }) => {
-      [-5.5, -14.5].forEach((zPos, bIdx) => {
-        addBoxMesh(envGroup, 4.6, 5.2, 6.8, x, 2.6, zPos, wall);
-        addBoxMesh(envGroup, 5.4, 0.85, 7.2, x, 5.55, zPos, roof);
-        // Raised boardwalk
-        addBoxMesh(envGroup, 1.8, 0.36, 7.4, porchX, 0.18, zPos, 0x9c6b3e);
-        // Porch awning + posts
-        addBoxMesh(envGroup, 1.9, 0.18, 7.0, porchX, 3.25, zPos, roof);
-        [-2.8, 0, 2.8].forEach((dz) => {
-          addBoxMesh(envGroup, 0.16, 3.0, 0.16, porchX + (x < 0 ? 0.72 : -0.72), 1.68, zPos + dz, 0x451a03);
+      [-5.0, -13.5].forEach((zPos, bIdx) => {
+        addBoxMesh(envGroup, 3.8, 5.0, 6.4, x, 2.5, zPos, wall);
+        addBoxMesh(envGroup, 4.4, 0.85, 6.8, x, 5.35, zPos, roof);
+        addBoxMesh(envGroup, 1.5, 0.36, 6.8, porchX, 0.18, zPos, 0x9c6b3e);
+        addBoxMesh(envGroup, 1.6, 0.18, 6.6, porchX, 3.15, zPos, roof);
+        [-2.6, 0, 2.6].forEach((dz) => {
+          addBoxMesh(envGroup, 0.15, 2.9, 0.15, porchX + (x < 0 ? 0.62 : -0.62), 1.62, zPos + dz, 0x451a03);
         });
-        // Warm glowing windows
-        addBoxMesh(envGroup, 0.12, 1.35, 1.6, x + (x < 0 ? 2.34 : -2.34), 2.3, zPos - (bIdx === 0 ? 1.1 : -1.0), 0xfde047, {
+        addBoxMesh(envGroup, 0.12, 1.35, 1.5, x + (x < 0 ? 1.94 : -1.94), 2.3, zPos - (bIdx === 0 ? 1.0 : -1.0), 0xfde047, {
           emissive: 0xf59e0b,
           emissiveIntensity: 0.45,
         });
       });
     });
 
-    // Foreground & Midground Wooden Hitching Fences + Barrels
-    buildWoodFence(envGroup, -4.4, -2.5, -1.6, 3);
-    buildWoodFence(envGroup, 2.5, 4.4, -1.6, 3);
-    addCylinderMesh(envGroup, 0.42, 0.38, 1.05, 12, -3.5, 0.525, -3.1, 0x78350f);
-    addCylinderMesh(envGroup, 0.42, 0.38, 1.05, 12, 3.55, 0.525, -3.2, 0x78350f);
+    buildWoodFence(envGroup, -3.3, -1.9, -1.6, 3);
+    buildWoodFence(envGroup, 1.9, 3.3, -1.6, 3);
+    addCylinderMesh(envGroup, 0.38, 0.35, 0.98, 12, -2.55, 0.49, -2.9, 0x78350f);
+    addCylinderMesh(envGroup, 0.38, 0.35, 0.98, 12, 2.55, 0.49, -3.0, 0x78350f);
 
     if (isWorkshop) {
       // Distant Stepped Temple / Pottery Kiln Landmark
@@ -516,10 +552,27 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
     addCylinderMesh(envGroup, 5.2, 7.6, 11.2, 7, 15, 5.6, -38, isNight ? 0x1e293b : 0xbc6d41);
   }
 
-  const cloudTint = isNight ? 0x64748b : 0xfef3c7;
-  clouds.push(buildSculptedCloud3D(envGroup, -8, 11.5, -28, 1.5, cloudTint));
-  clouds.push(buildSculptedCloud3D(envGroup, 7.5, 13.0, -32, 1.85, cloudTint));
-  clouds.push(buildSculptedCloud3D(envGroup, 0.5, 10.2, -35, 1.3, cloudTint));
+  const cloudTint = isBlockyWorld ? 0xffffff : isNight ? 0x64748b : 0xfef3c7;
+  clouds.push(buildSculptedCloud3D(envGroup, -8, 11.5, -28, 1.5, cloudTint, isBlockyWorld));
+  clouds.push(buildSculptedCloud3D(envGroup, 7.5, 13.0, -32, 1.85, cloudTint, isBlockyWorld));
+  clouds.push(buildSculptedCloud3D(envGroup, 0.5, 10.2, -35, 1.3, cloudTint, isBlockyWorld));
+
+  if (isBlockyWorld) {
+    // Signature PixelatePast Roblox-style vibrant blocky buildings & square voxel trees
+    [
+      { x: -3.6, z: -5.2, w: 2.2, h: 4.4, d: 2.2, c: 0xef4444 },
+      { x: 3.6, z: -5.6, w: 2.4, h: 5.0, d: 2.4, c: 0x3b82f6 },
+      { x: -4.2, z: -12.0, w: 2.8, h: 6.2, d: 2.6, c: 0xfacc15 },
+      { x: 4.2, z: -12.5, w: 2.6, h: 5.6, d: 2.6, c: 0x10b981 },
+    ].forEach((b) => {
+      addBoxMesh(envGroup, b.w, b.h, b.d, b.x, b.h * 0.5, b.z, b.c, { toonEdges: true });
+      addBoxMesh(envGroup, b.w + 0.25, 0.35, b.d + 0.25, b.x, b.h + 0.17, b.z, 0xf8fafc, { toonEdges: true });
+    });
+    [-2.4, 2.5].forEach((tx) => {
+      addBoxMesh(envGroup, 0.45, 1.6, 0.45, tx, 0.8, -3.2, 0x78350f, { toonEdges: true });
+      addBoxMesh(envGroup, 1.65, 1.45, 1.65, tx, 2.2, -3.2, 0x16a34a, { toonEdges: true });
+    });
+  }
 
   return { envGroup, clouds };
 }
@@ -657,7 +710,6 @@ function getOrCreateSharedStage(W, H) {
     try {
       const renderTarget = new THREE.WebGLRenderTarget(W, H, {
         type: THREE.HalfFloatType,
-        depthTexture: new THREE.DepthTexture(W, H),
       });
       composer = new EffectComposer(renderer, renderTarget);
 
@@ -721,7 +773,22 @@ function getOrCreateSharedStage(W, H) {
             vec2 off = vec2(widthPx / uResolution.x, widthPx / uResolution.y);
 
             vec3 nC = normalize(texture2D(tNormal, vUv).xyz * 2.0 - 1.0);
+            float dR = readLinDepth(clamp(vUv + vec2(off.x, 0.0), vec2(0.0), vec2(1.0)));
+            float dL = readLinDepth(clamp(vUv - vec2(off.x, 0.0), vec2(0.0), vec2(1.0)));
+            float dU = readLinDepth(clamp(vUv + vec2(0.0, off.y), vec2(0.0), vec2(1.0)));
+            float dD = readLinDepth(clamp(vUv - vec2(0.0, off.y), vec2(0.0), vec2(1.0)));
+
             float edge = 0.0;
+            // Discontinuity / second-difference depth check prevents false lines across sloped ground & ocean
+            float lapX = abs((dR - dC) - (dC - dL)) / max(dC, 0.001);
+            float lapY = abs((dU - dC) - (dC - dD)) / max(dC, 0.001);
+            if (lapX >= 0.025 || lapY >= 0.025) {
+              edge = 1.0;
+            }
+            if (dR > uFar * 0.92 || dL > uFar * 0.92 || dU > uFar * 0.92 || dD > uFar * 0.92) {
+              edge = 1.0;
+            }
+
             vec2 dirs[4];
             dirs[0] = vec2(off.x, 0.0);
             dirs[1] = vec2(-off.x, 0.0);
@@ -729,10 +796,6 @@ function getOrCreateSharedStage(W, H) {
             dirs[3] = vec2(0.0, -off.y);
             for (int i = 0; i < 4; i++) {
               vec2 sUv = clamp(vUv + dirs[i], vec2(0.0), vec2(1.0));
-              float dN = readLinDepth(sUv);
-              if (abs(dN - dC) / max(dC, 0.001) >= 0.01) {
-                edge = 1.0;
-              }
               vec3 nN = normalize(texture2D(tNormal, sUv).xyz * 2.0 - 1.0);
               if (dot(nC, nN) <= 0.81915) {
                 edge = 1.0;
@@ -804,6 +867,17 @@ function getOrCreateSharedStage(W, H) {
         aperture: 0.00018,
         maxblur: 0.0,
       });
+      const origBokehRender = bokehPass.render.bind(bokehPass);
+      bokehPass.render = (r, wBuf, rBuf, delta, mask) => {
+        skyQuad.visible = false;
+        camera.layers.set(0);
+        try {
+          origBokehRender(r, wBuf, rBuf, delta, mask);
+        } finally {
+          skyQuad.visible = true;
+          camera.layers.enableAll();
+        }
+      };
       bokehPass.enabled = false;
       composer.addPass(bokehPass);
 
@@ -858,6 +932,7 @@ function getOrCreateSharedStage(W, H) {
       renderer,
       composer,
       bokehPass,
+      bloomPass: composer ? composer.passes.find((p) => p instanceof UnrealBloomPass) || null : null,
       inkPass,
       skyMat,
       fgPropGroup,
@@ -887,6 +962,7 @@ export function renderThreeStageFrame({
   t = 0,
   sceneTheme = 'western',
   mood = 'sunset_isolation',
+  styleSkillId = 'video-rick-clips-3d-stickman',
   cameraParams = null,
   actors = [],
 } = {}) {
@@ -896,18 +972,34 @@ export function renderThreeStageFrame({
   const st = getOrCreateSharedStage(W, H);
   if (!st) return null;
 
-  const isNight = mood === 'horror' || mood === 'rainy_streetlamp' || sceneTheme === 'cosmic';
+  const styleBible = getStyleBible(styleSkillId);
+  const effT =
+    styleBible.posterizeFps > 0
+      ? Math.floor(t * styleBible.posterizeFps) / styleBible.posterizeFps
+      : t;
+  const isNoirMode = styleBible.renderMode === 'noir_3d';
+  const isBlockyWorld = styleBible.renderMode === 'blocky_3d';
+  const isClayWorld = styleBible.renderMode === 'clay_3d';
+  const isNight = isNoirMode || mood === 'horror' || mood === 'rainy_streetlamp' || sceneTheme === 'cosmic';
   const isCityStreet = sceneTheme === 'city_street';
   const isElevatorLobby = sceneTheme === 'elevator_lobby';
   const isAirplaneCabin = sceneTheme === 'airplane_cabin';
   const isOfficeCourtroom = sceneTheme === 'office_courtroom';
-  const isOceanShip = sceneTheme === 'ocean_ship' || /\b(ocean|ship|warship|navy|submarine|sea)\b/.test(String(sceneTheme || ''));
+  const isOceanShip = sceneTheme === 'ocean_ship' || /\b(ocean|ship|warship|navy|submarine|sea|pirate)\b/.test(String(sceneTheme || ''));
   const isMilitaryCamp = sceneTheme === 'military_camp' || /\b(military|army|soldier|trench|camp)\b/.test(String(sceneTheme || ''));
   const isClassroomHall = sceneTheme === 'classroom_hall' || /\b(classroom|school|exam|chalkboard)\b/.test(String(sceneTheme || ''));
   const isFactoryLab = sceneTheme === 'factory_lab' || /\b(factory|lab|industrial|machine)\b/.test(String(sceneTheme || ''));
-  const isGolden = mood === 'sunset_isolation' || mood === 'golden';
-  const skyTopHex = isNight ? 0x0f172a : isGolden ? 0x4b5d94 : 0x3e7fd2;
-  const horizonHex = isNight
+  const isGolden = !isNoirMode && !isBlockyWorld && !isClayWorld && (mood === 'sunset_isolation' || mood === 'golden');
+  const skyTopHex = isNoirMode || isBlockyWorld || isClayWorld
+    ? styleBible.skyTopHex
+    : isNight
+    ? 0x0f172a
+    : isGolden
+    ? 0x3b4d7a
+    : styleBible.skyTopHex || 0x3e7fd2;
+  const horizonHex = isNoirMode || isBlockyWorld || isClayWorld
+    ? styleBible.skyHorizonHex
+    : isNight
     ? 0x1e293b
     : isGolden
     ? 0xfdba74
@@ -917,19 +1009,22 @@ export function renderThreeStageFrame({
     ? 0xdbeafe
     : isOfficeCourtroom
     ? 0xfde68a
-    : 0xb8d0ec;
+    : styleBible.skyHorizonHex || 0xb8d0ec;
 
   st.scene.background = new THREE.Color(horizonHex);
-  st.scene.fog = new THREE.Fog(horizonHex, isElevatorLobby || isAirplaneCabin ? 14 : 18, 68);
+  st.scene.fog = new THREE.Fog(horizonHex, isElevatorLobby || isAirplaneCabin ? 18 : 26, 98);
   if (st.skyMat) {
     st.skyMat.uniforms.uTop.value.setHex(skyTopHex);
     st.skyMat.uniforms.uHorizon.value.setHex(horizonHex);
   }
-  st.hemiLight.color.setHex(isNight ? 0x64748b : isGolden ? 0xfed7aa : 0xb8d0ec);
-  st.hemiLight.groundColor.setHex(isNight ? 0x0f172a : isGolden ? 0x3b4371 : 0x64748b);
-  st.hemiLight.intensity = isNight ? 0.48 : isGolden ? 0.62 : 0.65;
-  st.dirLight.color.setHex(isNight ? 0xcbd5e1 : isGolden ? 0xffe4b5 : 0xfff7ed);
-  st.dirLight.intensity = isNight ? 0.85 : 1.28;
+  if (st.bloomPass) {
+    st.bloomPass.strength = Number.isFinite(styleBible.bloomStrength) ? styleBible.bloomStrength : 0.45;
+  }
+  st.hemiLight.color.setHex(isNight ? 0x94a3b8 : isGolden ? 0xfed7aa : 0xb8d0ec);
+  st.hemiLight.groundColor.setHex(isNight ? 0x1e293b : isGolden ? 0x3b4371 : 0x64748b);
+  st.hemiLight.intensity = isNoirMode ? 0.45 : isNight ? 0.92 : isGolden ? 0.72 : 0.72;
+  st.dirLight.color.setHex(isNight ? 0xe0f2fe : isGolden ? 0xffe4b5 : 0xfff7ed);
+  st.dirLight.intensity = isNoirMode ? 1.6 : isNight ? 1.55 : 1.38;
   const cp = cameraParams || {};
   if (Array.isArray(cp.lightDir) && cp.lightDir.length >= 3) {
     st.dirLight.position.set(
@@ -941,44 +1036,49 @@ export function renderThreeStageFrame({
 
   const explicitSetSpec = cp.setSpec && typeof cp.setSpec === 'object' ? cp.setSpec : null;
   const setSpecSig = explicitSetSpec ? JSON.stringify(explicitSetSpec) : '';
-  const envKey = `${sceneTheme}|${mood}|${setSpecSig}|v${getModelsLoadVersion()}`;
+  const envKey = `${sceneTheme}|${mood}|${styleBible.id}|${setSpecSig}|v${getModelsLoadVersion()}`;
   if (st.activeEnvKey !== envKey) {
     if (st.envGroup) {
       st.scene.remove(st.envGroup);
     }
-    const hasExplicitStructures =
-      explicitSetSpec && Array.isArray(explicitSetSpec.structures) && explicitSetSpec.structures.length > 0;
-    const useDataDrivenSet =
-      hasExplicitStructures ||
-      sceneTheme === 'western' ||
-      sceneTheme === 'city' ||
-      sceneTheme === 'city_street' ||
-      sceneTheme === 'castle' ||
-      sceneTheme === 'forest';
-    if (useDataDrivenSet) {
-      const baseSpec = getBiomeSetSpec(sceneTheme === 'city_street' ? 'city' : sceneTheme, mood);
-      const resolvedSpec = hasExplicitStructures
-        ? explicitSetSpec
-        : explicitSetSpec
-        ? { ...baseSpec, props: [...(baseSpec.props || []), ...(explicitSetSpec.props || [])] }
-        : baseSpec;
-      const builtSet = buildSet(resolvedSpec);
-      st.envGroup = builtSet.group;
-      st.clouds = [];
-    } else {
-      const built = buildBiomeEnvironmentGroup(sceneTheme, mood);
-      st.envGroup = built.envGroup;
-      st.clouds = built.clouds;
+    const builtBiome = buildBiomeEnvironmentGroup(sceneTheme, mood, styleBible.renderMode);
+    st.envGroup = builtBiome.envGroup;
+    st.clouds = builtBiome.clouds;
+
+    const hasExplicitProps =
+      explicitSetSpec &&
+      ((Array.isArray(explicitSetSpec.structures) && explicitSetSpec.structures.length > 0) ||
+        (Array.isArray(explicitSetSpec.props) && explicitSetSpec.props.length > 0));
+    if (hasExplicitProps) {
+      const builtSet = buildSet(explicitSetSpec);
+      builtSet.group.traverse((child) => {
+        if (child?.userData?.isGround) child.visible = false;
+      });
+      st.envGroup.add(builtSet.group);
     }
     st.scene.add(st.envGroup);
     st.activeEnvKey = envKey;
   }
 
-  // Slow 3D cloud parallax drift
+  // Continuous 3D animation (clouds + ocean wave swell + pirate/ghost ship bobbing) to prevent frozen frames
   st.clouds.forEach((cloud, idx) => {
     const base = idx === 0 ? -8 : idx === 1 ? 7.5 : 0.5;
-    cloud.position.x = ((base + t * (0.28 + idx * 0.08) + 22) % 44) - 22;
+    cloud.position.x = ((base + effT * (0.34 + idx * 0.1) + 22) % 44) - 22;
   });
+  if (st.envGroup && isOceanShip) {
+    st.envGroup.traverse((obj) => {
+      if (obj?.userData?.isWave) {
+        const wi = Number(obj.userData.waveIndex || 0);
+        obj.position.y = -0.22 + Math.sin(effT * 2.4 + wi * 0.7) * 0.08;
+      } else if (obj?.userData?.isShipPart) {
+        obj.rotation.z = Math.sin(effT * 1.15) * 0.022;
+        obj.position.y = Math.sin(effT * 1.7) * 0.035;
+      } else if (obj?.userData?.isGhostShip) {
+        obj.rotation.z = Math.sin(effT * 0.85 + 1.2) * 0.032;
+        obj.position.y = -0.05 + Math.sin(effT * 1.25 + 0.8) * 0.1;
+      }
+    });
+  }
 
   // Drive THREE.PerspectiveCamera cleanly from computeShotCamera values ("Camera Never Rests")
   const zoom = Math.max(0.6, Math.min(2.4, Number(cp.shotZoom) || 1.0));
@@ -994,11 +1094,43 @@ export function renderThreeStageFrame({
   const rawTargetX = pivotXNorm * 5.2 + shakeXWorld + whipOffset;
   const activeActorCount = actors.filter((a) => a && typeof a.drawIntoCanvas === 'function').length;
   const targetX = activeActorCount <= 1 ? Math.max(-0.85, Math.min(0.85, rawTargetX)) : rawTargetX;
-  const targetY = (isCloseup ? 1.65 : 1.55) + orbitDriftY * 0.4;
-  const distZ = (isCloseup ? 8.4 : 11.4) / zoom;
-  // Low-angle / over-the-shoulder perspective framing for dramatic closeups
-  const shoulderShift = camType === 'opponent_closeup' ? -0.3 : camType === 'hero_closeup' ? 0.25 : 0;
-  const camY = (isCloseup ? 1.55 : 2.35) + shakeYWorld + orbitDriftY;
+  const isTwoShot = camType === 'two_shot' || camType === 'ms_two';
+  const isAerial = camType === 'aerial';
+  const isVictory = camType === 'victory_wide';
+  const targetY = (isCloseup ? 1.52 : isAerial ? 1.0 : 1.35) + orbitDriftY * 0.4;
+  const distZ = (
+    camType === 'impact_closeup'
+      ? 6.4
+      : isCloseup
+      ? 7.2
+      : camType === 'action_tracking'
+      ? 8.6
+      : isTwoShot
+      ? 9.6
+      : isVictory
+      ? 12.2
+      : 11.2
+  ) / zoom;
+  // Distinct 3D camera angles per shotCam so every cut shifts azimuth, elevation & perspective
+  const angleOffset =
+    camType === 'opponent_closeup'
+      ? -1.65
+      : camType === 'hero_closeup'
+      ? 1.35
+      : camType === 'impact_closeup'
+      ? -1.05
+      : isTwoShot
+      ? -2.15
+      : camType === 'action_tracking'
+      ? Math.sin(effT * 0.9) * 1.9
+      : isVictory
+      ? 2.1
+      : isAerial
+      ? 0.65
+      : Number(cp.shotIndex || 0) % 2 === 0
+      ? 1.25
+      : -1.25;
+  const camY = (isAerial ? 5.8 : isVictory ? 3.25 : camType === 'hero_closeup' ? 1.38 : isCloseup ? 1.65 : 2.55) + shakeYWorld + orbitDriftY;
 
   const targetFov = W < H ? 54 : 44;
   const targetAspect = W / Math.max(1, H);
@@ -1007,7 +1139,7 @@ export function renderThreeStageFrame({
     st.camera.aspect = targetAspect;
     st.camera.updateProjectionMatrix();
   }
-  st.camera.position.set(targetX + shoulderShift + orbitDriftX, camY, distZ);
+  st.camera.position.set(targetX + angleOffset + orbitDriftX, camY, distZ);
   st.camera.lookAt(targetX, targetY, 0);
   if (Number.isFinite(Number(cp.camTiltRad)) && Math.abs(cp.camTiltRad) > 0.0005) {
     st.camera.rotateZ(Number(cp.camTiltRad));
@@ -1072,18 +1204,74 @@ export function renderThreeStageFrame({
     }
   }
 
+  let composerErr = '';
   if (st.composer) {
-    st.composer.render();
+    try {
+      st.composer.render();
+    } catch (err) {
+      composerErr = err instanceof Error ? err.message : String(err || 'composer error');
+      st.renderer.render(st.scene, st.camera);
+    }
   } else {
     st.renderer.render(st.scene, st.camera);
+  }
+  const gl = st.renderer.getContext();
+  let sampleBot = '';
+  try {
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.floor(W * 0.5), Math.floor(H * 0.16), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    sampleBot = `${px[0]},${px[1]},${px[2]}`;
+  } catch {
+    sampleBot = 'err';
+  }
+  // Automatic safety net: if composer ever produces near-uniform sky pixels instead of lit 3D geometry, re-render directly
+  let directSample = '';
+  if (st.composer && !composerErr) {
+    try {
+      const pxTop = new Uint8Array(4);
+      gl.readPixels(Math.floor(W * 0.5), Math.floor(H * 0.88), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pxTop);
+      const botParts = sampleBot.split(',').map(Number);
+      const sameTone =
+        botParts.length === 3 &&
+        Math.abs(botParts[0] - pxTop[0]) < 24 &&
+        Math.abs(botParts[1] - pxTop[1]) < 24 &&
+        Math.abs(botParts[2] - pxTop[2]) < 24;
+      if (sameTone && st.envGroup && st.envGroup.children.length > 0) {
+        st.renderer.render(st.scene, st.camera);
+        const px2 = new Uint8Array(4);
+        gl.readPixels(Math.floor(W * 0.5), Math.floor(H * 0.16), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px2);
+        directSample = `${px2[0]},${px2[1]},${px2[2]}`;
+      }
+    } catch {
+      // ignore direct fallback test error
+    }
   }
   const modelCount = st.envGroup
     ? st.envGroup.children.filter((c) => c && c.visible !== false && !c.userData?.isGround).length
     : 0;
   try {
     st.glCanvas.__modelCount = modelCount;
+    const diagObj = {
+      useComposer: Boolean(st.composer),
+      composerErr,
+      sceneTheme,
+      mood,
+      styleSkillId: styleBible.id,
+      envTotal: st.envGroup ? st.envGroup.children.length : 0,
+      envVisible: st.envGroup ? st.envGroup.children.filter((c) => c && c.visible !== false).length : 0,
+      modelCount,
+      actors: actors.filter((a) => a && typeof a.drawIntoCanvas === 'function').length,
+      camPos: st.camera.position.toArray().map((n) => Number(n.toFixed(2))),
+      glError: gl?.getError?.() ?? 0,
+      sampleBot,
+      ...(directSample ? { directSample } : {}),
+    };
+    st.glCanvas.__threeDiag = diagObj;
+    if (typeof window !== 'undefined') {
+      window.__threeStageDiag = diagObj;
+    }
   } catch {
-    // ignore read-only canvas property
+    // ignore read-only property
   }
   return st.glCanvas;
 }

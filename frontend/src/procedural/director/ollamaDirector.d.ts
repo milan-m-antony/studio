@@ -91,6 +91,7 @@ export function proposeStoryWithAI(
     forceLocal?: boolean;
     assetCatalog?: StudioAsset[] | null;
     cloudAi?: CloudAiConfig;
+    styleSkillId?: string;
   }
 ): Promise<StoryProposalResult>;
 
@@ -102,6 +103,7 @@ export function buildScriptWithAI(
     timeoutMs?: number;
     forceLocal?: boolean;
     cloudAi?: CloudAiConfig;
+    styleSkillId?: string;
   }
 ): Promise<StoryScriptResult>;
 
@@ -367,3 +369,10 @@ export function generateStoryStageCodeWithAI(
   model: string;
   source: string;
 } | null>;
+
+export function callCloudChatJson(
+  cloudAi: CloudAiConfig,
+  systemPrompt: string,
+  userPrompt: string,
+  opts?: { imageDataUrl?: string; timeoutMs?: number; temperature?: number }
+): Promise<Record<string, unknown> | null>;
