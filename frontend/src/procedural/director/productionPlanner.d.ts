@@ -179,3 +179,16 @@ export function applyIncrementalManifestEdit(
   modifiedSceneNumbers: number[];
   patch: Partial<ProceduralSceneState>;
 };
+
+export function runThinkPlanCreateFixLoop(
+  scriptPlan: Partial<StoryScriptPlan> | Record<string, any>,
+  options?: Parameters<typeof planProductionFromScript>[1] & { maxPasses?: number; renderFn?: any; createCtxFn?: any }
+): Promise<{
+  manifest: ProductionManifest;
+  loopReport: {
+    iterations: number;
+    issuesFound: string[];
+    fixesApplied: string[];
+    passed: boolean;
+  };
+}>;

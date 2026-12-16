@@ -55,7 +55,7 @@ import {
 } from '../procedural/director/ollamaDirector.js';
 import {
   applyIncrementalManifestEdit,
-  planProductionFromScript,
+  runThinkPlanCreateFixLoop,
   type ProductionManifest,
 } from '../procedural/director/productionPlanner.js';
 import { generateRefinedBackdrop } from '../procedural/director/imageSynth';
@@ -108,7 +108,6 @@ import {
   type RefineRealtimeState,
   type RefineStage,
 } from './RefineFramePreview';
-import { buildStoryPackage, saveStoryPackage, validateStoryPackage } from '../procedural/director/storyPackage.js';
 import {
   SlideCommitExport,
   type CompletedMp4Result,
@@ -1294,7 +1293,8 @@ export function ProceduralStage({
     const isTinyOllama = /\b(0\.5b|1b|1\.5b|2b|3b)\b/i.test(activeModelName);
     const useCloudSelection =
       hasConfiguredCloud &&
-      (routingMode === 'gemini_priority' ||
+      (activeMode === 'story' ||
+        routingMode === 'gemini_priority' ||
         (routingMode === 'auto_hybrid' && (activeMode === 'forge' || activeMode === 'edit' || isTinyOllama)) ||
         selectedModel.startsWith('cloud:') ||
         !selectedModel ||
@@ -1784,9 +1784,10 @@ export function ProceduralStage({
       const installedModels = settings.providers.ollama.discovered_models || [];
       const activeModelName =
         installedModels.includes(selectedModel) ? selectedModel : installedModels[0] || '';
-      const useCloudSelection =
-        Boolean(settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()) &&
-        (selectedModel.startsWith('cloud:') || !selectedModel);
+      // Story/script generation always routes to Cloud AI (Gemini) when configured
+      const useCloudSelection = Boolean(
+        settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()
+      );
       const cloudAiCfg = useCloudSelection
         ? {
             provider: settings.providers.cloud_ai!.provider || 'gemini',
@@ -1899,9 +1900,9 @@ export function ProceduralStage({
           const installedModels = settings.providers.ollama.discovered_models || [];
           const activeModelName =
             installedModels.includes(selectedModel) ? selectedModel : installedModels[0] || '';
-          const useCloudSelection =
-            Boolean(settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()) &&
-            (selectedModel.startsWith('cloud:') || !selectedModel);
+          const useCloudSelection = Boolean(
+            settings.providers.cloud_ai?.enabled && settings.providers.cloud_ai?.api_key?.trim()
+          );
           const cloudAiCfg = useCloudSelection
             ? {
                 provider: settings.providers.cloud_ai!.provider || 'gemini',
@@ -2005,6 +2006,8 @@ export function ProceduralStage({
           ? automation.fpsMode
           : scriptPlan.fps === 24
           ? 24
+          : scriptPlan.fps === 30
+          ? 30
           : 60;
 
       const scaledShotsBase =
@@ -2114,9 +2117,9 @@ export function ProceduralStage({
         }
       }
 
-      // Run Production Planner to organize per-scene BGs, multi-actor choreography, interactions, FX/SFX, environment state & licence checks
+      // Run automated Think -> Plan -> Create -> Inspect -> Fix loop
       const expandedCatalog = [...synthCatalog, ...newlySavedStudioAssets];
-      const productionManifest = await planProductionFromScript(
+      const { manifest: productionManifest } = await runThinkPlanCreateFixLoop(
         {
           title: scriptPlan.title,
           narrationScript: spokenNarration,
@@ -2133,7 +2136,7 @@ export function ProceduralStage({
           duration: scriptPlan.duration,
           assetCatalog: expandedCatalog,
           executeGeneration: true,
-          allowAiSynthesis: true,
+          allowAiSynthesis: false,
           packAssetIds: [],
           baseUrl: settings.providers.ollama.base_url || 'http://localhost:11434',
           model: selectedModel,
@@ -2855,50 +2858,38 @@ export function ProceduralStage({
             </span>
           </div>
 
-          {/* True Geometric Center YouTube Shorts Format Badge + 3D/2D Diagnostic */}
-          <div className="justify-self-center inline-flex items-center gap-1.5">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-white/10 bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E] px-3 py-0.5 text-[10.5px] font-bold shadow-sm">
-              <span>9:16 YouTube Shorts</span>
-              <span className="opacity-60">•</span>
-              <span className="font-mono text-[10px]">1080×1920</span>
-            </div>
-            <span
-              className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${
-                renderDiag.mode === '3D'
-                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                  : 'border-amber-400/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-              }`}
-              title={renderDiag.reason || 'Lit Three.js 3D Stage active'}
-            >
-              {renderDiag.mode === '3D'
-                ? `3D: ${renderDiag.preset || 'auto'}, ${renderDiag.modelCount ?? 0} models${
-                    (renderDiag.modelCount ?? 0) === 0 && renderDiag.reason ? ` (${renderDiag.reason})` : ''
-                  }`
-                : `2D: ${renderDiag.reason}`}
-            </span>
-            <span
-              className="hidden xl:inline-flex rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-2 py-0.5 font-mono text-[9.5px] font-semibold text-zinc-600 dark:text-zinc-300"
-              title="Kokoro-82M voiceover & Faster-Whisper caption sync status"
-            >
-              Voice: Kokoro | cues {(sceneState.voiceCues || []).length} | words {(sceneState.wordTimings || []).length} | captions {sceneState.captionEnabled !== false ? 'ON' : 'OFF'}
-            </span>
+          {/* Center Aspect Ratio Switcher: Portrait 9:16 & Landscape 16:9 */}
+          <div className="justify-self-center inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10.5px] font-bold shadow-sm">
+            {(
+              [
+                ['9:16', 'Portrait 9:16 (1080×1920)'],
+                ['16:9', 'Landscape 16:9 (1920×1080)'],
+              ] as const
+            ).map(([ori, label]) => {
+              const active = sceneState.orientation === ori;
+              return (
+                <button
+                  key={ori}
+                  type="button"
+                  disabled={isExporting}
+                  onClick={() => {
+                    sfxRef.current?.playWheelToggle(ori === '9:16');
+                    onPatchScene({ orientation: ori });
+                  }}
+                  title={label}
+                  className={`rounded-full px-3 py-0.5 transition-colors disabled:opacity-50 ${
+                    active
+                      ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                  }`}
+                >
+                  {ori === '9:16' ? 'Portrait 9:16' : 'Landscape 16:9'}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 justify-self-end">
-            <WarmTooltip content="Toggle Clean Shorts Player (minimal preview + Play button only)" side="bottom">
-              <button
-                type="button"
-                onClick={() => {
-                  setMinimalPlayerMode(true);
-                  setLeftCollapsed(true);
-                  setRightCollapsed(true);
-                  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
-                }}
-                className="rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-2.5 py-0.5 text-[10px] font-bold text-zinc-700 dark:text-[#F5CE4E] hover:border-[#F5CE4E]"
-              >
-                Shorts Player
-              </button>
-            </WarmTooltip>
             {/* Stage Size Switcher */}
             <div className="hidden lg:inline-flex items-center rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5 text-[10px] font-mono font-bold">
               {(
@@ -3978,11 +3969,6 @@ export function ProceduralStage({
 
           {/* Slide Commit MP4 Export Footer */}
           <div className="border-t border-zinc-200/80 dark:border-white/10 p-3 bg-white dark:bg-[#181B24] shrink-0 space-y-2">
-            {Boolean(sceneState.ttsText.trim()) && !ttsInfo && !isExporting && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[10.5px] font-medium text-amber-700 dark:text-amber-300">
-                Kokoro-82M narration will be synthesized automatically on .MP4 export (0 dB speech, -18 dB ducked music, CC0 SFX).
-              </div>
-            )}
             <SlideCommitExport
               isExporting={isExporting}
               progress={exportProgress}
@@ -3991,19 +3977,6 @@ export function ProceduralStage({
               errorMessage={exportError}
               sfxEngine={sfxRef.current}
               onCommitExport={() => void handleExportMp4()}
-              onExportRenderPackage={async () => {
-                const pkg = buildStoryPackage(sceneState);
-                const check = validateStoryPackage(pkg.story);
-                if (!check.valid) {
-                  return { ok: false, error: check.errors.join(' ') };
-                }
-                try {
-                  const res = await saveStoryPackage(pkg);
-                  return { ok: true, path: res?.path || `story-packages/${pkg.slug}` };
-                } catch (err) {
-                  return { ok: false, error: err instanceof Error ? err.message : String(err) };
-                }
-              }}
               onExportOrientation={(ori) => void handleExportMp4(ori, true)}
               onCancelExport={() => exportAbortRef.current?.abort()}
               onResetDone={() => {

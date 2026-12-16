@@ -999,8 +999,13 @@ export function renderCustomSceneLayer(ctx, asset, env) {
           yaw.viewAngle === 'back' || yaw.sinYaw < -0.02 || Number(safeEnv.facing) < 0 || Number(safeEnv.state?.facing) < 0
             ? -1
             : 1;
-        if (flipX !== 1) {
-          ctx.scale(flipX, 1);
+        const turnScaleX =
+          yaw.viewAngle === 'three_quarter' ? 0.9 : yaw.viewAngle === 'side' ? 0.78 : 1.0;
+        if (flipX * turnScaleX !== 1) {
+          ctx.scale(flipX * turnScaleX, 1);
+        }
+        if (yaw.viewAngle === 'back' && 'filter' in ctx) {
+          ctx.filter = 'brightness(0.76)';
         }
       }
       withSaveGuard(ctx, (guardedCtx) => {

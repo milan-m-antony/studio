@@ -1160,14 +1160,17 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
     return;
   }
 
+  const isBorderlessCutoutCaption =
+    style === 'bold' || state.visualStyle === 'edutainment_cutout' || state.visualStyle === 'auto';
+  const transformedLines = isBorderlessCutoutCaption ? lines.map((ln) => ln.toUpperCase()) : lines;
   const lineH = fontSize * 1.26;
-  const textBlockH = lines.length * lineH;
+  const textBlockH = transformedLines.length * lineH;
   const padX = 18 * scale;
   const padY = 9 * scale;
 
   let longestLineW = 0;
-  for (const ln of lines) {
-    const w = typeof ctx.measureText === 'function' ? ctx.measureText(ln).width : ln.length * fontSize * 0.56;
+  for (const ln of transformedLines) {
+    const w = typeof ctx.measureText === 'function' ? ctx.measureText(ln).width : ln.length * fontSize * 0.64;
     if (w > longestLineW) longestLineW = w;
   }
   const boxW = Math.min(maxBoxW, longestLineW + padX * 2);
@@ -1184,8 +1187,6 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   const centerY = Math.min(safeZoneMaxY - boxH * 0.5, rawCenterY);
   const centerX = isPortrait ? Math.min(safeRightX - boxW * 0.5, W * 0.5) : W * 0.5;
 
-  const isBorderlessCutoutCaption =
-    style === 'bold' || state.visualStyle === 'edutainment_cutout' || state.visualStyle === 'auto';
   if (!isBorderlessCutoutCaption) {
     const bx = centerX - boxW / 2;
     const by = centerY - boxH / 2;
@@ -1203,7 +1204,7 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   }
 
   // Render line word-by-word so the active spoken word pops in Studio Gold (#F5CE4E)
-  const spaceW = typeof ctx.measureText === 'function' ? ctx.measureText(' ').width : fontSize * 0.28;
+  const spaceW = Math.max(fontSize * 0.34, typeof ctx.measureText === 'function' ? ctx.measureText(' ').width : fontSize * 0.34);
   let globalWordCursor = 0;
   ctx.lineJoin = 'round';
   ctx.lineWidth = Math.max(3, 5.2 * scale);
@@ -1212,19 +1213,18 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   ctx.strokeStyle = isLightBoard ? 'rgba(255, 255, 255, 0.92)' : 'rgba(5, 7, 12, 0.94)';
   ctx.textAlign = 'left';
 
-  for (let li = 0; li < lines.length; li++) {
+  for (let li = 0; li < transformedLines.length; li++) {
     const ly = centerY - textBlockH / 2 + lineH * (li + 0.5);
-    const lineWords = lines[li].split(/\s+/).filter(Boolean);
+    const lineWords = transformedLines[li].split(/\s+/).filter(Boolean);
     const lineWidths = lineWords.map((w) =>
-      typeof ctx.measureText === 'function' ? ctx.measureText(w).width : w.length * fontSize * 0.56
+      typeof ctx.measureText === 'function' ? ctx.measureText(w).width : w.length * fontSize * 0.64
     );
     const totalLineW =
       lineWidths.reduce((acc, w) => acc + w, 0) + spaceW * Math.max(0, lineWords.length - 1);
     let cursorX = centerX - totalLineW / 2;
 
     for (let wi = 0; wi < lineWords.length; wi++) {
-      const rawWord = lineWords[wi];
-      const word = isBorderlessCutoutCaption ? rawWord.toUpperCase() : rawWord;
+      const word = lineWords[wi];
       const wWidth = lineWidths[wi];
       const isActiveWord = globalWordCursor === activeWordLocalIdx;
       const isPastWord = globalWordCursor < activeWordLocalIdx;

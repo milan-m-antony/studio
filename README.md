@@ -2,7 +2,7 @@
 
 # 🎬 Studio
 
-**2D Cartoon in a Lit 3D World Studio · Kokoro-82M + Faster-Whisper Word Sync · Auto CC0 Foley (`-3 dBFS` WAV) · Three.js `PCFSoftShadowMap` + `CanvasTexture` Puppets · `1080×1920 @ 60fps` WebCodecs `.MP4` Export**
+**2D Cartoon in a Lit 3D World Studio · CC0 GLB `setPresets` + Post-Processing (`Ink / DOF / Bloom`) · Kokoro-82M + Faster-Whisper Word Sync · Auto CC0 Foley (`-3 dBFS` WAV) · `1080×1920` WebCodecs `.MP4` Export**
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
@@ -16,7 +16,7 @@
 
 ## ✨ Overview
 
-**Studio** is a browser-first **"2D Cartoon in a Lit 3D World"** Edutainment Shorts engine (`1080×1920 @ 60fps`). Write or pitch a story (`45s`–`60s` default Shorts pacing) and Studio lights procedural **Three.js 3D Environments** (Western street/church/saloon/fences/mesas, Castle courtyard, Workshop, City, Forest) with `HemisphereLight`, `PCFSoftShadowMap` shadows, and `THREE.Fog`, mounts crisp **Pill-Body Bean-Character 2D Vector Puppets** (`THREE.CanvasTexture`, `alphaTest: 0.4`, `castShadow: true`) inside a real `THREE.PerspectiveCamera` driven by `computeShotCamera`, composites razor-sharp `#1d4ed8` **Blue Blueprint X-Ray** cutaways and borderless karaoke captions on top, and exports `.MP4` via **WebCodecs** with **per-shot locking & incremental cached re-renders**.
+**Studio** is a browser-first **"2D Cartoon in a Lit 3D World"** Edutainment Shorts engine (`1080×1920` 9:16 & `1920×1080` 16:9). Pitch a story or paste a script and Studio runs a **Think → Plan → Create → Inspect → Fix** loop over **CC0 Kenney GLB `setPresets`** (`setBuilder.js` with `MeshToonMaterial`, `HemisphereLight`, `PCFSoftShadowMap`, `THREE.Fog`, and `EffectComposer` Ink/DOF/Bloom post-processing), mounts crisp **Multi-Angle Modular Bean-Character 2D Vector Puppets** (`THREE.CanvasTexture`, `front`/`three_quarter`/`side`/`back` angles, `alphaTest: 0.4`, `castShadow: true`) inside a gliding `THREE.PerspectiveCamera`, composites screen-space **In-World Dimension/Thought Callouts & Blueprint X-Ray** cutaways + Faster-Whisper 1–3 word safe-zone captions on top, and exports `.MP4` via **WebCodecs** with **in-browser frame/audio QA**.
 
 ---
 
@@ -24,8 +24,8 @@
 
 | Area | Highlights |
 | :--- | :--- |
-| **🌍 Lit 3D Environments (`threeStageRenderer.js`)** | Procedural Three.js 3D sets (Western town, church, saloon boardwalks, wooden fences, mesas, medieval castle courtyard, layered 3D clouds, `THREE.Fog`), `HemisphereLight` + `DirectionalLight` (`PCFSoftShadowMap`), and `THREE.PerspectiveCamera` driven by `computeShotCamera` (low angles, over-the-shoulder, dolly, Dutch tilt, impact shake, whip-pan). |
-| **🎭 2D Vector Puppets + Spring Motion (`CanvasTexture`)** | Crisp **Bean-Character Puppets** (`drawBeanPuppet`) with anticipation + `easeOutBack` overshoot curves, squash-and-stretch, spring hat pops, 1-frame additive impact flashes, exponential shake decay, blinking, `flipX`-safe held props, and `<=3s` facial acting cadence. |
+| **🌍 Lit 3D Sets & Post-Processing (`threeStageRenderer.js`, `setBuilder.js`)** | Data-driven CC0 Kenney GLB `setPresets` (`town_day`, `town_golden`, `home_interior`, `office`, `school_hall`, `countryside_river_bridge`, `castle_courtyard`, `workshop_lab`) with `MeshToonMaterial`, `PCFSoftShadowMap`, `THREE.Fog`, `EffectComposer` (`Ink` + `BokehPass` DOF + `UnrealBloomPass`), and continuous gliding `THREE.PerspectiveCamera` (`computeShotCamera`). |
+| **🎭 Multi-Angle Bean Puppets (`characters.js`, `CanvasTexture`)** | Head-unit proportioned **Bean-Character Puppets** (`drawBeanPuppet`) with `front`/`three_quarter`/`side`/`back` angles, 5-frame snappy easing + dead-still holds, deterministic blinks, `flipX`-safe socketed equipment (`headWorld`, `torsoWorld`, `hipWorld`, `primaryGrip`), and Faster-Whisper jaw sync. |
 | **🎙️ Kokoro-82M + Faster-Whisper & Auto CC0 SFX** | Local **Kokoro-82M** (Apache-2.0: `am_michael`, `am_adam`, `bm_george`) narration + **Faster-Whisper** exact word-level caption & jaw sync, mixed (`0 dB` speech / `-18 dB` ducked music) with auto-cached Kenney/Wikimedia CC0 `-3 dBFS` `48 kHz` WAV Foley in `assets/sfx/` (`sfxResolver.js`). |
 | **✅ Automated Storyboard Linter & `.MP4` Export** | `validateStoryboard.js` auto-patches speech cue word pacing, `<=3s` facial beats, `flipX` weapon orientation, and Shorts caption safe-zone (`y < 1440`), feeding WebCodecs `.MP4` export with per-shot `shotId`/`locked`/`configHash` incremental caching. |
 

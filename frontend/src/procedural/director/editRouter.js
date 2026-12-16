@@ -113,23 +113,26 @@ export function resolveStructuredEditIntent(promptText, currentState, catalog = 
     }
   }
 
-  // Tool 3: add_asset ("use X from asset" / "add X" / "+ X")
-  const addMatch = raw.match(/^(?:\+\s*|add\s+|use\s+|equip\s+)(?:the\s+|a\s+)?(.+)$/i);
+  // Tool 3: add_asset ("use X from asset" / "add X" / "+ X") — only intercept when a real catalog asset matches cleanly
+  const addMatch = raw.match(/^(?:\+\s*|add\s+|use\s+|equip\s+|include\s+)(?:the\s+|a\s+|an\s+)?([a-z0-9 _-]+)$/i);
   if (addMatch) {
     const targetPhrase = addMatch[1].trim();
-    const matches = findMatchingAssets(targetPhrase, catalog);
-    if (matches.length > 0) {
-      const chosen = matches[0];
-      const patch = { addAssetIds: [chosen.id] };
-      if (isCustomMountAsset(chosen)) {
-        patch.removeAssetIds = ['horse'];
-        patch.hasHorse = false;
+    const isGenericPronounOrScene = /^(?:that|it|this|them|in\s+blueprint\s+reveal|blueprint\s+reveal|scene\s+\d+)$/i.test(targetPhrase);
+    if (!isGenericPronounOrScene) {
+      const matches = findMatchingAssets(targetPhrase, catalog);
+      if (matches.length > 0) {
+        const chosen = matches[0];
+        const patch = { addAssetIds: [chosen.id] };
+        if (isCustomMountAsset(chosen)) {
+          patch.removeAssetIds = ['horse'];
+          patch.hasHorse = false;
+        }
+        return {
+          tool: 'add_asset',
+          patch,
+          reply: `Enabled ${chosen.name}${isCustomMountAsset(chosen) ? ' (replaced built-in Horse)' : ''}.`,
+        };
       }
-      return {
-        tool: 'add_asset',
-        patch,
-        reply: `Enabled ${chosen.name}${isCustomMountAsset(chosen) ? ' (replaced built-in Horse)' : ''}.`,
-      };
     }
   }
 

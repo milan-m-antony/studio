@@ -368,6 +368,9 @@ export function retrieveCreativeMemory({
   queryEmbedding = null,
   limit = 6,
 } = {}) {
+  if (kind === 'choreography') {
+    seedViralChoreographyPatterns();
+  }
   const store = readStore();
   let entries = store.entries;
   if (entries.length === 0) {
@@ -422,6 +425,134 @@ export function retrieveCreativeMemory({
 
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, Math.max(1, limit));
+}
+
+const VIRAL_CHOREOGRAPHY_PATTERNS = [
+  {
+    refId: 'choreo_prop_knock_hook',
+    title: 'Frame-1 Prop Knock Hook',
+    role: 'hook',
+    category: 'choreography',
+    subCategory: 'Hook Gag',
+    tags: ['hook', 'drink', 'mug', 'prop', 'cannonball', 'flying', 'shock', 'pirate', 'cabin'],
+    actions: ['Hold', 'Shock', 'Dodge'],
+    summary: 'Start mid-action with a happy character holding a signature prop (mug/tool) that gets sent flying by a sudden projectile impact.',
+    examplePayload: { camera: 'hook_cu', sfx: ['whoosh', 'glass_shatter'] },
+  },
+  {
+    refId: 'choreo_broadside_splinter_storm',
+    title: 'Broadside Splinter Storm Chaos',
+    role: 'action',
+    category: 'choreography',
+    subCategory: 'Action Escalation',
+    tags: ['ship', 'frigate', 'broadside', 'splinter', 'deck', 'pirate', 'crew', 'duck', 'rigging'],
+    actions: ['Crouch', 'Dodge', 'Run'],
+    summary: 'Wide tracking shot across a deck or street while projectiles/splinters tear through frame and background crewmates duck and hang.',
+    examplePayload: { camera: 'action_tracking', sfx: ['explosion', 'wood_clatter'] },
+  },
+  {
+    refId: 'choreo_desperate_improvisation_crate',
+    title: 'Empty Crate Garbage Improvisation',
+    role: 'action',
+    category: 'choreography',
+    subCategory: 'Comedic Beat',
+    tags: ['crate', 'empty', 'garbage', 'barrel', 'junk', 'langrage', 'captain', 'pirate', 'cannon', 'improvise'],
+    actions: ['Shrug', 'Pickup', 'Throw'],
+    summary: 'Character beside an empty labelled supply crate scoops unexpected junk from an adjacent labelled barrel and fires it anyway.',
+    examplePayload: { camera: 'ms_two', sfx: ['wood_clatter', 'gunshot'] },
+  },
+  {
+    refId: 'choreo_pov_carry_to_cutaway',
+    title: 'POV Tool Carry -> Inside-Barrel Cutaway',
+    role: 'explanation',
+    category: 'choreography',
+    subCategory: 'Blueprint Cutaway',
+    tags: ['furnace', 'hot', 'tongs', 'pov', 'cutaway', 'xray', 'barrel', 'powder', 'sweat', 'nervous', 'heat'],
+    actions: ['Carry', 'Think', 'Shock'],
+    summary: 'POV carry with tongs/tools over the mechanism, then cut to an X-Ray cross-section showing internal layers and a sweating nervous prop.',
+    examplePayload: { camera: 'blueprint_xray', sfx: ['fire_roar', 'whoosh'] },
+  },
+  {
+    refId: 'choreo_twilight_lantern_glow',
+    title: 'Twilight Glowing Ship / Building Reveal',
+    role: 'consequence',
+    category: 'choreography',
+    subCategory: 'Lighting Shift',
+    tags: ['twilight', 'glow', 'lantern', 'fire', 'oak', 'hull', 'ship', 'sunset', 'torch', 'carcass'],
+    actions: ['Point', 'Shock'],
+    summary: 'Sky shifts to twilight/sunset as the embedded heat source makes the entire structure glow from the inside like a giant lantern.',
+    examplePayload: { camera: 'wide_establishing', sfx: ['fire_roar'] },
+  },
+  {
+    refId: 'choreo_ironclad_deadpan_ricochet',
+    title: 'Ironclad Ricochet Deadpan',
+    role: 'deadpan',
+    category: 'choreography',
+    subCategory: 'Deadpan Payoff',
+    tags: ['iron', 'ironclad', 'plates', 'armor', 'bounce', 'sparks', 'sailor', 'calm', 'deadpan', 'ricochet'],
+    actions: ['CrossArms', 'Think', 'Laugh'],
+    summary: 'Riveted armor plates slam into place; incoming flaming rounds bounce off with sparks while characters watch deadpan.',
+    examplePayload: { camera: 'reaction_cu', sfx: ['manhole_clang', 'impact_hit'] },
+  },
+  {
+    refId: 'choreo_oversized_pulley_backfire',
+    title: 'Oversized Load Pulley Yank Gag',
+    role: 'action',
+    category: 'choreography',
+    subCategory: 'Physics Gag',
+    tags: ['fort', 'crane', 'pulley', 'heavy', 'yank', 'soldier', 'cannon', 'rodman', 'air', 'explosion'],
+    actions: ['Pull', 'Shock', 'Jump'],
+    summary: 'Scale-contrast physics gag: an oversized heavy object on an A-frame pulley yanks the tiny operator straight into the air.',
+    examplePayload: { camera: 'action_tracking', sfx: ['whoosh', 'explosion'] },
+  },
+  {
+    refId: 'choreo_callback_bobbing_barrel',
+    title: 'Soot-Covered Bobbing Barrel Callback',
+    role: 'callback',
+    category: 'choreography',
+    subCategory: 'Loop Ending',
+    tags: ['barrel', 'floating', 'soot', 'smoke', 'cloud', 'pirate', 'survivor', 'ending', 'loop', 'callback'],
+    actions: ['Wave', 'Shock', 'Laugh'],
+    summary: 'Two soot-covered survivors bobbing in a wooden barrel beneath a mushroom smoke cloud, echoing the opening hook for a clean loop.',
+    examplePayload: { camera: 'victory_wide', sfx: ['water_splash', 'bell_ding'] },
+  },
+];
+
+let choreographySeeded = false;
+export function seedViralChoreographyPatterns() {
+  if (choreographySeeded) return 0;
+  const store = readStore();
+  const hasAny = store.entries.some((e) => e.kind === 'choreography');
+  if (hasAny) {
+    choreographySeeded = true;
+    return 0;
+  }
+  for (const pat of VIRAL_CHOREOGRAPHY_PATTERNS) {
+    upsertCreativeMemoryEntry({
+      ...pat,
+      kind: 'choreography',
+      starred: true,
+      qualityRating: 0.92,
+    });
+  }
+  choreographySeeded = true;
+  return VIRAL_CHOREOGRAPHY_PATTERNS.length;
+}
+
+export function formatChoreographyRagForPrompt(query, limit = 4) {
+  seedViralChoreographyPatterns();
+  const hits = retrieveCreativeMemory({
+    query: String(query || ''),
+    kind: 'choreography',
+    limit,
+  });
+  if (!hits.length) return '';
+  return hits
+    .map(
+      (h, idx) =>
+        `${idx + 1}. [${h.entry.subCategory}] ${h.entry.title} (cam: ${h.entry.examplePayload?.camera || 'wide_establishing'}, actions: ${(h.entry.actions || []).join('/')}) — ${h.entry.summary}`
+    )
+    .join('\n');
 }
 
 export function getCreativeMemoryStats() {

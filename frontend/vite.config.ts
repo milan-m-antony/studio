@@ -252,8 +252,8 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
-        timeout: 60000,
-        proxyTimeout: 60000,
+        timeout: 180000,
+        proxyTimeout: 180000,
       },
       '/ollama': {
         target: 'http://127.0.0.1:11434',

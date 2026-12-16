@@ -905,9 +905,12 @@ export function AiSceneDirectorSidebar({
                             </span>
                           </div>
                           <div className="grid grid-cols-4 gap-1">
-                            {[12, 15, 30, 45, 60, 90, 120, 180, 240, 300].map((sec) => {
+                            {Array.from(
+                              new Set([msg.storyProposal.duration, 12, 15, 30, 45, 60, 90, 120, 180, 240, 300])
+                            ).map((sec) => {
                               const chosen =
                                 (proposalDurations[msg.id] ?? msg.storyProposal!.duration) === sec;
+                              const isBest = sec === msg.storyProposal!.duration;
                               return (
                                 <button
                                   key={sec}
@@ -921,7 +924,7 @@ export function AiSceneDirectorSidebar({
                                       : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
                                   }`}
                                 >
-                                  {sec}s
+                                  {isBest ? `Best ${sec}s` : `${sec}s`}
                                 </button>
                               );
                             })}
@@ -949,7 +952,18 @@ export function AiSceneDirectorSidebar({
 
                     {/* MODE 1B: FULL-LENGTH SCENE-BY-SCENE SCRIPT -> CREATIVE SELECTION DOCK -> ANIMATED RENDER BUTTON */}
                     {msg.storyScript && (() => {
-                      const activeDur = scriptDurations[msg.id] ?? msg.storyScript!.duration;
+                      const rawScriptWords = (msg.storyScript!.narrationScript || msg.storyScript!.captions?.map((c) => c.text).join(' ') || '')
+                        .trim()
+                        .split(/\s+/)
+                        .filter(Boolean).length;
+                      const sceneCount = Math.max(1, (msg.storyScript!.scenes || msg.storyScript!.captions || []).length);
+                      const computedWordDur = rawScriptWords > 0
+                        ? Math.max(12, Math.min(300, Math.round(rawScriptWords / 3.5 + sceneCount * 0.25)))
+                        : 60;
+                      const bestScriptDur = (typeof msg.storyScript!.duration === 'number' && msg.storyScript!.duration > 0)
+                        ? msg.storyScript!.duration
+                        : computedWordDur;
+                      const activeDur = scriptDurations[msg.id] ?? bestScriptDur;
                       const activeFps =
                         automation.fpsMode === 'auto'
                           ? (msg.storyScript!.fps || 60)
@@ -1210,8 +1224,11 @@ export function AiSceneDirectorSidebar({
                             </select>
 
                             <div className="grid grid-cols-4 gap-1">
-                              {[12, 15, 30, 45, 60, 90, 120, 180, 240, 300].map((sec) => {
+                              {Array.from(
+                                new Set([bestScriptDur, 12, 15, 30, 45, 60, 90, 120, 180, 240, 300])
+                              ).map((sec) => {
                                 const chosen = activeDur === sec;
+                                const isBest = sec === bestScriptDur;
                                 return (
                                   <button
                                     key={sec}
@@ -1219,13 +1236,13 @@ export function AiSceneDirectorSidebar({
                                     onClick={() =>
                                       setScriptDurations((prev) => ({ ...prev, [msg.id]: sec }))
                                     }
-                                    className={`rounded-lg border py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                                    className={`rounded-lg border py-1 font-mono text-[10px] font-bold transition-colors ${
                                       chosen
                                         ? 'border-[#0A0B0E] bg-[#0A0B0E] text-white dark:border-[#F5CE4E] dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
                                         : 'border-zinc-200 dark:border-white/10 text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]'
                                     }`}
                                   >
-                                    {sec}s
+                                    {isBest ? `Best ${sec}s` : `${sec}s`}
                                   </button>
                                 );
                               })}

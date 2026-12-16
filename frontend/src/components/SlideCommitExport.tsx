@@ -33,7 +33,6 @@ interface Props {
   errorMessage?: string;
   sfxEngine?: ProceduralSfxEngine | null;
   onCommitExport: () => void;
-  onExportRenderPackage?: () => Promise<{ ok: boolean; path?: string; error?: string }>;
   onExportOrientation?: (orientation: '9:16' | '16:9') => void;
   onCancelExport: () => void;
   onResetDone: () => void;
@@ -63,7 +62,6 @@ export function SlideCommitExport({
   errorMessage = '',
   sfxEngine = null,
   onCommitExport,
-  onExportRenderPackage,
   onExportOrientation,
   onCancelExport,
   onResetDone,
@@ -73,8 +71,6 @@ export function SlideCommitExport({
   const [dragRatio, setDragRatio] = useState(0);
   const [maxTravel, setMaxTravel] = useState(210);
   const [downloadOri, setDownloadOri] = useState<'9:16' | '16:9'>('9:16');
-  const [pkgBusy, setPkgBusy] = useState(false);
-  const [pkgResult, setPkgResult] = useState<{ ok: boolean; path?: string; error?: string } | null>(null);
 
   const startXRef = useRef(0);
   const startOffsetRef = useRef(0);
@@ -417,38 +413,6 @@ export function SlideCommitExport({
           </div>
         </div>
       </WarmTooltip>
-
-      {onExportRenderPackage && (
-        <div className="space-y-1">
-          <button
-            type="button"
-            disabled={pkgBusy}
-            onClick={async () => {
-              setPkgBusy(true);
-              setPkgResult(null);
-              try {
-                const res = await onExportRenderPackage();
-                setPkgResult(res);
-              } finally {
-                setPkgBusy(false);
-              }
-            }}
-            className="w-full rounded-xl border border-indigo-400/40 bg-indigo-500/10 hover:bg-indigo-500/20 px-3 py-1.5 text-[11px] font-bold text-indigo-200 transition-colors disabled:opacity-50"
-          >
-            {pkgBusy ? 'Validating & Saving Package...' : 'Export for Render Engine'}
-          </button>
-          {pkgResult && !pkgResult.ok && pkgResult.error && (
-            <div className="rounded-lg border border-red-400/40 bg-red-500/10 px-2.5 py-1.5 text-[10.5px] text-red-300">
-              {pkgResult.error}
-            </div>
-          )}
-          {pkgResult && pkgResult.ok && (
-            <div className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[10.5px] text-emerald-300">
-              Saved render package: {pkgResult.path}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -29,6 +29,7 @@ import {
 } from '../state/sceneState.js';
 import { resolveMusicStyleForAnimation } from '../engine/audioMixer.js';
 import { getModelManifestSync, getSetPresetById, PRESET_IDS, selectPresetForStory } from '../engine/setBuilder.js';
+import { formatChoreographyRagForPrompt } from './creativeMemory.js';
 import { validateScriptQualityGate } from './validateStoryboard.js';
 import { NARRATION_WPS } from './validateStoryboard.js';
 import {
@@ -1072,8 +1073,8 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
     '- weaponMode: "longbow" | "shotgun" | "unarmed" | "auto"',
     '- sceneTheme: "forest" | "western" | "city" | "arena" | "cyber" | "cosmic" | "market" | "workshop"',
     '- cameraShake: 0..2.0, cameraZoom: 0.85..1.35, speedMultiplier: 0.7..1.4',
-    '- sceneShotEdit: { scene: number, camera: "wide_establishing"|"hero_closeup"|"opponent_closeup"|"action_tracking"|"impact_closeup"|"victory_wide", action?: string }',
-    '- To add or remove assets cleanly, return enabledAssetIds OR addAssetIds / removeAssetIds.',
+    '- sceneShotEdit: { scene: number, camera: "wide_establishing"|"hero_closeup"|"opponent_closeup"|"action_tracking"|"impact_closeup"|"victory_wide"|"blueprint_xray", action?: string }',
+    '- To add or remove assets cleanly, return enabledAssetIds OR addAssetIds / removeAssetIds (and you may also reference the exact timestamp/scene from `scenes` below).',
     `Current sceneState: ${JSON.stringify({
       orientation: currentState.orientation,
       mood: currentState.mood,
@@ -1089,7 +1090,7 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
       captionEnabled: currentState.captionEnabled,
       captionStyle: currentState.captionStyle,
       scenes: Array.isArray(currentState.sceneShots)
-        ? currentState.sceneShots.map((s) => `S${s.scene}:${s.camera}(${s.action})`)
+        ? currentState.sceneShots.map((s) => `S${s.scene}[${Number(s.start || 0).toFixed(1)}s-${Number(s.end || 0).toFixed(1)}s]:${s.camera}(${s.title || s.action})`)
         : [],
     })}`,
     'Return ONLY valid JSON with non-empty sceneState changes matching the user edit: { "reply": "Short human summary of the changes applied", "sceneState": { ...only updated fields... } }.',
@@ -1104,10 +1105,11 @@ export async function directSceneWithAI(prompt, currentState, options = {}) {
 
   const tLlm0 = performance.now();
   const useCloud = hasValidCloudAi(options.cloudAi);
+  let model = useCloud ? getCloudModelName(options.cloudAi) : String(options.model || '');
   try {
-    const model = useCloud
-      ? getCloudModelName(options.cloudAi)
-      : await resolveActiveModel(baseUrl, options.model);
+    if (!useCloud) {
+      model = await resolveActiveModel(baseUrl, options.model);
+    }
     const parsed = await callOllamaStructured(
       baseUrl,
       model,
@@ -1731,10 +1733,11 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
 
   if (isStoryIdeasRequest(prompt)) {
     const ideasTimeoutMs = clampNumber(options.timeoutMs, 5000, 120000, 90000);
+    let model = useCloud ? getCloudModelName(options.cloudAi) : String(options.model || '');
     try {
-      const model = useCloud
-        ? getCloudModelName(options.cloudAi)
-        : await resolveActiveModel(baseUrl, options.model);
+      if (!useCloud) {
+        model = await resolveActiveModel(baseUrl, options.model);
+      }
       thoughts.push({
         title: `Brainstorming story ideas with ${model}`,
         detail: `${catalog.length} studio assets available`,
@@ -1877,10 +1880,11 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
     }
   }
 
+  let model = useCloud ? getCloudModelName(options.cloudAi) : String(options.model || '');
   try {
-    const model = useCloud
-      ? getCloudModelName(options.cloudAi)
-      : await resolveActiveModel(baseUrl, options.model);
+    if (!useCloud) {
+      model = await resolveActiveModel(baseUrl, options.model);
+    }
     thoughts.push({
       title: `Sending story pitch to ${useCloud ? (options.cloudAi?.provider || 'Cloud AI') : 'Ollama'} (${model})`,
       detail: `${catalog.length} studio assets indexed`,
@@ -1965,7 +1969,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       !/\b(rain|storm|downpour|monsoon|wet|ghost|zombie|halloween|haunted)\b/i.test(promptStr)
         ? 'sunset_isolation'
         : rawMood;
-    const fps = 30;
+    const fps = 60;
     const orientation = '9:16';
     const storyTextLower = `${aiTitle} ${aiSynopsis} ${prompt}`.toLowerCase();
     const resolvedProposalTheme =
@@ -2014,7 +2018,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
     const localMetaphorHint = detectMetaphorConfigFromPrompt(String(prompt || ''));
     const hasExplicitMetaphorIntent =
       Boolean(localMetaphorHint) ||
-      /\b(vs\.?|versus|comparison|split[\s-]?screen|simply animated|chiaroscuro|boulder|fail stairs|tree roots)\b/i.test(promptLower);
+      /\b(split[\s-]?screen|simply animated|chiaroscuro|fail stairs|tree roots)\b/i.test(promptLower);
     const resolvedLayout =
       hasExplicitMetaphorIntent && STORY_LAYOUTS.includes(parsed?.storyLayout)
         ? parsed.storyLayout
@@ -2192,10 +2196,11 @@ export async function buildScriptWithAI(proposal, options = {}) {
   const tLlm0 = performance.now();
 
   const useCloud = hasValidCloudAi(options.cloudAi);
+  let model = useCloud ? getCloudModelName(options.cloudAi) : String(options.model || '');
   try {
-    const model = useCloud
-      ? getCloudModelName(options.cloudAi)
-      : await resolveActiveModel(baseUrl, options.model);
+    if (!useCloud) {
+      model = await resolveActiveModel(baseUrl, options.model);
+    }
     const dur = clampNumber(proposal?.duration, 6, 300, 30);
     const cueTarget = dur >= 210 ? 18 : dur >= 120 ? 14 : dur >= 75 ? 12 : dur >= 40 ? 10 : dur >= 25 ? 8 : 5;
     const avgSecPerScene = dur / Math.max(1, cueTarget);
@@ -2260,12 +2265,20 @@ export async function buildScriptWithAI(proposal, options = {}) {
       .map(({ k }) => `${k.id}|${Array.isArray(k.tags) ? k.tags.slice(0, 5).join(',') : ''}`)
       .join('\n');
 
+    const choreoRagBlock = formatChoreographyRagForPrompt(
+      `${proposal?.title || ''} ${proposal?.synopsis || ''} ${proposal?.prompt || ''}`,
+      4
+    );
+
     const scriptSysPrompt = [
       `Direct a high-retention ${cueTarget}-scene Animated Edutainment Short in "2D Characters in a Colourful 3D World" style spanning 0 to ${dur}s (~${totalWordBudget} words total at ${NARRATION_WPS} words/sec).`,
       'MANDATORY BEAT ORDER: HOOK (<=14 words, one absurd true fact, no greeting) -> SETTING (year, place, <=2 sentences) -> ACTION (3-4 escalating beats linked by "but/until/so") -> SNAP -> DEADPAN (one "Luckily ... Unluckily ..." pair) -> EXPLANATION (one idea via one everyday analogy, never narrate what is visible; Blueprint X-ray is an optional visual ONLY for EXPLANATION) -> CONSEQUENCE (the rule/result it created) -> CALLBACK TWIST (last line echoes the hook, loop-friendly, no outro).',
       'FACT & ANALOGY GROUNDING: Output JSON with `facts: [{ claim, source }]` and `analogy` BEFORE `scenes`; every joke and deadpan beat must derive directly from `facts`.',
       '- Continuous Camera + 5-Frame Whip-Pan: Alternate shot cameras across (' + validCams.join(', ') + ') every 1.8s–4.5s with gliding push-in/creep across holds, and per-scene bgTheme switches (city_street, ocean_ship, military_camp, classroom_hall, factory_lab, elevator_lobby, airplane_cabin, office_courtroom, western, workshop).',
       `- REQUIRED setPreset per scene: Every scene MUST set "setPreset" to one of (${PRESET_IDS.join(', ')}).`,
+      choreoRagBlock
+        ? `- RETRIEVED CHOREOGRAPHY RAG PATTERNS (stage concrete visual gags, props, POVs & cutaways like these):\n${choreoRagBlock}`
+        : '',
       kitPromptLines
         ? `- Scene Props (optional "props": string[]): Pick matching manifest prop IDs from:\n${kitPromptLines}`
         : '',
@@ -2361,13 +2374,13 @@ export async function buildScriptWithAI(proposal, options = {}) {
         };
         if (cam === 'blueprint_xray') {
           const bpText = `${proposal?.title || ''} ${text} ${sceneItem.visualCue}`.toLowerCase();
-          sceneItem.blueprintSpec = /\b(wheel|axle|potter|cart|wagon)\b/.test(bpText)
+          sceneItem.blueprintSpec = /\b(revolver|gun|pistol|bullet|chamber|holster|cowboy)\b/.test(bpText)
+            ? { kind: 'revolver_five', loadedCount: 5, hammerDrops: true, title: 'X-RAY: CHAMBER MECHANICS' }
+            : /\b(wheel|axle|potter|cart|wagon)\b/.test(bpText)
             ? { kind: 'wheel_axle', title: 'X-RAY: ROTATING AXLE & TORQUE' }
-            : /\b(gear|lever|machine|engine|pulley|mechanics)\b/.test(bpText)
-            ? { kind: 'gears_lever', title: 'X-RAY: MECHANICAL GEARS & LEVERAGE' }
             : /\b(balloon|pin|pressure)\b/.test(bpText)
             ? { kind: 'pin_balloon', title: 'ANALOGY: CONCENTRATED PRESSURE' }
-            : { kind: 'revolver_five', loadedCount: 5, hammerDrops: true, title: 'X-RAY SCHEMATIC REVEAL' };
+            : { kind: 'gears_lever', title: `X-RAY: ${(sceneItem.title || 'MECHANICAL SYSTEM').toUpperCase().slice(0, 32)}` };
         }
         if (Number.isFinite(Number(s?.zoomStart))) sceneItem.zoomStart = Number(clampNumber(s.zoomStart, 0.85, 1.85, 1.0).toFixed(2));
         if (Number.isFinite(Number(s?.zoomEnd))) sceneItem.zoomEnd = Number(clampNumber(s.zoomEnd, 0.85, 1.85, 1.0).toFixed(2));
@@ -2490,7 +2503,7 @@ export async function buildScriptWithAI(proposal, options = {}) {
       template: proposal.template,
       mood: resolvedMood,
       sceneTheme: resolvedSceneTheme,
-      fps: proposal.fps === 24 || proposal.fps === 60 ? proposal.fps : 30,
+      fps: proposal.fps === 24 || proposal.fps === 30 ? proposal.fps : 60,
       orientation: proposal.orientation || '9:16',
       duration: dur,
       assetIds: proposal.suggestedAssetIds || [],
@@ -2585,10 +2598,11 @@ export async function forgeEquipmentWithAI(prompt, options = {}) {
   };
 
   const useCloud = hasValidCloudAi(options.cloudAi);
+  let model = useCloud ? getCloudModelName(options.cloudAi) : String(options.model || '');
   try {
-    const model = useCloud
-      ? getCloudModelName(options.cloudAi)
-      : await resolveActiveModel(baseUrl, options.model);
+    if (!useCloud) {
+      model = await resolveActiveModel(baseUrl, options.model);
+    }
     const roleHint = requestedRole || localEq.assetRole || 'equipment';
     const hasEmbeddedImagePrev = Boolean(
       previousBlueprint &&
@@ -5706,10 +5720,11 @@ export async function generateStoryStageCodeWithAI(scriptPlan, options = {}) {
   const baseUrl = String(options.baseUrl || DEFAULT_OLLAMA_URL).replace(/\/+$/, '');
   if (!useCloud && !baseUrl) return null;
 
+  let model = useCloud ? getCloudModelName(options.cloudAi) : String(options.model || '');
   try {
-    const model = useCloud
-      ? getCloudModelName(options.cloudAi)
-      : await resolveActiveModel(baseUrl, options.model);
+    if (!useCloud) {
+      model = await resolveActiveModel(baseUrl, options.model);
+    }
     if (!model) return null;
 
     const dur = clampNumber(scriptPlan.duration, 8, 180, 30);

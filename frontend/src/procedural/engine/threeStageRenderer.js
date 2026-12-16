@@ -14,10 +14,10 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
-import { buildSet, cullSightLineObstructions, getBiomeSetSpec } from './setBuilder.js';
+import { buildSet, cullSightLineObstructions, getBiomeSetSpec, getModelsLoadVersion } from './setBuilder.js';
 
 const NOINK_LAYER = 1;
-let sharedStageCache = null;
+const stageCacheBySize = new Map();
 let sharedToonGradient = null;
 
 function getStageToonGradient() {
@@ -526,8 +526,16 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey) {
 
 function getOrCreateSharedStage(W, H) {
   if (!canUseWebGL()) return null;
-  if (sharedStageCache && sharedStageCache.W === W && sharedStageCache.H === H) {
-    return sharedStageCache;
+  const cacheKey = `${W}x${H}`;
+  const existing = stageCacheBySize.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+  if (stageCacheBySize.size >= 3) {
+    const oldestKey = stageCacheBySize.keys().next().value;
+    const oldest = stageCacheBySize.get(oldestKey);
+    try { oldest?.renderer?.dispose?.(); } catch {}
+    stageCacheBySize.delete(oldestKey);
   }
 
   try {
@@ -843,7 +851,7 @@ function getOrCreateSharedStage(W, H) {
     fgPropGroup.visible = false;
     scene.add(fgPropGroup);
 
-    sharedStageCache = {
+    const cached = {
       W,
       H,
       glCanvas,
@@ -862,7 +870,8 @@ function getOrCreateSharedStage(W, H) {
       envGroup: null,
       clouds: [],
     };
-    return sharedStageCache;
+    stageCacheBySize.set(cacheKey, cached);
+    return cached;
   } catch {
     return null;
   }
@@ -918,9 +927,9 @@ export function renderThreeStageFrame({
   }
   st.hemiLight.color.setHex(isNight ? 0x64748b : isGolden ? 0xfed7aa : 0xb8d0ec);
   st.hemiLight.groundColor.setHex(isNight ? 0x0f172a : isGolden ? 0x3b4371 : 0x64748b);
-  st.hemiLight.intensity = isNight ? 0.62 : isGolden ? 0.86 : 0.9;
+  st.hemiLight.intensity = isNight ? 0.48 : isGolden ? 0.62 : 0.65;
   st.dirLight.color.setHex(isNight ? 0xcbd5e1 : isGolden ? 0xffe4b5 : 0xfff7ed);
-  st.dirLight.intensity = isNight ? 1.05 : 2.0;
+  st.dirLight.intensity = isNight ? 0.85 : 1.28;
   const cp = cameraParams || {};
   if (Array.isArray(cp.lightDir) && cp.lightDir.length >= 3) {
     st.dirLight.position.set(
@@ -932,7 +941,7 @@ export function renderThreeStageFrame({
 
   const explicitSetSpec = cp.setSpec && typeof cp.setSpec === 'object' ? cp.setSpec : null;
   const setSpecSig = explicitSetSpec ? JSON.stringify(explicitSetSpec) : '';
-  const envKey = `${sceneTheme}|${mood}|${setSpecSig}`;
+  const envKey = `${sceneTheme}|${mood}|${setSpecSig}|v${getModelsLoadVersion()}`;
   if (st.activeEnvKey !== envKey) {
     if (st.envGroup) {
       st.scene.remove(st.envGroup);
@@ -975,13 +984,22 @@ export function renderThreeStageFrame({
   const orbitDriftX = Number(cp.orbitDriftX || 0);
   const orbitDriftY = Number(cp.orbitDriftY || 0);
 
-  const targetX = pivotXNorm * 5.2 + shakeXWorld + whipOffset;
-  const targetY = (isCloseup ? 1.85 : 1.55) + orbitDriftY * 0.4;
-  const distZ = (isCloseup ? 7.8 : 11.4) / zoom;
+  const rawTargetX = pivotXNorm * 5.2 + shakeXWorld + whipOffset;
+  const activeActorCount = actors.filter((a) => a && typeof a.drawIntoCanvas === 'function').length;
+  const targetX = activeActorCount <= 1 ? Math.max(-0.85, Math.min(0.85, rawTargetX)) : rawTargetX;
+  const targetY = (isCloseup ? 1.65 : 1.55) + orbitDriftY * 0.4;
+  const distZ = (isCloseup ? 8.4 : 11.4) / zoom;
   // Low-angle / over-the-shoulder perspective framing for dramatic closeups
-  const shoulderShift = camType === 'opponent_closeup' ? -0.45 : camType === 'hero_closeup' ? 0.35 : 0;
-  const camY = (isCloseup ? 1.28 : 2.35) + shakeYWorld + orbitDriftY;
+  const shoulderShift = camType === 'opponent_closeup' ? -0.3 : camType === 'hero_closeup' ? 0.25 : 0;
+  const camY = (isCloseup ? 1.55 : 2.35) + shakeYWorld + orbitDriftY;
 
+  const targetFov = W < H ? 54 : 44;
+  const targetAspect = W / Math.max(1, H);
+  if (st.camera.fov !== targetFov || Math.abs(st.camera.aspect - targetAspect) > 0.001) {
+    st.camera.fov = targetFov;
+    st.camera.aspect = targetAspect;
+    st.camera.updateProjectionMatrix();
+  }
   st.camera.position.set(targetX + shoulderShift + orbitDriftX, camY, distZ);
   st.camera.lookAt(targetX, targetY, 0);
   if (Number.isFinite(Number(cp.camTiltRad)) && Math.abs(cp.camTiltRad) > 0.0005) {
@@ -1021,7 +1039,8 @@ export function renderThreeStageFrame({
       slot.ctx2d.restore();
     }
     slot.texture.needsUpdate = true;
-    const x3d = ((Number(actor.screenX) || W * 0.5) - W * 0.5) / W * 6.5;
+    const rawX3d = ((Number(actor.screenX) || W * 0.5) - W * 0.5) / W * 5.4;
+    const x3d = W < H ? Math.max(-2.1, Math.min(2.1, rawX3d)) : rawX3d;
     const y3d = Math.max(0, Number(actor.elevPx || 0) / H) * 8.0;
     const z3d = Number.isFinite(Number(actor.z3d)) ? Number(actor.z3d) : (i % 2 === 0 ? 0.15 : -0.35);
     const aScale = Math.max(0.35, Math.min(2.2, Number(actor.scaleMul) || 1.0));

@@ -28,6 +28,7 @@ export interface SetSpec {
 export function muteToToonPalette(colorLike: THREE.ColorRepresentation, matName?: string): THREE.Color;
 export function applyMutedToonMaterials<T extends THREE.Object3D>(rootObj: T): T;
 export const PRESET_IDS: string[];
+export function getModelsLoadVersion(): number;
 export function setSetPresets(presetsObj: Record<string, any>): Record<string, any>;
 export function getSetPresetsSync(): Record<string, any>;
 export function loadSetPresets(explicitPresets?: Record<string, any> | null): Promise<Record<string, any>>;

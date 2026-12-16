@@ -80,6 +80,9 @@ export function retrieveCreativeMemory(opts?: {
   limit?: number;
 }): CreativeMemoryMatch[];
 
+export function seedViralChoreographyPatterns(): number;
+export function formatChoreographyRagForPrompt(query: string, limit?: number): string;
+
 export function getCreativeMemoryStats(): {
   total: number;
   byKind: Record<string, number>;

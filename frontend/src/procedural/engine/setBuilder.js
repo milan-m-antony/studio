@@ -6,6 +6,11 @@ let cachedManifest = null;
 let manifestLoadPromise = null;
 let cachedPresets = null;
 let presetsLoadPromise = null;
+let modelsLoadVersion = 0;
+
+export function getModelsLoadVersion() {
+  return modelsLoadVersion;
+}
 let sharedToonGradient = null;
 const glbTemplateCache = new Map();
 const glbLoadPromises = new Map();
@@ -108,6 +113,7 @@ export const PRESET_IDS = [
   'countryside_river_bridge',
   'castle_courtyard',
   'workshop_lab',
+  'pirate_ship_deck',
 ];
 
 const BUILTIN_PRESET_TAGS = {
@@ -119,6 +125,7 @@ const BUILTIN_PRESET_TAGS = {
   countryside_river_bridge: ['bridge', 'river', 'countryside', 'nature', 'crossing', 'suspension', 'soldier', 'march', 'rural', 'water'],
   castle_courtyard: ['castle', 'medieval', 'fortress', 'courtyard', 'king', 'knight', 'gate', 'tower'],
   workshop_lab: ['workshop', 'lab', 'factory', 'science', 'experiment', 'engineering', 'machine', 'invention'],
+  pirate_ship_deck: ['pirate', 'ship', 'navy', 'ocean', 'sea', 'cannon', 'cannonball', 'frigate', 'deck', 'sailor', 'fort', 'coastal', 'barrel'],
 };
 
 export function presetToSceneTheme(presetId) {
@@ -131,6 +138,7 @@ export function presetToSceneTheme(presetId) {
     case 'countryside_river_bridge': return 'countryside_river_bridge';
     case 'castle_courtyard': return 'castle';
     case 'workshop_lab': return 'workshop';
+    case 'pirate_ship_deck': return 'ocean_ship';
     default: return 'town_day';
   }
 }
@@ -261,6 +269,7 @@ export async function preloadSetModels(setSpecsOrIds = [], manifestOverride = nu
               const sceneRoot = gltf?.scene || new THREE.Group();
               applyMutedToonMaterials(sceneRoot);
               glbTemplateCache.set(id, sceneRoot);
+              modelsLoadVersion += 1;
               resolve(sceneRoot);
             },
             undefined,
@@ -325,6 +334,7 @@ export function cullSightLineObstructions(group, cameraPos, targetPos = [0, 1.4,
   let culled = 0;
   for (const child of [...(group.children || [])]) {
     if (child?.userData?.isGround) continue;
+    child.visible = true;
     const p = child.position;
     if (!p) continue;
     const toObj = p.clone().sub(camV);
@@ -452,7 +462,7 @@ export function buildSet(setSpec, options = {}) {
 
   const group = new THREE.Group();
   const groundMat = new THREE.MeshToonMaterial({
-    color: muteToToonPalette(spec.ground || '#9ca3af', 'ground'),
+    color: muteToToonPalette(spec.ground || '#64748b', 'ground'),
     gradientMap: getTwoStepToonGradient(),
   });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), groundMat);
@@ -460,6 +470,19 @@ export function buildSet(setSpec, options = {}) {
   ground.receiveShadow = true;
   ground.userData.isGround = true;
   group.add(ground);
+
+  const horizonPath = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.6, 60),
+    new THREE.MeshToonMaterial({
+      color: new THREE.Color(spec.ground || '#64748b').multiplyScalar(0.68),
+      gradientMap: getTwoStepToonGradient(),
+    })
+  );
+  horizonPath.rotation.x = -Math.PI / 2;
+  horizonPath.position.y = 0.008;
+  horizonPath.receiveShadow = true;
+  horizonPath.userData.isGround = true;
+  group.add(horizonPath);
 
   for (const item of Array.isArray(spec.structures) ? spec.structures : []) {
     group.add(instantiateKitObject(item, manifestById));

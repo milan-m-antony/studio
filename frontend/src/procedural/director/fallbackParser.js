@@ -588,16 +588,15 @@ export function detectMetaphorConfigFromPrompt(promptText) {
   const raw = String(promptText || '').trim();
   const p = raw.toLowerCase();
 
-  // Do not hijack multi-scene narrative scripts or action/western/superhero stories into a stickman metaphor layout
-  // unless the user explicitly asks for split-screen / cutaway / chiaroscuro / simply animated.
-  if (
-    /\b(scene\s*1|cowboy|western|outlaw|superman|earthquake|knight|dragon|horse|revolver|saloon|gunslinger)\b/.test(p) &&
-    !/\b(split[\s-]?screen|simply animated|chiaroscuro|cutaway)\b/.test(p)
-  ) {
+  // Do not hijack narrative stories into a stickman metaphor layout unless explicitly requested.
+  const hasExplicitMetaphorTrigger =
+    /\b(split[\s-]?screen|simply animated|chiaroscuro|underwater|giving 120|one more kick|chained swimmer|tunnel.*gold|digging.*gold|fail stairs|tree roots)\b/.test(p);
+
+  if (!hasExplicitMetaphorTrigger) {
     return null;
   }
 
-  const vsMatch = raw.match(/\b([a-z0-9][a-z0-9 '&-]{1,22})\s+(?:vs\.?|versus|over)\s+([a-z0-9][a-z0-9 '&-]{1,22})/i);
+  const vsMatch = raw.match(/\b([a-z0-9][a-z0-9 '&-]{1,22})\s+(?:vs\.?|versus)\s+([a-z0-9][a-z0-9 '&-]{1,22})/i);
   const isMindsetKeywords = /\b(working hard|working smart|consistency|intensity|ego|confidence|boss|leader|grades|doctor|trust the timing|boulder|not worth it|fail stairs|tree roots|cutaway|mindset|discipline|simply animated|chiaroscuro|split screen|split-screen|underwater|giving 120|one more kick|chained swimmer|tunnel.*gold|digging.*gold|pickaxe)\b/.test(p);
 
   if (!vsMatch && !isMindsetKeywords) {

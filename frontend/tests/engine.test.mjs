@@ -105,10 +105,12 @@ import {
   executeResourcePlan,
   forgeCutoutAsset,
   planProductionFromScript,
+  runThinkPlanCreateFixLoop,
   manifestToScenePatch,
   applyIncrementalManifestEdit,
   inspectRenderedFramesQuality,
 } from '../src/procedural/director/productionPlanner.js';
+import { formatChoreographyRagForPrompt } from '../src/procedural/director/creativeMemory.js';
 import { selectAssetsForStory } from '../src/procedural/director/assetSelector.js';
 import { buildStoryPackage, SHOT_TYPES, validateStoryPackage } from '../src/procedural/director/storyPackage.js';
 import * as THREE from 'three';
@@ -346,6 +348,14 @@ assert.equal(hasHeroOverrideInScene2, true, 'heroOverrideAsset SHOULD render in 
     assert.equal(scriptFail.failed, true, 'buildScriptWithAI must fail loudly on cloud error');
     assert.equal(scriptFail.scenes.length, 0, 'buildScriptWithAI must generate zero scenes on cloud error');
     assert.ok(scriptFail.error && scriptFail.error.includes('500') && scriptFail.error.includes('gemini-flash-latest'));
+
+    // Also verify no ReferenceError ("model is not defined") when offline without cloudAi
+    const offlineScriptFail = await buildScriptWithAI(
+      { title: 'Runner Escape', synopsis: 'Runner breaks free.', prompt: 'Runner breaks free', duration: 30 },
+      { timeoutMs: 1500, model: 'llama3.2:3b' }
+    );
+    assert.equal(offlineScriptFail.failed, true);
+    assert.ok(!String(offlineScriptFail.error || '').includes('model is not defined'), 'catch block must never throw ReferenceError: model is not defined');
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -2875,6 +2885,44 @@ ctx.restore();`,
     { allowAiSynthesis: false, modelManifest: [{ id: 'nature_tree_oak', tags: ['nature', 'tree', 'oak'] }] }
   );
   assert.equal(zeroOverlapExec.resolvedByKey.eq_quantum_flux_capacitor.disposition, 'UNRESOLVED');
+}
+
+// Step C: Choreography RAG & Automated Think -> Plan -> Create -> Inspect -> Fix Loop
+{
+  const ragBlock = formatChoreographyRagForPrompt('pirate ship hot shot furnace cutaway barrel powder ironclad', 4);
+  assert.ok(ragBlock.includes('Cutaway') || ragBlock.includes('Ironclad'), 'Choreography RAG must retrieve relevant naval/cutaway patterns');
+
+  const { manifest: loopManifest, loopReport } = await runThinkPlanCreateFixLoop(
+    {
+      title: 'Crazy Cannonballs Pirates Fired',
+      narrationScript: 'Pirates loaded garbage and red-hot iron balls into deck cannons.',
+      duration: 12,
+      scenes: [
+        {
+          scene: 1,
+          start: 0,
+          end: 6,
+          camera: 'blueprint_xray',
+          visualCue: 'Inside the cannon barrel cutaway with wet plug and powder sack',
+          captionText: 'Hot shot needed a wet plug to protect the powder.',
+          blueprintSpec: { kind: 'revolver_five', title: 'Wrong Revolver' },
+        },
+        {
+          scene: 2,
+          start: 6,
+          end: 12,
+          camera: 'wide_establishing',
+          visualCue: 'Pirates on ship deck',
+          captionText: 'Then ironclad plates bounced the flaming rounds.',
+        },
+      ],
+    },
+    { assetCatalog: [], executeGeneration: false }
+  );
+  assert.equal(loopReport.passed, true);
+  assert.ok(loopReport.fixesApplied.length > 0, 'Think-Plan-Create-Fix loop must detect and repair missing setPreset / static zoom / wrong blueprint');
+  assert.ok(loopManifest.sceneShots.every((s) => Boolean(s.setPreset)), 'Every scene must have setPreset after loop');
+  assert.notEqual(loopManifest.sceneShots[0].blueprintSpec?.kind, 'revolver_five', 'Non-gun story must not keep revolver_five blueprint');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');
