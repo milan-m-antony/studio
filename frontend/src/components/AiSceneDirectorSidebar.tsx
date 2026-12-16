@@ -1467,11 +1467,11 @@ export function AiSceneDirectorSidebar({
                             const key = `${msg.id}-${idx}`;
                             const checked = selectedStoryAssetKeys[key] ?? true;
                             return (
-                              <label
+                              <div
                                 key={key}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/70 dark:border-white/10 px-2 py-1 text-[10.5px] cursor-pointer"
+                                className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200/70 dark:border-white/10 px-2 py-1 text-[10.5px]"
                               >
-                                <span className="flex items-center gap-1.5 min-w-0">
+                                <label className="flex items-center gap-1.5 min-w-0 cursor-pointer flex-1">
                                   <input
                                     type="checkbox"
                                     checked={checked}
@@ -1486,11 +1486,22 @@ export function AiSceneDirectorSidebar({
                                   <span className="font-semibold truncate text-zinc-800 dark:text-zinc-100">
                                     {bp.name}
                                   </span>
-                                </span>
-                                <span className="font-mono text-[9.5px] text-cyan-600 dark:text-cyan-300 shrink-0">
-                                  {bp.assetRole}
-                                </span>
-                              </label>
+                                </label>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="font-mono text-[9.5px] text-cyan-600 dark:text-cyan-300">
+                                    {bp.assetRole}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenSandboxWithForge(bp)}
+                                    title="Preview in Sandbox before saving"
+                                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#11131A] px-1.5 py-0.5 text-[9.5px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-[#F5CE4E] hover:text-[#F5CE4E]"
+                                  >
+                                    <Wrench className="h-2.5 w-2.5" />
+                                    Sandbox
+                                  </button>
+                                </div>
+                              </div>
                             );
                           })}
                         </div>

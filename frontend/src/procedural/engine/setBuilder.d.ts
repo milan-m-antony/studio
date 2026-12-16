@@ -43,6 +43,9 @@ export function preloadSetModels(
   setSpecsOrIds: SetSpec | Array<SetSpec | string>,
   manifestOverride?: ModelManifestEntry[] | null
 ): Promise<number>;
+export function registerResolvedModelTemplates(
+  resolvedItems: Record<string, { id?: string; keyword?: string; urlPath?: string }>
+): Promise<number>;
 export function findNearestKitId(unknownIdOrQuery: string, manifest?: ModelManifestEntry[]): string | null;
 export function cullSightLineObstructions(
   group: THREE.Object3D,

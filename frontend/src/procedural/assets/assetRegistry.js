@@ -25,6 +25,7 @@ export const ASSET_CATEGORIES = [
   'Packs & Gear',
   'Lighting',
   'Props',
+  'Sculta 3D',
   'Backgrounds',
   'Worlds',
   'Effects',

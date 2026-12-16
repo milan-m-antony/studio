@@ -946,15 +946,22 @@ export function renderThreeStageFrame({
     if (st.envGroup) {
       st.scene.remove(st.envGroup);
     }
+    const hasExplicitStructures =
+      explicitSetSpec && Array.isArray(explicitSetSpec.structures) && explicitSetSpec.structures.length > 0;
     const useDataDrivenSet =
-      Boolean(explicitSetSpec) ||
+      hasExplicitStructures ||
       sceneTheme === 'western' ||
       sceneTheme === 'city' ||
       sceneTheme === 'city_street' ||
       sceneTheme === 'castle' ||
       sceneTheme === 'forest';
     if (useDataDrivenSet) {
-      const resolvedSpec = explicitSetSpec || getBiomeSetSpec(sceneTheme === 'city_street' ? 'city' : sceneTheme, mood);
+      const baseSpec = getBiomeSetSpec(sceneTheme === 'city_street' ? 'city' : sceneTheme, mood);
+      const resolvedSpec = hasExplicitStructures
+        ? explicitSetSpec
+        : explicitSetSpec
+        ? { ...baseSpec, props: [...(baseSpec.props || []), ...(explicitSetSpec.props || [])] }
+        : baseSpec;
       const builtSet = buildSet(resolvedSpec);
       st.envGroup = builtSet.group;
       st.clouds = [];

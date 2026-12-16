@@ -1153,7 +1153,11 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   // Keep centered 1-3 bold words strictly inside YouTube Shorts safe zone (above bottom 380px, left of right 180px)
   const safeRightX = isPortrait ? W - 184 : W - 40;
   const maxBoxW = isPortrait ? Math.min(W * 0.64, (safeRightX - W * 0.5) * 2) : W * 0.84;
-  const chunkText = chunkWords.join(' ');
+  const chunkText = chunkWords
+    .join(' ')
+    .replace(/([.!?,;:])([A-Za-z0-9])/g, '$1 $2')
+    .replace(/\s+/g, ' ')
+    .trim();
   const lines = wrapCaptionLines(ctx, chunkText, maxBoxW - 28 * scale);
   if (lines.length === 0) {
     ctx.restore();
@@ -1204,7 +1208,10 @@ function drawCaptionsOverlay(ctx, W, H, isPortrait, scale, t, state) {
   }
 
   // Render line word-by-word so the active spoken word pops in Studio Gold (#F5CE4E)
-  const spaceW = Math.max(fontSize * 0.34, typeof ctx.measureText === 'function' ? ctx.measureText(' ').width : fontSize * 0.34);
+  const spaceW = Math.max(
+    fontSize * 0.44,
+    (typeof ctx.measureText === 'function' ? ctx.measureText(' ').width : fontSize * 0.34) * 1.25
+  );
   let globalWordCursor = 0;
   ctx.lineJoin = 'round';
   ctx.lineWidth = Math.max(3, 5.2 * scale);
@@ -3280,7 +3287,7 @@ export function renderAt(
       ctx.restore();
     }
     fallenAnchors = { graspHandWorld: beastAnchors.torsoWorld };
-  } else if (template === 'discovery') {
+  } else if (template === 'discovery' && !isEdutainmentCutout && !useThreeWorld) {
     drawDiscoveryRelic(ctx, targetScreenX, groundY, scale, t, palette);
     if (state.twoFriendsMode) {
       // Second friend walks beside the hero, kneels to inspect, and celebrates together

@@ -152,6 +152,15 @@
       "duration": 0.22,
       "peakDb": -3.0,
       "sampleRate": 48000
+    },
+    "city_ambience": {
+      "filename": "city_ambience.wav",
+      "license": "CC0-1.0 (Studio FFmpeg Procedural)",
+      "source": "Studio Procedural CC0 Synth",
+      "sourceUrl": "",
+      "duration": 0.22,
+      "peakDb": -3.0,
+      "sampleRate": 48000
     }
   }
 }

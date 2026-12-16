@@ -248,6 +248,8 @@ export interface SceneShot {
     | 'airplane_cabin'
     | 'office_courtroom';
   bgAssetId?: string;
+  setPreset?: string;
+  setSpec?: { ground?: string; skyPreset?: string; fogColor?: string; structures?: any[]; props?: any[] };
   visualCue: string;
   captionText: string;
   activeAssetIds?: string[];

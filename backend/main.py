@@ -22,6 +22,12 @@ from audio_service import (
     resolve_sfx_tags,
     synthesize_kokoro_bundle,
 )
+from model_service import (
+    ASSETS_MODELS_DIR,
+    generate_sculta_prop,
+    list_cached_models,
+    resolve_models_and_textures,
+)
 
 EDGE_VOICES = KOKORO_PRESET_VOICES
 
@@ -162,6 +168,72 @@ def api_music_file(filename: str):
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="Music file not found.")
     return FileResponse(str(target))
+
+
+class ModelResolveRequest(BaseModel):
+    keywords: list[str] = []
+    textures: list[str] = []
+    packs: list[str] = []
+    force_refresh: bool = False
+    sculta_codes: dict[str, str] = {}
+    include_svg: bool = True
+
+
+@app.post("/api/models/resolve")
+async def api_models_resolve(req: ModelResolveRequest):
+    try:
+        return await asyncio.to_thread(
+            resolve_models_and_textures,
+            req.keywords,
+            req.textures,
+            req.packs,
+            req.force_refresh,
+            req.sculta_codes,
+            req.include_svg,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+class ScultaGenerateRequest(BaseModel):
+    keyword: str
+    sculta_code: Optional[str] = None
+    include_svg: bool = True
+    force_refresh: bool = False
+
+
+@app.post("/api/models/sculta")
+async def api_models_sculta(req: ScultaGenerateRequest):
+    try:
+        res = await asyncio.to_thread(
+            generate_sculta_prop,
+            req.keyword,
+            req.sculta_code,
+            req.include_svg,
+            req.force_refresh,
+        )
+        if not res:
+            raise HTTPException(status_code=422, detail="Sculta-3D failed to generate a watertight GLB.")
+        return res
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/api/models/list")
+def api_models_list():
+    return list_cached_models()
+
+
+@app.get("/api/models/file/{subpath:path}")
+def api_models_file(subpath: str):
+    base = ASSETS_MODELS_DIR.resolve()
+    target = (base / subpath).resolve()
+    if base not in target.parents or not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Model or texture file not found.")
+    media = "model/gltf-binary" if target.suffix.lower() == ".glb" else None
+    return FileResponse(str(target), media_type=media)
 
 
 class ImageGenerateRequest(BaseModel):

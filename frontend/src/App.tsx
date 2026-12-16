@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowUpRight,
+  Box,
   Cpu,
   Film,
   FolderOpen,
@@ -23,6 +24,7 @@ import type {
   DirectorMode,
 } from './components/AiSceneDirectorSidebar';
 import { StudioSettingsView } from './components/StudioSettingsView';
+import { ScultaStudioView } from './components/ScultaStudioView';
 import { VideoGalleryView } from './components/VideoGalleryView';
 import {
   getAiRuntimeStatus,
@@ -55,7 +57,7 @@ import {
 import type { StudioSettings } from './types';
 
 type ThemeMode = 'light' | 'dark';
-type StudioTab = 'stage' | 'library' | 'sandbox' | 'settings' | 'gallery';
+type StudioTab = 'stage' | 'library' | 'sandbox' | 'sculta' | 'settings' | 'gallery';
 
 const SETTINGS_STORAGE_KEY = 'studio_settings_v1';
 
@@ -371,6 +373,7 @@ export function App() {
                 stage: 'Stage: Preview, timeline scrubber, AI Director & MP4 export',
                 library: 'Library: Folder-Card asset manager with scene toggles',
                 sandbox: 'Sandbox: Pose dummy tester & raw <canvas> paste editor',
+                sculta: 'Sculta 3D Studio: watertight .glb & .svg blueprints',
                 settings: 'Settings: Ollama URL, render defaults & asset backup',
                 gallery: 'Gallery: View, play, download, or delete exported MP4 videos',
               };
@@ -645,7 +648,7 @@ export function App() {
         )}
 
         {/* Main Stage / Library / Sandbox / Settings */}
-        <main className={`relative z-10 flex-1 min-h-0 overflow-hidden select-text flex flex-col ${hideBottomDock ? 'px-2 py-1.5' : 'px-2 sm:px-3 py-2'}`}>
+        <main className={`relative z-10 flex-1 min-h-0 ${tab === 'sculta' ? 'overflow-y-auto' : 'overflow-hidden'} select-text flex flex-col ${hideBottomDock ? 'px-2 py-1.5' : 'px-2 sm:px-3 py-2'}`}>
           <div className={`flex-1 min-h-0 flex flex-col w-full mx-auto ${tab === 'stage' ? 'max-w-none' : 'max-w-[1440px]'}`}>
             {tab === 'stage' && (
               <ProceduralStage
@@ -737,6 +740,53 @@ export function App() {
                   );
                 }}
                 onCatalogUpdated={(nextCat) => setAssetCatalog(nextCat)}
+              />
+            )}
+
+            {tab === 'sculta' && (
+              <ScultaStudioView
+                settings={settings}
+                onBackToStage={() => setTab('stage')}
+                onSaveToLibrary={(item) => {
+                  const title = item.keyword
+                    .split(/\s+/)
+                    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+                    .join(' ');
+                  const drawCode = [
+                    `// @name: ${title} (Sculta 3D)`,
+                    `// @actions: Idle`,
+                    `// @anchor: groundWorld`,
+                    `const s = (typeof scale === 'number' && scale > 0) ? scale : 1;`,
+                    `ctx.save();`,
+                    `ctx.fillStyle = '#334155';`,
+                    `ctx.strokeStyle = '#1c1917';`,
+                    `ctx.lineWidth = 4 * s;`,
+                    `ctx.beginPath();`,
+                    `ctx.roundRect(-24 * s, -32 * s, 48 * s, 32 * s, 6 * s);`,
+                    `ctx.fill();`,
+                    `ctx.stroke();`,
+                    `ctx.fillStyle = '#f5ce4e';`,
+                    `ctx.font = \`bold \${Math.round(9 * s)}px sans-serif\`;`,
+                    `ctx.textAlign = 'center';`,
+                    `ctx.fillText('3D GLB', 0, -12 * s);`,
+                    `ctx.restore();`,
+                  ].join('\n');
+                  saveCustomAsset({
+                    isCustom: true,
+                    name: `${title} (Sculta 3D)`,
+                    assetRole: 'equipment',
+                    category: 'Sculta 3D',
+                    subCategory: 'Sculta 3D GLB',
+                    tags: ['sculta', '3d_glb', item.id, ...item.keyword.toLowerCase().split(/\s+/)],
+                    gripType: 'prop',
+                    anchor: 'groundWorld',
+                    supportedActions: ['Idle'],
+                    description: `Watertight Sculta 3D GLB (${item.urlPath})`,
+                    transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
+                    drawCode,
+                  });
+                  setAssetCatalog(getAssetCatalog());
+                }}
               />
             )}
 
@@ -873,6 +923,16 @@ export function App() {
                 className={dockIconClass(tab === 'settings' && settingsSection === 'engine')}
               >
                 <Settings className="h-4 w-4" />
+              </button>
+            </WarmTooltip>
+            <WarmTooltip content="Sculta 3D (.glb + .svg Blueprint Studio)" side="top">
+              <button
+                type="button"
+                onClick={() => setTab('sculta')}
+                aria-label="Sculta 3D Studio"
+                className={dockIconClass(tab === 'sculta')}
+              >
+                <Box className="h-4 w-4" />
               </button>
             </WarmTooltip>
           </div>

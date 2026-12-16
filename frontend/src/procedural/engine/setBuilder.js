@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { rankCandidatesForRequirement } from '../director/assetSelector.js';
+import { applyInvertedHullOutline, loadAndNormalizeGlb, normalizeModelQuery, normalizeResolvedModel } from './modelResolver.js';
 
 let cachedManifest = null;
 let manifestLoadPromise = null;
@@ -268,6 +269,7 @@ export async function preloadSetModels(setSpecsOrIds = [], manifestOverride = nu
             (gltf) => {
               const sceneRoot = gltf?.scene || new THREE.Group();
               applyMutedToonMaterials(sceneRoot);
+              normalizeResolvedModel(sceneRoot, { normalizeScale: false, applyOutline: true });
               glbTemplateCache.set(id, sceneRoot);
               modelsLoadVersion += 1;
               resolve(sceneRoot);
@@ -283,6 +285,33 @@ export async function preloadSetModels(setSpecsOrIds = [], manifestOverride = nu
     })
   );
   return loaded;
+}
+
+/**
+ * Loads & registers dynamically resolved CC0 / Poly-Pizza `.glb` models into `glbTemplateCache`
+ * with `#1c1917` Inverted-Hull comic outlines and `y = 0` ground anchoring.
+ * @param {Record<string, { id?: string, keyword?: string, urlPath?: string }>} resolvedItems
+ * @returns {Promise<number>}
+ */
+export async function registerResolvedModelTemplates(resolvedItems) {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return 0;
+  if (!resolvedItems || typeof resolvedItems !== 'object') return 0;
+  let loadedCount = 0;
+  await Promise.all(
+    Object.entries(resolvedItems).map(async ([kw, meta]) => {
+      if (!meta?.urlPath) return;
+      const tpl = await loadAndNormalizeGlb(meta.urlPath, { normalizeScale: true, applyOutline: true });
+      if (!tpl) return;
+      const idKey = String(meta.id || '').trim();
+      const kwKey = normalizeModelQuery(meta.keyword || kw);
+      if (idKey) glbTemplateCache.set(idKey, tpl);
+      if (kwKey) glbTemplateCache.set(kwKey, tpl);
+      if (kw) glbTemplateCache.set(String(kw).trim(), tpl);
+      loadedCount += 1;
+    })
+  );
+  if (loadedCount > 0) modelsLoadVersion += 1;
+  return loadedCount;
 }
 
 export function findNearestKitId(unknownIdOrQuery, manifest = getModelManifestSync()) {
@@ -444,6 +473,9 @@ function instantiateKitObject(item, manifestById) {
         gradientMap: getTwoStepToonGradient(),
       })
     );
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    applyInvertedHullOutline(obj);
     obj.position.y = h * 0.5;
   }
   const pos = Array.isArray(item?.pos) ? item.pos : [0, 0, 0];

@@ -67,6 +67,17 @@ import {
 } from '../src/procedural/director/validateStoryboard.js';
 import { extractStoryboardSfxCues, normalizeSfxTag } from '../src/procedural/engine/sfxResolver.js';
 import {
+  COMIC_OUTLINE_HEX,
+  applyInvertedHullOutline,
+  extractStoryboardModelNeeds,
+  formatCreditsAttributionLine,
+  isMechanicalPropKeyword,
+  normalizeModelQuery,
+  normalizeResolvedModel,
+  prioritizeModelCandidates,
+  resolveStoryboardModels,
+} from '../src/procedural/engine/modelResolver.js';
+import {
   analyzeExportFrameLumaSeq,
   analyzeMixedAudioLevels,
 } from '../src/procedural/export/mp4Exporter.js';
@@ -2923,6 +2934,74 @@ ctx.restore();`,
   assert.ok(loopReport.fixesApplied.length > 0, 'Think-Plan-Create-Fix loop must detect and repair missing setPreset / static zoom / wrong blueprint');
   assert.ok(loopManifest.sceneShots.every((s) => Boolean(s.setPreset)), 'Every scene must have setPreset after loop');
   assert.notEqual(loopManifest.sceneShots[0].blueprintSpec?.kind, 'revolver_five', 'Non-gun story must not keep revolver_five blueprint');
+}
+
+// 3D .glb Model Resolver (`modelResolver.js`): Zero-Key CC0 Core, Poly Pizza Priority/Credits, & Inverted-Hull Outlines
+{
+  assert.equal(normalizeModelQuery('Wooden Barrel!'), 'wooden_barrel');
+
+  const needs = extractStoryboardModelNeeds({
+    title: 'Pirates Fired Brick Furnace Cannonballs',
+    narrationScript: 'On a wooden ship deck near a stone castle fort, pirates rolled a barrel.',
+    neededAssets: [{ assetRole: 'equipment', name: 'Cannon' }],
+    sceneShots: [{ scene: 1, setSpec: { props: [{ kit: 'wooden_crate' }] } }],
+  });
+  assert.ok(needs.packs.includes('pirate_kit') && needs.packs.includes('castle_kit'), 'Must infer Kenney CC0 packs');
+  assert.ok(needs.textures.includes('wood') && needs.textures.includes('brick'), 'Must infer Poly Haven texture queries');
+  assert.ok(needs.keywords.includes('Cannon') && needs.keywords.includes('wooden crate'), 'Must extract prop keywords');
+  assert.equal(isMechanicalPropKeyword('bent rifle barrel'), true);
+  assert.equal(isMechanicalPropKeyword('manhole cover'), true);
+  const mechNeeds = extractStoryboardModelNeeds({
+    title: 'Hot Shot Furnace & Airplane Window',
+    narrationScript: 'A foaming beer mug beside a manhole cover and bent rifle barrel.',
+  });
+  assert.ok(mechNeeds.keywords.includes('furnace') && mechNeeds.keywords.includes('mug') && mechNeeds.keywords.includes('manhole cover'));
+
+  const ranked = prioritizeModelCandidates([
+    { Title: 'Crate BY', Licence: 'CC-BY 4.0', 'Tri Count': 120 },
+    { Title: 'Crate CC0 High', Licence: 'CC0 1.0', 'Tri Count': 900 },
+    { Title: 'Crate CC0 Low', Licence: 'CC0 1.0', 'Tri Count': 180 },
+  ]);
+  assert.equal(ranked[0].Title, 'Crate CC0 Low', 'Must prioritize CC0 models and lower tri count');
+
+  assert.equal(
+    formatCreditsAttributionLine({ title: 'Crate', author: 'Alice', license: 'CC0 1.0', sourceUrl: 'https://poly.pizza/m/1' }),
+    null,
+    'CC0 models must not generate CC-BY attribution lines'
+  );
+  assert.equal(
+    formatCreditsAttributionLine({ title: 'Crate', author: 'Alice', license: 'CC-BY 4.0', sourceUrl: 'https://poly.pizza/m/1' }),
+    '"Crate" by Alice (CC-BY 4.0) - https://poly.pizza/m/1',
+    'CC-BY models must format credits.txt attribution line'
+  );
+
+  // Auto-normalize scale, ground anchor (y = 0), shadows, and #1c1917 Inverted-Hull outline
+  const testGroup = new THREE.Group();
+  const boxMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(2, 4, 2),
+    new THREE.MeshStandardMaterial({ color: 0xffffff })
+  );
+  boxMesh.position.set(3, 5, -2);
+  testGroup.add(boxMesh);
+
+  normalizeResolvedModel(testGroup, { targetHeightM: 2.0, outlineScale: 1.04 });
+  testGroup.updateMatrixWorld(true);
+  const normBox = new THREE.Box3().setFromObject(testGroup);
+  assert.ok(Math.abs(normBox.min.y) < 0.05, `Ground anchor must sit at y = 0 (got min.y=${normBox.min.y})`);
+  assert.equal(boxMesh.castShadow, true);
+  assert.equal(boxMesh.receiveShadow, true);
+  const hullChild = boxMesh.children.find((c) => c.userData?.isOutline);
+  assert.ok(hullChild, 'Must attach Inverted-Hull comic outline child');
+  assert.equal(hullChild.material.side, THREE.BackSide);
+  assert.equal(hullChild.material.color.getHex(), COMIC_OUTLINE_HEX);
+  assert.equal(hullChild.castShadow, false);
+  // Idempotency check
+  applyInvertedHullOutline(testGroup);
+  assert.equal(boxMesh.children.filter((c) => c.userData?.isOutline).length, 1, 'Outline must be idempotent');
+
+  // Node-safe resolver call
+  const nodeRes = await resolveStoryboardModels({ title: 'Castle Bridge', narrationScript: 'Stone bridge' });
+  assert.ok(Array.isArray(nodeRes.queries) && typeof nodeRes.items === 'object');
 }
 
 console.log('ALL STUDIO ENGINE TESTS PASSED');

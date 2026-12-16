@@ -87,8 +87,9 @@ import {
   validateSceneContinuity,
   type MusicStyleId,
   type ProceduralSceneState,
-  type StoryLayoutId,
 } from '../procedural/state/sceneState.js';
+import { normalizeModelQuery, resolveStoryboardModels } from '../procedural/engine/modelResolver.js';
+import { registerResolvedModelTemplates } from '../procedural/engine/setBuilder.js';
 import type { StudioSettings } from '../types';
 import {
   AiSceneDirectorSidebar,
@@ -2154,6 +2155,46 @@ export function ProceduralStage({
       for (const id of productionManifest.enabledAssetIds || []) {
         combinedAssetIds.add(id);
       }
+
+      // Resolve & cache free CC0 3D .glb props & Poly Haven textures via backend modelResolver
+      try {
+        const modelRes = await resolveStoryboardModels(
+          {
+            title: scriptPlan.title,
+            sceneTheme: scriptPlan.sceneTheme,
+            narrationScript: spokenNarration,
+            neededAssets: scriptPlan.neededAssets,
+            sceneShots: productionManifest.sceneShots || scaledShotsBase || scriptPlan.scenes || [],
+          },
+          { cloudAi: synthCloudCfg, includeSvg: true }
+        );
+        if (modelRes?.items && Object.keys(modelRes.items).length > 0) {
+          await registerResolvedModelTemplates(modelRes.items);
+          const resolvedEntries = Object.entries(modelRes.items);
+          for (const sh of productionManifest.sceneShots || []) {
+            if (!sh) continue;
+            const shTxt = `${sh.visualCue || ''} ${sh.action || ''} ${sh.captionText || ''}`.toLowerCase();
+            const matchingKits = resolvedEntries
+              .filter(([kw]) => shTxt.includes(String(kw).toLowerCase()))
+              .map(([kw, meta]) => meta?.id || normalizeModelQuery(kw))
+              .filter(Boolean);
+            if (matchingKits.length > 0) {
+              if (!sh.setSpec || typeof sh.setSpec !== 'object') {
+                sh.setSpec = getBiomeSetSpec(sh.bgTheme || scriptPlan.sceneTheme || 'city', scriptPlan.mood || 'day');
+              }
+              const existingProps = Array.isArray(sh.setSpec.props) ? sh.setSpec.props : [];
+              matchingKits.slice(0, 3).forEach((kitId, idx) => {
+                if (!existingProps.some((p: { kit?: string }) => p?.kit === kitId)) {
+                  existingProps.push({ kit: kitId, pos: [(idx - 1) * 2.2, 0, -3.4], rotY: idx * 0.4, scale: 1 });
+                }
+              });
+              sh.setSpec.props = existingProps;
+            }
+          }
+        }
+      } catch {
+        // Offline/fallback continues cleanly with local manifest GLBs
+      }
       const catalogById = new Map(expandedCatalog.map((a) => [a.id, a]));
       // Keep Cutout stories purely in the Lit 3D + Bean Puppet style without leaking unrelated backdrops/companions
       for (const id of Array.from(combinedAssetIds)) {
@@ -2313,21 +2354,21 @@ export function ProceduralStage({
         storyTitle: scriptPlan.title,
         storyTemplate: scriptPlan.template,
         sceneTheme: resolvedStageTheme,
-        storyLayout: scriptPlan.storyLayout || 'standard',
+        storyLayout: 'standard',
         visualStyle:
           automation.visualStyle && automation.visualStyle !== 'auto'
             ? automation.visualStyle
-            : scriptPlan.visualStyle || sceneState.visualStyle || 'auto',
+            : scriptPlan.visualStyle || 'edutainment_cutout',
         storyStageCode: resolvedStageCode,
         endingQuote: resolvedEndingQuote,
-        chiaroscuroMode: Boolean(scriptPlan.chiaroscuroMode || (scriptPlan.storyLayout && scriptPlan.storyLayout !== 'standard')),
-        leftLabel: scriptPlan.leftLabel || '',
-        rightLabel: scriptPlan.rightLabel || '',
-        metaphorTheme: scriptPlan.metaphorTheme || 'auto',
+        chiaroscuroMode: false,
+        leftLabel: '',
+        rightLabel: '',
+        metaphorTheme: 'auto',
         musicStyle: scriptPlan.musicStyle || 'auto',
         speechBubbles: automation.enableSpeechBubbles ? (scriptPlan.speechBubbles || []) : [],
         timelapseCounter: scriptPlan.timelapseCounter,
-        skinId: scriptPlan.chiaroscuroMode ? 'luminescent_minimal' : sceneState.skinId,
+        skinId: 'default',
         fps: resolvedFps,
         mood: scriptPlan.mood,
         orientation: scriptPlan.orientation,
@@ -3523,88 +3564,28 @@ export function ProceduralStage({
               );
             })()}
 
-            {/* Chiaroscuro Metaphor Layout + Animation-Matched CC0 Music */}
+            {/* Copyright-Free Music Profile */}
             <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-2.5 space-y-2">
               <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                <span>Chiaroscuro Layout &amp; Music</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextCh = !sceneState.chiaroscuroMode;
-                    sfxRef.current?.playWheelToggle(nextCh);
-                    onPatchScene({
-                      chiaroscuroMode: nextCh,
-                      skinId: nextCh ? 'luminescent_minimal' : 'default',
-                    });
-                  }}
-                  className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold border transition-colors ${
-                    sceneState.chiaroscuroMode
-                      ? 'border-[#F5CE4E] bg-[#F5CE4E]/20 text-amber-600 dark:text-[#F5CE4E]'
-                      : 'border-zinc-200 dark:border-white/15 text-zinc-500'
-                  }`}
-                >
-                  {sceneState.chiaroscuroMode ? 'Minimal Glow ✓' : 'Minimal Glow'}
-                </button>
+                <span>CC0 Music Profile</span>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <select
-                  aria-label="Story Spatial Layout"
-                  disabled={isExporting}
-                  value={sceneState.storyLayout || 'standard'}
-                  onChange={(e) => {
-                    const val = e.target.value as StoryLayoutId;
-                    sfxRef.current?.playActionTick();
-                    onPatchScene({
-                      storyLayout: val,
-                      chiaroscuroMode: val !== 'standard' ? true : sceneState.chiaroscuroMode,
-                      skinId: val !== 'standard' ? 'luminescent_minimal' : sceneState.skinId,
-                    });
-                  }}
-                  className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                >
-                  <option value="standard">Standard Stage</option>
-                  <option value="split_lr">Split Left / Right</option>
-                  <option value="split_tb">Split Top / Bottom (VS)</option>
-                  <option value="incline_climb">Incline Climb (Boulder / FAIL)</option>
-                  <option value="cutaway_roots">Cutaway Roots</option>
-                  <option value="interior_comic">Interior Comic / Court</option>
-                </select>
-                <select
-                  aria-label="Copyright-Free Music Profile"
-                  disabled={isExporting}
-                  value={sceneState.musicStyle || 'auto'}
-                  onChange={(e) => {
-                    sfxRef.current?.playActionTick();
-                    onPatchScene({ musicStyle: e.target.value as MusicStyleId }, false);
-                  }}
-                  className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                >
-                  <option value="auto">Music: Auto (Animation)</option>
-                  {Object.values(OPEN_CC0_AUDIO_PROFILES).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label.replace(' (CC0)', '')}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {sceneState.storyLayout && sceneState.storyLayout !== 'standard' && (
-                <div className="grid grid-cols-2 gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="Left / Top Label"
-                    value={sceneState.leftLabel || ''}
-                    onChange={(e) => onPatchScene({ leftLabel: e.target.value }, false)}
-                    className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-mono text-zinc-800 dark:text-zinc-100"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Right / Bottom Label"
-                    value={sceneState.rightLabel || ''}
-                    onChange={(e) => onPatchScene({ rightLabel: e.target.value }, false)}
-                    className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-mono text-zinc-800 dark:text-zinc-100"
-                  />
-                </div>
-              )}
+              <select
+                aria-label="Copyright-Free Music Profile"
+                disabled={isExporting}
+                value={sceneState.musicStyle || 'auto'}
+                onChange={(e) => {
+                  sfxRef.current?.playActionTick();
+                  onPatchScene({ musicStyle: e.target.value as MusicStyleId }, false);
+                }}
+                className="w-full rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+              >
+                <option value="auto">Music: Auto (Animation)</option>
+                {Object.values(OPEN_CC0_AUDIO_PROFILES).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label.replace(' (CC0)', '')}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Multi-Angle Puppet Controls (4 Viewing Angles + Modular Wardrobe) */}

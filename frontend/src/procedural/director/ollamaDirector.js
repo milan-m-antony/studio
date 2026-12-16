@@ -1909,7 +1909,7 @@ export async function proposeStoryWithAI(prompt, currentState, options = {}) {
       relevantCatalogAssets.length > 0
         ? `ASSET MATCH RULE: Only pick matching IDs from this story-relevant list (leave [] if using default Multi-Angle Bean Puppets): ${relevantCatalogAssets.map((a) => `${a.id} (${a.name})`).join(', ')}`
         : 'ASSET MATCH RULE: Return suggestedAssetIds: [] so Studio uses Multi-Angle Bean Puppets & Lit 3D sets automatically.',
-      'Return valid JSON matching { title, synopsis, template, sceneTheme, storyLayout, metaphorTheme, chiaroscuroMode, leftLabel, rightLabel, musicStyle, mood, fps, orientation, duration, suggestedAssetIds, reply }.',
+      'Return valid JSON matching { title, synopsis, template, sceneTheme, musicStyle, mood, fps, orientation, duration, suggestedAssetIds, reply }.',
     ].join('\n');
 
     const parsed = await callOllamaStructured(
