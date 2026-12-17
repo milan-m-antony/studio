@@ -269,8 +269,10 @@ export function buildAssetChatPrompt({
       'addCylinder(x,y,z, rTop,rBot,h, hex, glow=0), addCone(x,y,z, r,h, hex, glow=0),',
       'addTorus(x,y,z, r,tube, hex, glow=0), addCapsule(x,y,z, r,len, hex, glow=0),',
       'addPoly([[x0,y0],...], depth, z, hex, glow=0)',
-      '- Floor center is (0, 0, 0), Y+ is UP (~0.8m-1.6m tall). Add all meshes to `root`.',
-      '- Declare `// @actions: Idle, ...` and optionally `return (time, act) => { ... };` for 60 FPS live animation.',
+      '- Include header metadata (`// @name:`, `// @category:`, `// @tags:`, `// @description:`, `// @actions: Idle, ...`) and organize into separate builder functions returning named THREE.Group partitions (`part.name`, `part.userData.partition`) attached to `root`.',
+      '- Floor center is (0, 0, 0), Y+ is UP (~0.8m-1.6m tall), visible bottom flush at y=0, readable from ISO/Front/Side/Top angles.',
+      '- Use THREE.MeshStandardMaterial with roughness/metalness so Studio procedural Wood/Stone/Steel/Gold PBR textures & comic outlines apply cleanly.',
+      '- Declare `// @actions: Idle, ...` and optionally `return (time, act) => { ... };` (keep hidden projectiles `visible = false` in Idle).',
       '- Output ONLY raw executable JS (no markdown code fences or prose).',
     ]
       .filter(Boolean)

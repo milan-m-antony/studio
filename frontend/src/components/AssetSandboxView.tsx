@@ -52,6 +52,7 @@ import {
   createCustomFolder,
   extractActionsFromDrawCode,
   getFolderStructure,
+  getRagReferenceAssetIds,
   PUPPET_ACTION_GROUPS,
   PUPPET_ACTION_LIBRARY,
   PUPPET_BEARD_PRESETS,
@@ -444,9 +445,22 @@ export function AssetSandboxView({
         // ignore invalid draft
       }
     }
-    const defaultSeed = findRoleSeedAsset('equipment', catalog);
+    const defaultSeed =
+      (() => {
+        const starredIds = new Set(getRagReferenceAssetIds());
+        const twoD = catalog.filter(
+          (a) => a.assetDimension !== '3d' && a.assetType !== 'three3d' && !a.drawCode3D
+        );
+        return (
+          twoD.find((a) => starredIds.has(a.id) && /dragon/i.test(`${a.name} ${(a.tags || []).join(' ')}`)) ||
+          twoD.find((a) => starredIds.has(a.id)) ||
+          twoD.find((a) => /dragon/i.test(a.name)) ||
+          findRoleSeedAsset('character', catalog) ||
+          findRoleSeedAsset('equipment', catalog)
+        );
+      })();
     if (defaultSeed) {
-      loadSeedAssetIntoEditor(defaultSeed, 'equipment');
+      loadSeedAssetIntoEditor(defaultSeed, defaultSeed.assetRole || 'character');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialAsset]);
@@ -490,6 +504,8 @@ export function AssetSandboxView({
   const handleStartNewAsset = () => {
     const tpl = ROLE_TEMPLATES[assetRole];
     setIsBlankNewAsset(true);
+    setComposerMode(false);
+    setRightPanelTab('editor');
     setEditingId('');
     setBuiltInKind(undefined);
     setHideDummy(true);
@@ -991,7 +1007,7 @@ export function AssetSandboxView({
         recoilPulse: recoilRef.current,
         skinId: activeSkinId,
         showAnchors,
-        hideDummy,
+        hideDummy: rightPanelTab === 'rig' ? false : hideDummy,
         hasHat: testHat,
         hasScarf: testScarf,
         hasBackpack: testBackpack,
@@ -1010,7 +1026,7 @@ export function AssetSandboxView({
         customHipAssetId: sandboxCustomHipId,
         customHandAssetId: sandboxCustomHandId,
         catalog,
-        previewAsset,
+        previewAsset: rightPanelTab === 'rig' ? null : previewAsset,
         silhouetteMode: sandboxSilhouette,
         accentColor: '#ef4444',
         rimLightEnabled: sandboxWarmLight,
@@ -1135,6 +1151,18 @@ export function AssetSandboxView({
 
   const handleSave = () => {
     setSaveNotice('');
+    if (!name.trim()) {
+      setSaveNotice('Enter an Asset Name before saving.');
+      return;
+    }
+    if (!builtInKind && !drawCode.trim() && !(assetRole === 'character' && composerMode)) {
+      setSaveNotice('Cannot save an empty asset. Generate, write code, or upload an image first.');
+      return;
+    }
+    if (codeError) {
+      setSaveNotice('Fix the code error before saving.');
+      return;
+    }
     try {
       if (category.trim()) {
         createCustomFolder(category.trim(), subCategory.trim() || 'General');
@@ -1228,8 +1256,12 @@ export function AssetSandboxView({
     },
     det?: UploadedImageDetection | null
   ) => {
+    const nextRole = (forged.assetRole as AssetRole) || det?.assetRole || assetRole;
     setBuiltInKind(undefined);
-    setAssetRole((forged.assetRole as AssetRole) || det?.assetRole || assetRole);
+    setComposerMode(false);
+    setRightPanelTab('editor');
+    setHideDummy(nextRole !== 'equipment');
+    setAssetRole(nextRole);
     if (forged.name) setName(forged.name);
     if (forged.category) setCategory(forged.category);
     if (forged.subCategory) setSubCategory(forged.subCategory);
@@ -2211,10 +2243,14 @@ export function AssetSandboxView({
                 type="submit"
                 disabled={visionStage !== 'idle' || (!visionPromptNote.trim() && !visionImage)}
                 aria-label="Apply AI Edit or Generate"
-                className="inline-flex items-center gap-1 rounded-xl bg-[#0A0B0E] dark:bg-[#F5CE4E] px-2.5 py-1.5 text-[11px] font-bold text-white dark:text-[#0A0B0E] hover:opacity-90 disabled:opacity-45 shrink-0"
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold hover:opacity-90 disabled:opacity-45 shrink-0 ${
+                  drawCode.trim()
+                    ? 'border border-sky-400/50 bg-sky-500/15 text-sky-300'
+                    : 'bg-[#0A0B0E] dark:bg-[#F5CE4E] text-white dark:text-[#0A0B0E]'
+                }`}
               >
-                <Send className="h-3 w-3" />
-                <span>{drawCode.trim() ? 'Apply' : 'Generate'}</span>
+                {drawCode.trim() ? <Wrench className="h-3 w-3" /> : <Send className="h-3 w-3" />}
+                <span>{drawCode.trim() ? 'Edit (Patch)' : 'Generate'}</span>
               </button>
             </form>
 

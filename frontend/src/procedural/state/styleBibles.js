@@ -427,3 +427,38 @@ export function getStyleBible(styleSkillId = DEFAULT_STYLE_SKILL_ID) {
   );
   return byShort || STYLE_BIBLES[DEFAULT_STYLE_SKILL_ID];
 }
+
+/**
+ * Automatically selects the best-fitting Style Bible from the 16 installed All-Skills
+ * based on story/script keywords. Falls back to DEFAULT_STYLE_SKILL_ID.
+ * @param {string} [text]
+ */
+export function inferBestStyleForScript(text = '') {
+  const s = String(text || '').toLowerCase();
+  if (!s.trim()) return STYLE_BIBLES[DEFAULT_STYLE_SKILL_ID];
+
+  const rules = [
+    [/\b(cook|cooking|ramen|soup|kitchen|recipe|asmr|monsoon|tea|bakery|noodle|food)\b/, 'video-ghibli-anime-cooking-asmr'],
+    [/\b(myth|folklore|legend|ramayana|mahabharata|temple|shadow puppet|folk|ancient god|demon)\b/, 'video-mythic-shadow-puppet-theater'],
+    [/\b(paradox|probability|math|riddle|puzzle|monty hall|birthday|infinite|logic)\b/, 'video-all-answers-science-paradox'],
+    [/\b(crime|heist|murder|detective|investigation|spy|mystery|secret|missing|dossier|noir)\b/, 'video-fern-3d-noir-documentary'],
+    [/\b(engine|gear|turbine|piston|clockwork|reactor|cutaway|inside a|how .* works|mechanism)\b/, 'video-engineered-within-3d-cutaway'],
+    [/\b(bridge|dam|tunnel|crane|transformer|substation|civil|grid|electricity|voltage|hydraulic)\b/, 'video-three-d-series-civil-physics'],
+    [/\b(human body|what happens if|organ|bone|surgery|venom|poison|bite|parasite|virus|physics)\b/, 'video-zack-d-3d-explainer'],
+    [/\b(clay|claymation|stop.?motion|plasticine)\b/, 'video-guldies-claymation-stopmotion'],
+    [/\b(roblox|blocky|minecraft|faction|kingdom|guild|server|town war)\b/, 'video-pixelatepast-blocky-storytime'],
+    [/\b(whiteboard|doodle|marker|gravity|quantum|atom|relativity|magnet)\b/, 'video-minutephysics-whiteboard-doodle'],
+    [/\b(border|country|flag|voting|election|airline|time zone|map|nation|essay)\b/, 'video-cgp-grey-stickman-essay'],
+    [/\b(news|economy|housing|media|journalism|policy|market|inflation|chart)\b/, 'video-vox-editorial-explainer'],
+    [/\b(tier list|ranking|types of|every .* explained|meme|wojak|listicle|top \d+)\b/, 'video-paint-explainer-comic-listicle'],
+    [/\b(rubber.?hose|cartoon|slapstick|dance|musical|retro|arcade)\b/, 'video-aimkid-rubber-hose-cartoon'],
+    [/\b(true story|expedition|survivor|shipwreck|historical|ww2|19th century|archive)\b/, 'video-zelva-25d-parallax-story'],
+  ];
+
+  for (const [rx, id] of rules) {
+    if (rx.test(s) && STYLE_BIBLES[id]) {
+      return STYLE_BIBLES[id];
+    }
+  }
+  return STYLE_BIBLES[DEFAULT_STYLE_SKILL_ID];
+}

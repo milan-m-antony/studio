@@ -15,6 +15,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { buildSet, cullSightLineObstructions, getBiomeSetSpec, getModelsLoadVersion } from './setBuilder.js';
+import { getCachedGlbTemplate, loadAndNormalizeGlb } from './modelResolver.js';
 import { getStyleBible } from '../state/styleBibles.js';
 
 const NOINK_LAYER = 1;
@@ -177,6 +178,9 @@ function buildSculptedCloud3D(group, x, y, z, scale = 1, tint = 0xfef3c7, isBloc
 function buildBiomeEnvironmentGroup(themeKey, moodKey, renderMode = 'toon_ink_3d') {
   const isBlockyWorld = renderMode === 'blocky_3d';
   const isClayWorld = renderMode === 'clay_3d';
+  const isCutawayWorld = renderMode === 'cutaway_3d';
+  const isPbrWorld = renderMode === 'pbr_3d';
+  const isCivilWorld = renderMode === 'civil_3d';
   const envGroup = new THREE.Group();
   const clouds = [];
   const isNight = moodKey === 'horror' || moodKey === 'rainy_streetlamp' || themeKey === 'cosmic';
@@ -574,6 +578,67 @@ function buildBiomeEnvironmentGroup(themeKey, moodKey, renderMode = 'toon_ink_3d
     });
   }
 
+  // Style-distinct 3D set overlays so EngineeredWithin / Zack D. / Three D Series look unmistakably different
+  if (isCutawayWorld) {
+    ground.material = new THREE.MeshStandardMaterial({ color: '#090d16', roughness: 0.78, metalness: 0.2 });
+    const grid = new THREE.GridHelper(32, 32, '#38bdf8', '#1e293b');
+    grid.position.y = 0.015;
+    envGroup.add(grid);
+
+    const shellGeo = new THREE.CylinderGeometry(2.2, 2.2, 3.4, 24, 1, true, 0, Math.PI * 1.25);
+    const shellMat = new THREE.MeshPhysicalMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.14,
+      roughness: 0.2,
+      side: THREE.DoubleSide,
+    });
+    const shell = new THREE.Mesh(shellGeo, shellMat);
+    shell.position.set(0, 1.8, -3.4);
+    envGroup.add(shell);
+
+    const coreMat = new THREE.MeshStandardMaterial({
+      color: '#f97316',
+      emissive: '#fb923c',
+      emissiveIntensity: 0.65,
+      metalness: 0.6,
+      roughness: 0.3,
+    });
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 2.6, 18), coreMat);
+    core.position.set(0, 1.65, -3.4);
+    core.userData.isCutawayGear = true;
+    envGroup.add(core);
+
+    const gearMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', metalness: 0.75, roughness: 0.25 });
+    [
+      { x: -1.45, y: 2.1, r: 0.75, spd: 1 },
+      { x: 1.4, y: 1.35, r: 0.6, spd: -1.3 },
+    ].forEach((gSpec) => {
+      const gear = new THREE.Mesh(new THREE.TorusGeometry(gSpec.r, 0.12, 10, 18), gearMat);
+      gear.position.set(gSpec.x, gSpec.y, -3.2);
+      gear.userData.isCutawayGear = true;
+      gear.userData.gearSpeed = gSpec.spd;
+      envGroup.add(gear);
+    });
+  } else if (isPbrWorld) {
+    ground.material = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.15 });
+    const stageRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.3, 2.45, 48),
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', side: THREE.DoubleSide })
+    );
+    stageRing.rotation.x = -Math.PI / 2;
+    stageRing.position.y = 0.02;
+    envGroup.add(stageRing);
+  } else if (isCivilWorld) {
+    const arrowMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+    [-2.4, 2.4].forEach((ax) => {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 10), arrowMat);
+      shaft.rotation.z = Math.PI / 2;
+      shaft.position.set(ax, 1.4, -2.5);
+      envGroup.add(shaft);
+    });
+  }
+
   return { envGroup, clouds };
 }
 
@@ -965,6 +1030,7 @@ export function renderThreeStageFrame({
   styleSkillId = 'video-rick-clips-3d-stickman',
   cameraParams = null,
   actors = [],
+  glbProps = [],
 } = {}) {
   if (!canUseWebGL()) return null;
   const W = Math.max(16, Number(width) || 1080);
@@ -1065,15 +1131,17 @@ export function renderThreeStageFrame({
     const base = idx === 0 ? -8 : idx === 1 ? 7.5 : 0.5;
     cloud.position.x = ((base + effT * (0.34 + idx * 0.1) + 22) % 44) - 22;
   });
-  if (st.envGroup && isOceanShip) {
+  if (st.envGroup) {
     st.envGroup.traverse((obj) => {
-      if (obj?.userData?.isWave) {
+      if (obj?.userData?.isCutawayGear) {
+        obj.rotation.z = effT * (Number(obj.userData.gearSpeed) || 0.85);
+      } else if (isOceanShip && obj?.userData?.isWave) {
         const wi = Number(obj.userData.waveIndex || 0);
         obj.position.y = -0.22 + Math.sin(effT * 2.4 + wi * 0.7) * 0.08;
-      } else if (obj?.userData?.isShipPart) {
+      } else if (isOceanShip && obj?.userData?.isShipPart) {
         obj.rotation.z = Math.sin(effT * 1.15) * 0.022;
         obj.position.y = Math.sin(effT * 1.7) * 0.035;
-      } else if (obj?.userData?.isGhostShip) {
+      } else if (isOceanShip && obj?.userData?.isGhostShip) {
         obj.rotation.z = Math.sin(effT * 0.85 + 1.2) * 0.032;
         obj.position.y = -0.05 + Math.sin(effT * 1.25 + 0.8) * 0.1;
       }
@@ -1158,6 +1226,32 @@ export function renderThreeStageFrame({
     if (showFgProp) {
       // Recognisable foreground prop placed at least 2.0m in front of camera lens
       st.fgPropGroup.position.set(targetX, 0, Math.min(3.5, distZ - 2.3));
+    }
+  }
+
+  // Mount any saved .GLB assets placed on Stage alongside 2D Cutout actors
+  if (!st.glbGroup) {
+    st.glbGroup = new THREE.Group();
+    st.scene.add(st.glbGroup);
+  }
+  while (st.glbGroup.children.length > 0) {
+    st.glbGroup.remove(st.glbGroup.children[0]);
+  }
+  if (Array.isArray(glbProps) && glbProps.length > 0) {
+    for (const gp of glbProps) {
+      const srcUrl = gp?.modelUrl || gp?.glbDataUrl;
+      if (!srcUrl) continue;
+      const cached = getCachedGlbTemplate(srcUrl);
+      if (cached) {
+        const inst = cached.clone(true);
+        const sc = Math.max(0.25, Math.min(4.0, Number(gp.scaleMul) || 1.0));
+        inst.scale.multiplyScalar(sc);
+        inst.position.set(Number(gp.x3d) || 0, Number(gp.y3d) || 0, Number(gp.z3d) || -0.8);
+        if (Number.isFinite(Number(gp.rotY))) inst.rotation.y = Number(gp.rotY);
+        st.glbGroup.add(inst);
+      } else {
+        void loadAndNormalizeGlb(srcUrl, { targetHeightM: 1.8, applyOutline: true });
+      }
     }
   }
 

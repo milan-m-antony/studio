@@ -53,7 +53,7 @@ import {
   type ProceduralSceneState,
   type VisualStyleId,
 } from '../procedural/state/sceneState.js';
-import { DEFAULT_STYLE_SKILL_ID, getStyleBible } from '../procedural/state/styleBibles.js';
+import { DEFAULT_STYLE_SKILL_ID, getStyleBible, inferBestStyleForScript, STYLE_BIBLE_LIST } from '../procedural/state/styleBibles.js';
 import { StyleSkillPicker } from './StyleSkillPicker';
 import type { StudioSettings } from '../types';
 import { LatticeLoader } from './LatticeLoader';
@@ -311,6 +311,8 @@ export function AiSceneDirectorSidebar({
   const [jsonErr, setJsonErr] = useState('');
   const [copied, setCopied] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [brainstormStyleOpen, setBrainstormStyleOpen] = useState(false);
+  const manualStyleLockedRef = useRef(false);
   const [savedForgeIds, setSavedForgeIds] = useState<Record<string, boolean>>({});
   const [selectedStoryAssetKeys, setSelectedStoryAssetKeys] = useState<Record<string, boolean>>({});
   const [savedStoryAssetMsgIds, setSavedStoryAssetMsgIds] = useState<Record<string, boolean>>({});
@@ -506,6 +508,27 @@ export function AiSceneDirectorSidebar({
         : useForgeImg
         ? `Generate Cutout Vector Code from "${useForgeImg.name}"`
         : '');
+    if (mode === 'story' && !manualStyleLockedRef.current && effectivePrompt.trim()) {
+      const autoBible = inferBestStyleForScript(effectivePrompt);
+      const autoFps = autoBible.posterizeFps > 0 ? 30 : 60;
+      setAutomation((a) => ({
+        ...a,
+        visualStyle: 'edutainment_cutout',
+        styleSkillId: autoBible.id,
+        fpsMode: autoFps,
+      }));
+      const patchObj: Partial<ProceduralSceneState> = {
+        visualStyle: 'edutainment_cutout',
+        styleSkillId: autoBible.id,
+        use3DStage: autoBible.use3D,
+        fps: autoFps,
+      };
+      if (onPatchScene) {
+        onPatchScene(patchObj);
+      } else {
+        onLoadSceneState({ ...sceneState, ...patchObj });
+      }
+    }
     await onSendPrompt(effectivePrompt, mode, {
       forgeRole,
       attachedImage: useForgeImg,
@@ -1209,16 +1232,20 @@ export function AiSceneDirectorSidebar({
                             <StyleSkillPicker
                               value={automation.styleSkillId || sceneState.styleSkillId || DEFAULT_STYLE_SKILL_ID}
                               onChange={(nextSkillId) => {
+                                manualStyleLockedRef.current = true;
                                 const bible = getStyleBible(nextSkillId);
+                                const nextFps = bible.posterizeFps > 0 ? 30 : 60;
                                 setAutomation((a) => ({
                                   ...a,
                                   visualStyle: 'edutainment_cutout',
                                   styleSkillId: bible.id,
+                                  fpsMode: nextFps,
                                 }));
                                 const patchObj: Partial<ProceduralSceneState> = {
                                   visualStyle: 'edutainment_cutout',
                                   styleSkillId: bible.id,
                                   use3DStage: bible.use3D,
+                                  fps: nextFps,
                                 };
                                 if (onPatchScene) {
                                   onPatchScene(patchObj);
@@ -1604,29 +1631,72 @@ export function AiSceneDirectorSidebar({
           </div>
         )}
 
-        {mode === 'forge' && (
-          <div className="grid grid-cols-4 gap-1 rounded-xl border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] p-0.5">
-            {(
-              [
-                ['equipment', 'Gear'],
-                ['character', 'Character'],
-                ['background', 'Backdrop'],
-                ['overlay', 'FX'],
-              ] as const
-            ).map(([rId, rLabel]) => (
+        {brainstormStyleOpen && mode === 'story' && (
+          <div className="rounded-2xl border border-[#F5CE4E]/40 bg-[#11131A]/95 p-2.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#F5CE4E]">
+                Choose Style for All-Skills Brainstorm &amp; Planning
+              </span>
               <button
-                key={rId}
                 type="button"
-                onClick={() => setForgeRole(rId)}
-                className={`rounded-lg py-1 text-[10px] font-bold transition-colors ${
-                  forgeRole === rId
-                    ? 'bg-[#0A0B0E] text-white dark:bg-[#F5CE4E] dark:text-[#0A0B0E]'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-                }`}
+                onClick={() => setBrainstormStyleOpen(false)}
+                className="text-[10px] text-zinc-400 hover:text-white"
               >
-                {rLabel}
+                Close
               </button>
-            ))}
+            </div>
+            <p className="text-[10px] text-zinc-400">
+              AI will research real facts, write the script, plan needed 3D/2D assets, match Library items, and verify pacing for your chosen style:
+            </p>
+            <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  manualStyleLockedRef.current = false;
+                  setBrainstormStyleOpen(false);
+                  void onSendPrompt(
+                    'Brainstorm 4 viral YouTube Shorts story ideas. For each: research real surprising facts, outline All-Skills hook/script beats, list needed 3D/2D sets & Library assets, and pick the best style automatically.',
+                    'story'
+                  );
+                }}
+                className="rounded-full bg-[#F5CE4E] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0A0B0E]"
+              >
+                Auto-Pick Best
+              </button>
+              {STYLE_BIBLE_LIST.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => {
+                    manualStyleLockedRef.current = true;
+                    const nextFps = b.posterizeFps > 0 ? 30 : 60;
+                    setAutomation((a) => ({
+                      ...a,
+                      visualStyle: 'edutainment_cutout',
+                      styleSkillId: b.id,
+                      fpsMode: nextFps,
+                    }));
+                    const patchObj: Partial<ProceduralSceneState> = {
+                      visualStyle: 'edutainment_cutout',
+                      styleSkillId: b.id,
+                      use3DStage: b.use3D,
+                      fps: nextFps,
+                    };
+                    if (onPatchScene) onPatchScene(patchObj);
+                    else onLoadSceneState({ ...sceneState, ...patchObj });
+                    setBrainstormStyleOpen(false);
+                    void onSendPrompt(
+                      `Brainstorm 4 viral YouTube Shorts story ideas specifically for "${b.name}" (${b.use3D ? '3D Three.js' : '2D Vector'}). For each idea: (1) find real surprising facts, (2) script All-Skills beats, (3) plan 3D/2D sets & Library assets needed, and (4) verify pacing.`,
+                      'story'
+                    );
+                  }}
+                  className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-zinc-200 hover:border-[#F5CE4E] hover:text-[#F5CE4E]"
+                >
+                  {b.use3D ? '3D ' : '2D '}
+                  {b.shortLabel}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -1636,7 +1706,13 @@ export function AiSceneDirectorSidebar({
               <button
                 type="button"
                 disabled={busy || storyGenerating}
-                onClick={() => void onSendPrompt(chip.prompt, mode, { forgeRole })}
+                onClick={() => {
+                  if (chip.label === 'Brainstorm Ideas') {
+                    setBrainstormStyleOpen((v) => !v);
+                    return;
+                  }
+                  void onSendPrompt(chip.prompt, mode, { forgeRole });
+                }}
                 className="rounded-full border border-zinc-200 dark:border-white/10 bg-[#F4F6FA] dark:bg-[#11131A] px-2 py-0.5 text-[10px] font-semibold text-zinc-700 dark:text-zinc-300 hover:border-[#F5CE4E] hover:text-[#F5CE4E] transition-colors disabled:opacity-50"
               >
                 {chip.label}
@@ -1736,6 +1812,7 @@ export function AiSceneDirectorSidebar({
                 onClick={async () => {
                   const promptStr = buildExternalStoryScriptPrompt({
                     visualStyle: 'edutainment_cutout',
+                    styleSkillId: automation.styleSkillId || sceneState.styleSkillId || DEFAULT_STYLE_SKILL_ID,
                     duration: sceneState.duration >= 15 ? sceneState.duration : 45,
                     orientation: sceneState.orientation || '9:16',
                   });

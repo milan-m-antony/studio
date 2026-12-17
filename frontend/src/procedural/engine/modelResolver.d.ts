@@ -61,6 +61,8 @@ export function normalizeResolvedModel<T extends THREE.Object3D>(
   }
 ): T;
 
+export function getCachedGlbTemplate(url: string): THREE.Object3D | null;
+
 export function loadAndNormalizeGlb(
   url: string,
   options?: {
@@ -75,22 +77,12 @@ export function loadAndNormalizeGlb(
 
 export function isMechanicalPropKeyword(kw: string): boolean;
 
-export function synthesizeScultaPipeWithAI(
-  keyword: string,
-  options?: {
-    cloudAi?: { provider?: string; apiKey?: string; model?: string };
-    imageDataUrl?: string;
-  }
-): Promise<string | null>;
-
 export function resolveStoryboardModels(
   storyboard: Record<string, any>,
   options?: {
     packs?: string[];
     textures?: string[];
     forceRefresh?: boolean;
-    includeSvg?: boolean;
-    scultaCodes?: Record<string, string>;
     cloudAi?: { provider?: string; apiKey?: string; model?: string };
   }
 ): Promise<StoryboardModelResolution>;

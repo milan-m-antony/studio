@@ -717,7 +717,7 @@ export function App() {
 
             {tab === 'sandbox' && (
               <div className="flex flex-col gap-2.5 h-full min-h-0">
-                <div className="flex items-center justify-between px-1 shrink-0">
+                <div className="flex items-center justify-center px-1 shrink-0">
                   <div className="inline-flex items-center rounded-full border border-zinc-200 dark:border-white/15 bg-white/80 dark:bg-[#11131A]/90 p-1 shadow-sm">
                     {([
                       ['2d', '2D Cutout Sandbox'],
@@ -738,11 +738,6 @@ export function App() {
                       </button>
                     ))}
                   </div>
-                  <span className="hidden sm:inline text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {sandboxDimension === '3d'
-                      ? 'Three.js 3D · Ref Brain · PBR Textures · Image-to-3D · Editable .GLB'
-                      : '2D Cutout · Rig & Customize Characters · Auto-Detected Asset Metadata'}
-                  </span>
                 </div>
 
                 <div className="flex-1 min-h-0">
@@ -791,6 +786,10 @@ export function App() {
                           `ctx.fillText('3D GLB', 0, -12 * s);`,
                           `ctx.restore();`,
                         ].join('\n');
+                        const safeGlb =
+                          !item.modelUrl && item.glbDataUrl && item.glbDataUrl.length <= 1_400_000
+                            ? item.glbDataUrl
+                            : undefined;
                         saveCustomAsset({
                           ...(item.id ? { id: item.id } : {}),
                           isCustom: true,
@@ -798,6 +797,7 @@ export function App() {
                           assetRole: item.assetRole,
                           assetType: 'three3d',
                           assetDimension: '3d',
+                          format: item.format || (item.modelUrl || item.glbDataUrl ? 'glb' : 'threejs_3d'),
                           category: item.category,
                           subCategory: item.subCategory,
                           tags: item.tags,
@@ -808,7 +808,9 @@ export function App() {
                           transform: { offsetX: 0, offsetY: 0, scale: 1, rotationDeg: 0 },
                           drawCode,
                           drawCode3D: item.drawCode3D,
-                          glbDataUrl: item.glbDataUrl,
+                          ...(item.modelUrl ? { modelUrl: item.modelUrl } : {}),
+                          ...(item.thumbnailUrl ? { thumbnailUrl: item.thumbnailUrl } : {}),
+                          ...(safeGlb ? { glbDataUrl: safeGlb } : {}),
                           ...(item.previewDataUrl ? { imageDataUrl: item.previewDataUrl } : {}),
                         });
                         setAssetCatalog(getAssetCatalog());

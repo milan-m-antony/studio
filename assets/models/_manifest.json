@@ -169,6 +169,68 @@
       "license": "CC0",
       "author": "Cached",
       "title": "manhole_cover"
+    },
+    "furniture_loungechair": {
+      "id": "furniture_loungechair",
+      "keyword": "furniture loungechair",
+      "file": "sculta/furniture_loungechair.glb",
+      "urlPath": "/api/models/file/sculta/furniture_loungechair.glb",
+      "source": "sculta_3d",
+      "license": "CC0",
+      "author": "Sculta-3D",
+      "title": "furniture loungechair",
+      "watertight": true,
+      "svgUrlPath": "/api/models/file/sculta/furniture_loungechair.svg"
+    },
+    "furniture_lamproundfloor": {
+      "id": "furniture_loungechair",
+      "keyword": "furniture lamproundfloor",
+      "file": "sculta/furniture_loungechair.glb",
+      "urlPath": "/api/models/file/sculta/furniture_loungechair.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "furniture_loungechair"
+    },
+    "furniture_cabinettelevision": {
+      "id": "furniture_loungechair",
+      "keyword": "furniture cabinettelevision",
+      "file": "sculta/furniture_loungechair.glb",
+      "urlPath": "/api/models/file/sculta/furniture_loungechair.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "furniture_loungechair"
+    },
+    "furniture_chairdesk": {
+      "id": "furniture_loungechair",
+      "keyword": "furniture chairdesk",
+      "file": "sculta/furniture_loungechair.glb",
+      "urlPath": "/api/models/file/sculta/furniture_loungechair.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "furniture_loungechair"
+    },
+    "furniture_computerscreen": {
+      "id": "furniture_loungechair",
+      "keyword": "furniture computerscreen",
+      "file": "sculta/furniture_loungechair.glb",
+      "urlPath": "/api/models/file/sculta/furniture_loungechair.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "furniture_loungechair"
+    },
+    "furniture_laptop": {
+      "id": "furniture_loungechair",
+      "keyword": "furniture laptop",
+      "file": "sculta/furniture_loungechair.glb",
+      "urlPath": "/api/models/file/sculta/furniture_loungechair.glb",
+      "source": "local_cache",
+      "license": "CC0",
+      "author": "Cached",
+      "title": "furniture_loungechair"
     }
   },
   "textures": {
@@ -185,6 +247,14 @@
       "keyword": "cobblestone",
       "file": "textures/cobblestone.jpg",
       "urlPath": "/api/models/file/textures/cobblestone.jpg",
+      "source": "polyhaven",
+      "license": "CC0"
+    },
+    "brick": {
+      "id": "brick",
+      "keyword": "brick",
+      "file": "textures/brick.jpg",
+      "urlPath": "/api/models/file/textures/brick.jpg",
       "source": "polyhaven",
       "license": "CC0"
     }

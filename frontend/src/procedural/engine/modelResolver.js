@@ -14,6 +14,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 
 const API_BASE =
   (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_BASE) || '';
@@ -258,6 +259,12 @@ export function normalizeResolvedModel(rootObj, options = {}) {
  * @param {Record<string, any>} [options]
  * @returns {Promise<THREE.Object3D | null>}
  */
+export function getCachedGlbTemplate(url) {
+  if (!url) return null;
+  const fullUrl = url.startsWith('http') || url.startsWith('/') ? `${url.startsWith('/') ? API_BASE : ''}${url}` : url;
+  return resolvedGlbCache.get(fullUrl) || null;
+}
+
 export async function loadAndNormalizeGlb(url, options = {}) {
   if (!url || typeof window === 'undefined' || typeof document === 'undefined') return null;
   const fullUrl = url.startsWith('http') || url.startsWith('/') ? `${url.startsWith('/') ? API_BASE : ''}${url}` : url;
@@ -274,6 +281,9 @@ export async function loadAndNormalizeGlb(url, options = {}) {
         : u;
     });
     const loader = new GLTFLoader(manager);
+    const draco = new DRACOLoader();
+    draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+    loader.setDRACOLoader(draco);
     const p = new Promise((resolve) => {
       loader.load(
         fullUrl,
@@ -391,19 +401,6 @@ export async function resolveStoryboardModels(storyboard, options = {}) {
     };
   }
 
-  const scultaCodes = { ...(options.scultaCodes || {}) };
-  if (options.cloudAi?.apiKey) {
-    const customMech = needs.keywords.filter(
-      (kw) => isMechanicalPropKeyword(kw) && !scultaCodes[kw] && !/\b(cannon|rifle|manhole|mug|window|furnace)\b/i.test(kw)
-    );
-    await Promise.all(
-      customMech.slice(0, 2).map(async (kw) => {
-        const code = await synthesizeScultaPipeWithAI(kw, { cloudAi: options.cloudAi });
-        if (code) scultaCodes[kw] = code;
-      })
-    );
-  }
-
   try {
     const resp = await fetch(`${API_BASE}/api/models/resolve`, {
       method: 'POST',
@@ -413,8 +410,6 @@ export async function resolveStoryboardModels(storyboard, options = {}) {
         textures,
         packs,
         force_refresh: Boolean(options.forceRefresh),
-        sculta_codes: scultaCodes,
-        include_svg: options.includeSvg !== false,
       }),
     });
     if (!resp.ok) {

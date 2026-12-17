@@ -1864,19 +1864,27 @@ export function evaluatePuppetSkeleton(action = 'idle', t = 0, viewAngle = 'fron
     lUpperAng = 1.95;
     lForeAng = -0.2;
   } else if (act === 'wave') {
-    const wv = Math.sin(tNum * 11) * 0.42;
-    rUpperAng = dirSign > 0 ? -1.15 : -2.0;
-    rForeAng = dirSign > 0 ? -0.85 + wv : 0.85 + wv;
-    lUpperAng = 1.86;
-    lForeAng = -0.22;
+    const wv = Math.sin(tNum * 12) * 0.48;
+    // Extend arm outward past the head silhouette so the wave is clearly visible
+    if (dirSign >= 0) {
+      rUpperAng = -Math.PI * 0.72;
+      rForeAng = -0.55 + wv;
+      lUpperAng = 1.72;
+      lForeAng = -0.2;
+    } else {
+      lUpperAng = -Math.PI * 0.28;
+      lForeAng = 0.55 + wv;
+      rUpperAng = 1.42;
+      rForeAng = 0.2;
+    }
     defaultMouth = 'happy';
   } else if (act === 'shrug') {
     torsoTilt = 0;
     headTilt = 0.08;
-    rUpperAng = 0.65;
-    rForeAng = -1.25;
-    lUpperAng = Math.PI - 0.65;
-    lForeAng = 1.25;
+    rUpperAng = 2.35;
+    rForeAng = -1.35;
+    lUpperAng = 0.78;
+    lForeAng = 1.35;
     defaultBrow = 'raised';
   } else if (act === 'facepalm') {
     torsoTilt = 0.12 * dirSign;
@@ -2562,16 +2570,26 @@ export function drawBeanPuppet(ctx, cfg = {}) {
       ctx.fillRect(torsoShift - 22, 16, 44, 28);
       ctx.strokeRect(torsoShift - 22, 16, 44, 28);
     }
-  } else if (effOutfit === 'captain_coat') {
+  } else if (effOutfit === 'captain_coat' || effOutfit === 'pirate_coat') {
+    const isPirate = effOutfit === 'pirate_coat';
+    ctx.fillStyle = isPirate ? '#7f1d1d' : '#1e293b';
+    ctx.beginPath();
+    ctx.roundRect(-48, -35, 96, 102, 36);
+    ctx.fill();
+    ctx.stroke();
+    // Gold epaulets & sash
     ctx.fillStyle = '#facc15';
-    ctx.fillRect(-44, -36, 18, 8);
-    ctx.fillRect(26, -36, 18, 8);
-    ctx.fillRect(-44, 44, 88, 6);
+    ctx.fillRect(-46, -36, 18, 9);
+    ctx.fillRect(28, -36, 18, 9);
+    ctx.fillStyle = isPirate ? '#b45309' : '#facc15';
+    ctx.fillRect(-46, 36, 92, 11);
+    ctx.strokeRect(-46, 36, 92, 11);
     if (!isBackView) {
       ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(torsoShift - 10, -34, 20, 26);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(torsoShift - 4, -32, 8, 28);
+      ctx.fillRect(torsoShift - 12, -34, 24, 32);
+      ctx.strokeRect(torsoShift - 12, -34, 24, 32);
+      ctx.fillStyle = isPirate ? '#facc15' : '#1e293b';
+      ctx.fillRect(torsoShift - 5, 35, 10, 13);
     }
   } else if (effOutfit === 'apron') {
     if (!isBackView) {
@@ -2872,6 +2890,27 @@ export function drawBeanPuppet(ctx, cfg = {}) {
       ctx.fillStyle = '#e2e8f0';
       ctx.fillRect(10, -4, 24, 5);
       ctx.strokeRect(10, -4, 24, 5);
+    } else if (p === 'cutlass' || p === 'sword') {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(4, -4);
+      ctx.quadraticCurveTo(28, -22, 46, -40);
+      ctx.quadraticCurveTo(34, -10, 8, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-3, -10, 7, 18);
+      ctx.strokeRect(-3, -10, 7, 18);
+    } else if (p === 'flintlock' || p === 'pistol' || p === 'gun') {
+      drawDetailedRevolver(ctx, 0, 0, 0.52, 0, {
+        steel: '#475569',
+        flipX: false,
+        hammerCock: 0.4,
+        muzzleFlash: 0,
+      });
     } else if (p === 'mic') {
       ctx.fillStyle = '#334155';
       ctx.strokeStyle = INK;

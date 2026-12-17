@@ -349,6 +349,7 @@ export function buildExternalStoryScriptPrompt(options?: {
   assetCatalog?: StudioAsset[] | null;
   activePackName?: string;
   visualStyle?: string;
+  styleSkillId?: string;
   duration?: number;
   orientation?: '9:16' | '16:9';
 }): string;

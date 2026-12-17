@@ -492,8 +492,6 @@ def resolve_models_and_textures(
     textures: list[str] | None = None,
     packs: list[str] | None = None,
     force_refresh: bool = False,
-    sculta_codes: dict[str, str] | None = None,
-    include_svg: bool = True,
 ) -> dict[str, Any]:
     """Resolves 3D `.glb` props and CC0 textures into `assets/models/`."""
     manifest = _load_manifest()
@@ -543,12 +541,6 @@ def resolve_models_and_textures(
             resolved_items[kw] = pp_hit
             credits_updated = credits_updated or pp_cred
             continue
-
-        sculta_code = (sculta_codes or {}).get(kw) or (sculta_codes or {}).get(key)
-        sc_hit = generate_sculta_prop(kw, sculta_code=sculta_code, include_svg=include_svg, force_refresh=force_refresh)
-        if sc_hit:
-            items_map[key] = sc_hit
-            resolved_items[kw] = sc_hit
 
     # 3. Resolve textures (wood, brick, cobblestone, etc.) via Poly Haven CC0
     resolved_textures: dict[str, Any] = {}

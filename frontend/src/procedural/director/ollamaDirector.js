@@ -544,7 +544,7 @@ async function callCloudStructured(cloudAi, messages, timeoutMs, temperature = 0
   const model = getCloudModelName(cloudAi);
   const maxTokens = clampNumber(llmOptions.cloudMaxTokens ?? llmOptions.numPredict, 256, 8192, 1600);
   const controller = new AbortController();
-  const clampedCloudTimeout = Math.min(45000, Math.max(8000, timeoutMs));
+  const clampedCloudTimeout = Math.min(90000, Math.max(8000, timeoutMs));
   const timer = setTimeout(
     () => controller.abort(new Error(`Cloud AI timed out after ${Math.round(clampedCloudTimeout / 1000)}s`)),
     clampedCloudTimeout
@@ -5725,6 +5725,7 @@ export function buildExternalStoryScriptPrompt({
   assetCatalog = null,
   activePackName = '',
   visualStyle = 'edutainment_cutout',
+  styleSkillId = '',
   duration = 0,
   orientation = '9:16',
 } = {}) {
@@ -5740,16 +5741,22 @@ export function buildExternalStoryScriptPrompt({
     Number(duration) >= 15
       ? `${targetDurNum} SECONDS (~${wordBudget} words @ ${NARRATION_WPS} wps)`
       : `52 SECONDS (~${wordBudget} words in English @ ${NARRATION_WPS} wps, continuous seamless loop)`;
+  const activeStyleLabel = styleSkillId || 'auto-pick best fit';
 
   return [
-    'Write a high-retention "Hidden Engineering, Clever Loopholes & Everyday Design Traps" Short (1080×1920 @ 60fps, Multi-Angle Cutout Puppet + Lit 3D World) formatted STRICTLY for Studio.',
+    'You are writing a high-retention Edutainment Short formatted STRICTLY for Studio.',
+    `FIRST: Ask the user which Studio style they want (or confirm the active default "${activeStyleLabel}") before generating:`,
+    '  - 3D Three.js Styles: video-rick-clips-3d-stickman (2D puppets in Lit 3D), video-zack-d-3d-explainer (3D PBR Physics), video-fern-3d-noir-documentary (3D Noir), video-engineered-within-3d-cutaway (3D Cutaway), video-three-d-series-civil-physics (Civil/Industrial 3D), video-pixelatepast-blocky-storytime (Blocky 3D), video-guldies-claymation-stopmotion (Stop-Motion Clay), video-zelva-25d-parallax-story (2.5D Ink-Wash)',
+    '  - 2D Vector/Canvas Styles: video-all-answers-science-paradox (Blueprint Paradox), video-cgp-grey-stickman-essay (Stickman Essay), video-vox-editorial-explainer (Vox Editorial), video-minutephysics-whiteboard-doodle (Whiteboard Doodle), video-paint-explainer-comic-listicle (MS-Paint Comic), video-aimkid-rubber-hose-cartoon (Rubber-Hose), video-mythic-shadow-puppet-theater (Shadow Puppet), video-ghibli-anime-cooking-asmr (Cozy Cooking ASMR)',
+    'Once the user confirms (or says "use default"), output the script using these exact headers and rules:',
     '',
     'FORMAT RULES (keep VISUAL stage direction and VOICE narration on SEPARATE lines):',
     'TITLE: <Punchy curiosity-gap title>',
     `DURATION: ${durInstruction}`,
     `ORIENTATION: ${orientation === '16:9' ? '16:9' : '9:16'}`,
-    'FPS: 60',
+    'FPS: 60 (or 30 for clay/2D posterized styles)',
     `STYLE: ${visualStyle && visualStyle !== 'auto' ? visualStyle : 'edutainment_cutout'}`,
+    `STYLE_SKILL: ${styleSkillId || '<chosen style id from list above>'}`,
     'VOICEOVER: <ON | OFF>  (local Apache-2.0 Kokoro-82M male narrator: am_michael / am_adam / bm_george + faster-whisper word sync)',
     'MUSIC: <ON | OFF>      (automatically ducked -18 dB under speech)',
     'CAPTIONS: <ON | OFF>   (1–3 bold centered words strictly above bottom 380px & left of right 180px)',
@@ -6031,5 +6038,8 @@ export async function callCloudChatJson(cloudAi, systemPrompt, userPrompt, opts 
     },
   ];
   const res = await callCloudStructured(cloudAi, messages, opts.timeoutMs ?? 30000, opts.temperature ?? 0.25, opts);
+  if (!res?.data && res?.error) {
+    throw new Error(res.error);
+  }
   return res?.data || null;
 }

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
@@ -24,7 +24,6 @@ from audio_service import (
 )
 from model_service import (
     ASSETS_MODELS_DIR,
-    generate_sculta_prop,
     list_cached_models,
     resolve_models_and_textures,
 )
@@ -175,8 +174,6 @@ class ModelResolveRequest(BaseModel):
     textures: list[str] = []
     packs: list[str] = []
     force_refresh: bool = False
-    sculta_codes: dict[str, str] = {}
-    include_svg: bool = True
 
 
 @app.post("/api/models/resolve")
@@ -188,35 +185,7 @@ async def api_models_resolve(req: ModelResolveRequest):
             req.textures,
             req.packs,
             req.force_refresh,
-            req.sculta_codes,
-            req.include_svg,
         )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
-
-
-class ScultaGenerateRequest(BaseModel):
-    keyword: str
-    sculta_code: Optional[str] = None
-    include_svg: bool = True
-    force_refresh: bool = False
-
-
-@app.post("/api/models/sculta")
-async def api_models_sculta(req: ScultaGenerateRequest):
-    try:
-        res = await asyncio.to_thread(
-            generate_sculta_prop,
-            req.keyword,
-            req.sculta_code,
-            req.include_svg,
-            req.force_refresh,
-        )
-        if not res:
-            raise HTTPException(status_code=422, detail="Sculta-3D failed to generate a watertight GLB.")
-        return res
-    except HTTPException:
-        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
 
@@ -224,6 +193,76 @@ async def api_models_sculta(req: ScultaGenerateRequest):
 @app.get("/api/models/list")
 def api_models_list():
     return list_cached_models()
+
+
+LIBRARY_ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "library"
+LIBRARY_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+@app.post("/api/library/assets/save")
+async def api_library_assets_save(
+    asset_id: str = Form(...),
+    meta_json: str = Form("{}"),
+    model_glb: Optional[UploadFile] = File(None),
+    thumbnail_png: Optional[UploadFile] = File(None),
+):
+    import json as _json
+    import re as _re
+
+    safe_id = _re.sub(r"[^a-zA-Z0-9_-]+", "_", asset_id.strip()) or "custom_glb"
+    asset_dir = (LIBRARY_ASSETS_DIR / safe_id).resolve()
+    if LIBRARY_ASSETS_DIR.resolve() not in asset_dir.parents:
+        raise HTTPException(status_code=400, detail="Invalid asset_id")
+    asset_dir.mkdir(parents=True, exist_ok=True)
+
+    model_url = None
+    if model_glb is not None:
+        glb_bytes = await model_glb.read()
+        (asset_dir / "model.glb").write_bytes(glb_bytes)
+        model_url = f"/api/library/files/{safe_id}/model.glb"
+
+    thumbnail_url = None
+    if thumbnail_png is not None:
+        png_bytes = await thumbnail_png.read()
+        (asset_dir / "thumbnail.png").write_bytes(png_bytes)
+        thumbnail_url = f"/api/library/files/{safe_id}/thumbnail.png"
+
+    try:
+        meta_obj = _json.loads(meta_json) if meta_json else {}
+    except Exception:
+        meta_obj = {}
+    if model_url:
+        meta_obj["modelUrl"] = model_url
+    if thumbnail_url:
+        meta_obj["thumbnailUrl"] = thumbnail_url
+    meta_obj["asset_id"] = safe_id
+    (asset_dir / "meta.json").write_text(_json.dumps(meta_obj, indent=2), encoding="utf-8")
+
+    return {
+        "ok": True,
+        "asset_id": safe_id,
+        "modelUrl": model_url,
+        "thumbnailUrl": thumbnail_url,
+    }
+
+
+@app.get("/api/library/files/{asset_id}/{filename}")
+def api_library_file(asset_id: str, filename: str):
+    import re as _re
+
+    safe_id = _re.sub(r"[^a-zA-Z0-9_-]+", "_", asset_id.strip())
+    safe_name = Path(filename).name
+    target = (LIBRARY_ASSETS_DIR / safe_id / safe_name).resolve()
+    if LIBRARY_ASSETS_DIR.resolve() not in target.parents or not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Library asset file not found.")
+    media = (
+        "model/gltf-binary"
+        if target.suffix.lower() == ".glb"
+        else "image/png"
+        if target.suffix.lower() == ".png"
+        else None
+    )
+    return FileResponse(str(target), media_type=media)
 
 
 @app.get("/api/models/file/{subpath:path}")

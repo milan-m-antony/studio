@@ -31,6 +31,7 @@ import {
 } from '../src/procedural/director/ollamaDirector.js';
 import {
   getAssetCatalog,
+  saveCustomAsset,
   inspectAssetCapabilities,
   extractActionsFromDrawCode,
   getCatalogForPack,
@@ -3086,6 +3087,25 @@ ctx.restore();`,
   assert.ok(
     multiCastManifest.sceneShots[0].actors.length >= 2,
     'runThinkPlanCreateFixLoop must add supporting companion actor so wide/crew scenes never stay stuck with 1 character'
+  );
+}
+
+// 17. Empty asset save validation in saveCustomAsset (2D & 3D)
+{
+  assert.throws(
+    () => saveCustomAsset({ name: '   ', drawCode: 'ctx.fillRect(0,0,10,10);' }),
+    /Asset name is required/i,
+    'saveCustomAsset must reject empty asset names'
+  );
+  assert.throws(
+    () => saveCustomAsset({ name: 'Empty 2D Prop', assetRole: 'equipment', drawCode: '   ' }),
+    /empty/i,
+    'saveCustomAsset must reject empty 2D assets'
+  );
+  assert.throws(
+    () => saveCustomAsset({ name: 'Empty 3D Prop', assetDimension: '3d', format: 'threejs_3d', drawCode3D: '' }),
+    /empty 3D asset/i,
+    'saveCustomAsset must reject empty 3D assets without drawCode3D or .GLB'
   );
 }
 

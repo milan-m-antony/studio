@@ -13,20 +13,11 @@ import {
   Sliders,
   Volume2,
   VolumeX,
-  Wrench,
   X,
 } from 'lucide-react';
 import { api } from '../api';
 import {
   extractActionsFromDrawCode,
-  PUPPET_ACTION_LIBRARY,
-  PUPPET_BEARD_PRESETS,
-  PUPPET_BROW_PRESETS,
-  PUPPET_EYE_PRESETS,
-  PUPPET_HAIR_STYLES,
-  PUPPET_HATS,
-  PUPPET_OUTFITS,
-  PUPPET_VIEW_ANGLES,
   type StudioAsset,
 } from '../procedural/assets/assetRegistry.js';
 import { validateAndPatchStoryboard } from '../procedural/director/validateStoryboard.js';
@@ -58,7 +49,7 @@ import {
   type ProductionManifest,
 } from '../procedural/director/productionPlanner.js';
 import { generateRefinedBackdrop } from '../procedural/director/imageSynth';
-import { OPEN_CC0_AUDIO_PROFILES, renderMixedSceneAudio } from '../procedural/engine/audioMixer.js';
+import { renderMixedSceneAudio } from '../procedural/engine/audioMixer.js';
 import { ProceduralSfxEngine } from '../procedural/engine/sfx.js';
 import {
   buildCowboyFiveBulletsPreset,
@@ -82,9 +73,7 @@ import {
   getBeatAtTime,
   getBeatsForTemplate,
   rebalanceShotsWithTtsDurations,
-  toggleAssetPatch,
   validateSceneContinuity,
-  type MusicStyleId,
   type ProceduralSceneState,
 } from '../procedural/state/sceneState.js';
 import { normalizeModelQuery, resolveStoryboardModels } from '../procedural/engine/modelResolver.js';
@@ -98,7 +87,6 @@ import {
   type DirectorMode,
   type StoryAutomationOptions,
 } from './AiSceneDirectorSidebar';
-import { SceneAssetsFolderPanel } from './SceneAssetsFolderPanel';
 import {
   ForgeBottomBar,
   ForgeCenterCanvas,
@@ -200,7 +188,6 @@ export function ProceduralStage({
   onUpdateSettings,
   onUndo,
   onReset,
-  onOpenLibrary,
   onOpenSandbox,
   onSaveCustomAsset,
   onStatusUpdate,
@@ -1024,6 +1011,9 @@ export function ProceduralStage({
   const togglePlay = () => {
     if (isExporting) return;
     sfxRef.current?.unlock();
+    if (ttsCtxRef.current && ttsCtxRef.current.state === 'suspended') {
+      void ttsCtxRef.current.resume();
+    }
     if (isPlaying) {
       isPlayingRef.current = false;
       setIsPlaying(false);
@@ -1034,17 +1024,20 @@ export function ProceduralStage({
       sfxRef.current?.resetAtTime(timeRef.current);
       isPlayingRef.current = true;
       setIsPlaying(true);
+      const narrationText =
+        sceneState.ttsText?.trim() ||
+        (Array.isArray(sceneState.voiceCues)
+          ? sceneState.voiceCues.map((c) => c.text).filter(Boolean).join(' ')
+          : '');
       if (ttsAudioBufferRef.current) {
         startTtsPlaybackAt(timeRef.current);
-      } else if (sceneState.ttsText?.trim()) {
+      } else if (narrationText) {
         // Synthesize Kokoro preview audio on demand if user pressed Play before buffer existed
-        const kokoroVoice =
-          sceneState.ttsVoice === 'am_adam' || sceneState.ttsVoice === 'bm_george'
-            ? sceneState.ttsVoice
-            : 'am_michael';
+        const rawVoice = String(sceneState.ttsVoice || '').trim();
+        const kokoroVoice = !rawVoice || rawVoice === 'auto' ? 'am_michael' : rawVoice;
         void api
           .synthesizeKokoroBundle({
-            text: sceneState.ttsText,
+            text: narrationText,
             voice: kokoroVoice,
             speed: settings.render_defaults.tts_speed ?? 1.15,
           })
@@ -1058,6 +1051,7 @@ export function ProceduralStage({
             const buf = await decodeBase64Wav(ttsCtxRef.current, bundle.wavBase64);
             ttsAudioBufferRef.current = buf;
             setTtsAudioBuffer(buf);
+            setTtsInfo({ duration: buf.duration, voice: kokoroVoice });
             if (isPlayingRef.current) startTtsPlaybackAt(timeRef.current);
           })
           .catch(() => {});
@@ -1778,11 +1772,57 @@ export function ProceduralStage({
         return;
       }
 
+      const styleUses3D = getStyleBible(sceneState.styleSkillId).use3D;
+      const wantsBgDetail = /\b(bg|background|detail|scenery|world|set|street|building|props|environment)\b/i.test(
+        promptText
+      );
+      const patchedInput = { ...res.patch };
+      if (styleUses3D && wantsBgDetail) {
+        if (Array.isArray(patchedInput.addAssetIds)) {
+          patchedInput.addAssetIds = patchedInput.addAssetIds.filter((aid) => {
+            const found = assetCatalog.find((a) => a.id === aid);
+            return !found || found.assetRole !== 'background';
+          });
+        }
+        const extraProps: Array<{ kit: string; pos: [number, number, number]; rotY: number; scale: number }> = [
+          { kit: 'fantasy_town_lantern', pos: [-2.4, 0, -1.8], rotY: 0.3, scale: 1.1 },
+          { kit: 'fantasy_town_lantern', pos: [2.4, 0, -2.2], rotY: -0.4, scale: 1.1 },
+          { kit: 'nature_tree_oak', pos: [-3.8, 0, -4.5], rotY: 0.8, scale: 1.2 },
+          { kit: 'pirate_crate', pos: [1.9, 0, -1.6], rotY: 0.5, scale: 1.0 },
+        ];
+        const baseShots = Array.isArray(patchedInput.sceneShots)
+          ? patchedInput.sceneShots
+          : Array.isArray(sceneState.sceneShots)
+          ? sceneState.sceneShots
+          : [];
+        if (baseShots.length > 0) {
+          patchedInput.sceneShots = baseShots.map((sh) => {
+            const curSet = (sh.setSpec || {
+              ground: sceneState.sceneTheme || 'town',
+              skyPreset: 'day',
+              fogColor: 'horizon',
+              structures: [],
+              props: [],
+            }) as { ground?: string; skyPreset?: string; fogColor?: string; structures?: unknown[]; props?: Array<{ kit: string; pos: [number, number, number]; rotY: number; scale: number }> };
+            return {
+              ...sh,
+              setSpec: {
+                ground: curSet.ground || sceneState.sceneTheme || 'town',
+                skyPreset: (curSet.skyPreset as 'day' | 'golden' | 'night') || 'day',
+                fogColor: curSet.fogColor || 'horizon',
+                structures: Array.isArray(curSet.structures) ? curSet.structures : [],
+                props: [...(Array.isArray(curSet.props) ? curSet.props : []), ...extraProps],
+              },
+            };
+          });
+        }
+      }
+
       const prevSnap = sceneState;
-      const nextSnap = applyScenePatch(prevSnap, res.patch);
+      const nextSnap = applyScenePatch(prevSnap, patchedInput);
       const diff = diffSceneState(prevSnap, nextSnap);
       const continuityWarnings = validateSceneContinuity(nextSnap);
-      onPatchScene(res.patch, true);
+      onPatchScene(patchedInput, true);
 
       // Keep production manifest synced with Edit-mode changes so subsequent edits & exports match live Stage
       if (latestManifestRef.current) {
@@ -2251,7 +2291,7 @@ export function ProceduralStage({
             neededAssets: scriptPlan.neededAssets,
             sceneShots: productionManifest.sceneShots || scaledShotsBase || scriptPlan.scenes || [],
           },
-          { cloudAi: synthCloudCfg, includeSvg: true }
+          { cloudAi: synthCloudCfg }
         );
         if (modelRes?.resolvedTextures && Object.keys(modelRes.resolvedTextures).length > 0) {
           await registerResolvedTextures(modelRes.resolvedTextures);
@@ -2543,6 +2583,7 @@ export function ProceduralStage({
             rawVoiceBuffer = await decodeBase64Wav(ttsCtxRef.current, kokoroBundle.wavBase64);
             wordTimings = Array.isArray(kokoroBundle.wordTimings) ? kokoroBundle.wordTimings : [];
             ttsEngineRef.current = 'kokoro-82m';
+            const hasPerCueWavs = kokoroBundle.cueTimings.some((ct) => Boolean(ct?.wavBase64));
             if (Array.isArray(kokoroBundle.cueTimings) && kokoroBundle.cueTimings.length > 0 && scaledShots && shotsForTts.length >= 2) {
               const segResults = await Promise.all(
                 shotsForTts.map(async (sh, sIdx) => {
@@ -2555,7 +2596,13 @@ export function ProceduralStage({
                   const durSec = whisperCueEnd > 0.15
                     ? Number((whisperCueEnd + 0.25).toFixed(3))
                     : Math.max(0.25, ct?.duration || buf.duration);
-                  return { scene: sh.scene, buffer: buf, trimStart: 0, trimDur: durSec, voice: ct?.voice || kokoroBundle.voice };
+                  return {
+                    scene: sh.scene,
+                    buffer: buf,
+                    trimStart: ct?.wavBase64 ? 0 : Math.max(0, Number(ct?.start || 0)),
+                    trimDur: durSec,
+                    voice: ct?.voice || kokoroBundle.voice,
+                  };
                 })
               );
               const segByScene = new Map(segResults.map((r) => [r.scene, r]));
@@ -2596,12 +2643,16 @@ export function ProceduralStage({
                 ttsVoice: kokoroBundle.voice,
               });
               onPatchScene(patch, false);
-              ttsSegments = rebalanced
-                .map((shot) => {
-                  const hit = segByScene.get(shot.scene);
-                  return hit ? { buffer: hit.buffer, start: shot.start, end: shot.end, trimStart: 0, trimDur: hit.trimDur } : null;
-                })
-                .filter((item): item is { buffer: AudioBuffer; start: number; end: number; trimStart: number; trimDur: number } => item !== null);
+              ttsSegments = hasPerCueWavs
+                ? rebalanced
+                    .map((shot) => {
+                      const hit = segByScene.get(shot.scene);
+                      return hit
+                        ? { buffer: hit.buffer, start: shot.start, end: shot.end, trimStart: hit.trimStart, trimDur: hit.trimDur }
+                        : null;
+                    })
+                    .filter((item): item is { buffer: AudioBuffer; start: number; end: number; trimStart: number; trimDur: number } => item !== null)
+                : null;
             } else {
               const lintedSingle = validateAndPatchStoryboard({ ...patch, wordTimings }, { strictWordPacing: true }).state;
               Object.assign(patch, { ...lintedSingle, wordTimings, ttsVoice: kokoroBundle.voice });
@@ -2683,9 +2734,15 @@ export function ProceduralStage({
       });
 
       sfxRef.current?.unlock();
+      if (ttsCtxRef.current && ttsCtxRef.current.state === 'suspended') {
+        void ttsCtxRef.current.resume();
+      }
       sfxRef.current?.playAiComplete(false);
-      // Park cleanly at 0.00s so voiceover never plays in the background while video is paused
-      seekTo(0, false);
+      // Paint Frame 0 Hook thumbnail cleanly after React commits sceneState, then auto-play video + voiceover
+      requestAnimationFrame(() => {
+        drawAllCanvases(0.05, false);
+        seekTo(0, true);
+      });
 
       setMessages((prev) => [
         ...prev,
@@ -3533,467 +3590,77 @@ export function ProceduralStage({
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-2.5 min-h-0">
-            {/* Inline React Bits Folder -> Sub-Categories -> Scroll Wheel (Right Panel Only) */}
-            <div className="space-y-1.5">
+            {/* Voiceover Person Selector (Male / Female / Auto Kokoro-82M) */}
+            <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  Scene Assets ({sceneState.enabledAssetIds.length}/{assetCatalog.length})
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                  Voiceover Person
                 </span>
-                <div className="flex items-center gap-2">
-                  <WarmTooltip content="Browse Folder-Card Asset Library" side="top">
-                    <button
-                      type="button"
-                      onClick={onOpenLibrary}
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-[#F5CE4E] hover:underline"
-                    >
-                      <FolderOpen className="h-3 w-3" />
-                      Library
-                    </button>
-                  </WarmTooltip>
-                  <WarmTooltip content="Open Asset Lab & Code Paste-In" side="top">
-                    <button
-                      type="button"
-                      onClick={() => onOpenSandbox(null)}
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
-                    >
-                      <Wrench className="h-3 w-3" />
-                      Sandbox
-                    </button>
-                  </WarmTooltip>
-                </div>
+                <span className="font-mono text-[10px] text-emerald-500">
+                  {ttsInfo ? `${ttsInfo.duration.toFixed(1)}s · ${ttsInfo.voice}` : 'Kokoro-82M'}
+                </span>
               </div>
 
-              <SceneAssetsFolderPanel
-                catalog={assetCatalog}
-                enabledIds={sceneState.enabledAssetIds}
-                disabled={isExporting}
-                sfxEngine={sfxRef.current}
-                onToggleAsset={(id) => onPatchScene(toggleAssetPatch(sceneState, id))}
-              />
-            </div>
-
-            {(() => {
-              const activeStatefulAssets = sceneState.enabledAssetIds
-                .map((id) => assetCatalog.find((a) => a.id === id))
-                .filter((a): a is StudioAsset => Boolean(a && (a.supportedActions?.length || (a.drawCode && extractActionsFromDrawCode(a.drawCode).length))));
-              if (activeStatefulAssets.length === 0) return null;
-              return (
-                <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-2.5 space-y-2">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                    Active Asset Actions / States
-                  </div>
-                  <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-zinc-200/70 dark:border-white/10 bg-zinc-50/70 dark:bg-white/[0.03] px-2 py-1 text-[10.5px]">
-                    <span className="font-semibold text-zinc-700 dark:text-zinc-200">Hero & Talk</span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={isExporting}
-                        onClick={() => onPatchScene({ heroVisible: sceneState.heroVisible === false })}
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                          sceneState.heroVisible !== false
-                            ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-rose-500/20 text-rose-600 dark:text-rose-300'
-                        }`}
-                      >
-                        {sceneState.heroVisible !== false ? 'Hero: Shown' : 'Hero: Hidden'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isExporting}
-                        onClick={() => onPatchScene({ speechBubblesEnabled: sceneState.speechBubblesEnabled === false })}
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors ${
-                          sceneState.speechBubblesEnabled !== false
-                            ? 'bg-amber-500/20 text-amber-700 dark:text-[#F5CE4E]'
-                            : 'bg-zinc-200/60 dark:bg-white/10 text-zinc-500'
-                        }`}
-                      >
-                        {sceneState.speechBubblesEnabled !== false ? 'Talk: On' : 'Talk: Off'}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    {activeStatefulAssets.map((a) => {
-                      const opts =
-                        a.supportedActions && a.supportedActions.length > 0
-                          ? a.supportedActions
-                          : extractActionsFromDrawCode(a.drawCode || '');
-                      const currentVal = sceneState.customAssetActions?.[a.id] || '';
-                      return (
-                        <div key={a.id} className="flex items-center justify-between gap-2 text-[10.5px]">
-                          <span className="truncate font-semibold text-zinc-700 dark:text-zinc-200">
-                            {a.name}
-                          </span>
-                          <select
-                            disabled={isExporting}
-                            value={currentVal}
-                            onChange={(e) => {
-                              sfxRef.current?.playActionTick();
-                              onPatchScene(
-                                {
-                                  customAssetActions: {
-                                    ...(sceneState.customAssetActions || {}),
-                                    [a.id]: e.target.value,
-                                  },
-                                },
-                                false
-                              );
-                            }}
-                            className="max-w-[120px] rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-0.5 text-[10px] font-mono text-zinc-800 dark:text-zinc-100"
-                          >
-                            <option value="">Auto (Scene)</option>
-                            {opts.map((act) => (
-                              <option key={act} value={act.toLowerCase()}>
-                                {act}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Copyright-Free Music Profile */}
-            <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-2.5 space-y-2">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                <span>CC0 Music Profile</span>
-              </div>
               <select
-                aria-label="Copyright-Free Music Profile"
+                aria-label="Voiceover Person"
                 disabled={isExporting}
-                value={sceneState.musicStyle || 'auto'}
+                value={sceneState.ttsVoice || 'am_michael'}
                 onChange={(e) => {
+                  const nextVoice = e.target.value;
                   sfxRef.current?.playActionTick();
-                  onPatchScene({ musicStyle: e.target.value as MusicStyleId }, false);
+                  stopTtsPlayback();
+                  ttsAudioBufferRef.current = null;
+                  setTtsAudioBuffer(null);
+                  setTtsInfo(null);
+                  onPatchScene({ ttsVoice: nextVoice }, false);
+
+                  const narrationText =
+                    sceneState.ttsText?.trim() ||
+                    (Array.isArray(sceneState.voiceCues)
+                      ? sceneState.voiceCues.map((c) => c.text).filter(Boolean).join(' ')
+                      : '');
+                  if (narrationText) {
+                    const kokoroVoice = !nextVoice || nextVoice === 'auto' ? 'am_michael' : nextVoice;
+                    void api
+                      .synthesizeKokoroBundle({
+                        text: narrationText,
+                        voice: kokoroVoice,
+                        speed: settings.render_defaults.tts_speed ?? 1.15,
+                      })
+                      .then(async (bundle) => {
+                        const AudioCtx =
+                          window.AudioContext ||
+                          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+                        if (!AudioCtx) return;
+                        if (!ttsCtxRef.current) ttsCtxRef.current = new AudioCtx();
+                        const buf = await decodeBase64Wav(ttsCtxRef.current, bundle.wavBase64);
+                        ttsAudioBufferRef.current = buf;
+                        setTtsAudioBuffer(buf);
+                        setTtsInfo({ duration: buf.duration, voice: kokoroVoice });
+                      })
+                      .catch(() => {});
+                  }
                 }}
-                className="w-full rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
+                className="w-full rounded-xl border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2.5 py-2 text-xs font-semibold text-zinc-800 dark:text-zinc-100 focus:border-[#F5CE4E] focus:outline-none"
               >
-                <option value="auto">Music: Auto (Animation)</option>
-                {Object.values(OPEN_CC0_AUDIO_PROFILES).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label.replace(' (CC0)', '')}
-                  </option>
-                ))}
+                <option value="auto">Auto (Default Male)</option>
+                <optgroup label="Male Voices">
+                  <option value="am_michael">Michael (Deep Male)</option>
+                  <option value="am_adam">Adam (Crisp Male)</option>
+                  <option value="bm_george">George (British Male)</option>
+                </optgroup>
+                <optgroup label="Female Voices">
+                  <option value="af_heart">Heart (Warm Female)</option>
+                  <option value="af_bella">Bella (Clear Female)</option>
+                  <option value="af_nicole">Nicole (Soft Female)</option>
+                  <option value="bf_emma">Emma (British Female)</option>
+                </optgroup>
               </select>
+
+              <p className="text-[10.5px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                All scenes, 3D sets, camera motion, music ducking, and CC0 SFX are automated by the selected All-Skills style.
+              </p>
             </div>
-
-            {/* Multi-Angle Puppet Controls (4 Viewing Angles + Modular Wardrobe) */}
-            {(() => {
-              const shots = Array.isArray(sceneState.sceneShots) ? sceneState.sceneShots : [];
-              const activeShotIdx = Math.max(
-                0,
-                shots.findIndex((sh) => currentTime >= Number(sh.start || 0) && currentTime <= Number(sh.end || 0))
-              );
-              const activeShot = shots[activeShotIdx] || null;
-              const primaryActor =
-                Array.isArray(activeShot?.actors) && activeShot.actors.length > 0 ? activeShot.actors[0] : null;
-              const activePuppetCfg = (
-                (primaryActor?.puppetConfig as Record<string, string> | undefined) ||
-                (activeShot?.puppetConfig as Record<string, string> | undefined) ||
-                {}
-              );
-              const curAngle = String(activePuppetCfg.viewAngle || 'front');
-              const curOutfit = String(activePuppetCfg.outfit || 'default');
-              const curHat = String(activePuppetCfg.hat || 'none');
-              const curHair = String(activePuppetCfg.hair || 'short');
-              const curBeard = String(activePuppetCfg.beard || 'none');
-              const curEye = String(activePuppetCfg.eyeStyle || 'normal');
-              const curBrow = String(activePuppetCfg.browStyle || 'neutral');
-              const curAction = String(activePuppetCfg.action || activeShot?.action || 'Idle');
-              const curEquip = String(activePuppetCfg.equipment || '');
-              const curCustomHead = String(activePuppetCfg.customHeadAssetId || '');
-              const curCustomTorso = String(activePuppetCfg.customTorsoAssetId || '');
-              const curCustomHip = String(activePuppetCfg.customHipAssetId || '');
-              const curCustomHand = String(activePuppetCfg.customHandAssetId || '');
-
-              const customHeadOpts = assetCatalog.filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'headWorld' && Boolean(a.drawCode));
-              const customTorsoOpts = assetCatalog.filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'torsoWorld' && Boolean(a.drawCode));
-              const customHipOpts = assetCatalog.filter((a) => (a.assetRole || 'equipment') === 'equipment' && a.anchor === 'hipWorld' && Boolean(a.drawCode));
-              const customHandOpts = assetCatalog.filter(
-                (a) => (a.assetRole || 'equipment') === 'equipment' && (a.anchor === 'primaryGrip' || a.anchor === 'supportGrip' || a.anchor === 'handWorld') && Boolean(a.drawCode)
-              );
-
-              const updateActivePuppetField = (field: string, value: string, extra?: Record<string, string>) => {
-                sfxRef.current?.playActionTick();
-                const baseShots =
-                  shots.length > 0
-                    ? shots.map((sh) => ({ ...sh }))
-                    : [
-                        {
-                          scene: 1,
-                          shotId: 'shot_1_0',
-                          start: 0,
-                          end: sceneState.duration || 45,
-                          camera: 'wide_establishing' as const,
-                          action: 'Puppet Pose',
-                          visualCue: '',
-                          captionText: sceneState.captions?.[0]?.text || '',
-                        },
-                      ];
-                const idx = Math.min(baseShots.length - 1, Math.max(0, activeShotIdx));
-                const target = { ...baseShots[idx] };
-                const patchObj = { [field]: value, ...(extra || {}) };
-                target.puppetConfig = { ...(target.puppetConfig || {}), ...patchObj };
-                if (field === 'action') {
-                  target.action = value;
-                }
-                if (Array.isArray(target.actors) && target.actors.length > 0) {
-                  target.actors = target.actors.map((act, ai) =>
-                    ai === 0
-                      ? {
-                          ...act,
-                          ...(field === 'action' ? { action: value } : {}),
-                          puppetConfig: {
-                            ...((act as { puppetConfig?: Record<string, unknown> }).puppetConfig || {}),
-                            ...patchObj,
-                          },
-                        }
-                      : act
-                  );
-                }
-                baseShots[idx] = target;
-                onPatchScene({ sceneShots: baseShots }, false);
-              };
-
-              const ANGLE_LABELS: Record<string, string> = {
-                front: 'Front',
-                three_quarter: '3/4',
-                side: 'Side',
-                back: 'Back',
-              };
-
-              return (
-                <div className="rounded-2xl border border-zinc-200/80 dark:border-white/10 bg-[#F8FAFC] dark:bg-[#11131A] p-2.5 space-y-2">
-                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                    <span>Composer · 4 Angles &amp; Sockets</span>
-                    <span className="font-mono text-amber-600 dark:text-[#F5CE4E]">
-                      {activeShot ? `S${activeShot.scene}` : 'Stage'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1">
-                    {PUPPET_VIEW_ANGLES.map((ang) => (
-                      <button
-                        key={ang}
-                        type="button"
-                        disabled={isExporting}
-                        onClick={() => updateActivePuppetField('viewAngle', ang)}
-                        className={`rounded-lg border py-1 text-[10px] font-bold transition-colors ${
-                          curAngle === ang
-                            ? 'border-[#F5CE4E] bg-[#F5CE4E] text-[#0A0B0E]'
-                            : 'border-zinc-200 dark:border-white/10 bg-white dark:bg-[#181B24] text-zinc-600 dark:text-zinc-300 hover:border-[#F5CE4E]/50'
-                        }`}
-                      >
-                        {ANGLE_LABELS[ang] || ang}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <select
-                      aria-label="Puppet Eyes"
-                      disabled={isExporting}
-                      value={curEye}
-                      onChange={(e) => updateActivePuppetField('eyeStyle', e.target.value)}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      {PUPPET_EYE_PRESETS.map((ey) => (
-                        <option key={ey} value={ey}>
-                          Eyes: {ey.replace(/_/g, ' ')}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Puppet Brows"
-                      disabled={isExporting}
-                      value={curBrow}
-                      onChange={(e) => updateActivePuppetField('browStyle', e.target.value)}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      {PUPPET_BROW_PRESETS.map((br) => (
-                        <option key={br} value={br}>
-                          Brows: {br}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Puppet Hair"
-                      disabled={isExporting}
-                      value={curHair}
-                      onChange={(e) => updateActivePuppetField('hair', e.target.value)}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      {PUPPET_HAIR_STYLES.map((hr) => (
-                        <option key={hr} value={hr}>
-                          Hair: {hr}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Puppet Beard"
-                      disabled={isExporting}
-                      value={curBeard}
-                      onChange={(e) => updateActivePuppetField('beard', e.target.value)}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      {PUPPET_BEARD_PRESETS.map((b) => (
-                        <option key={b} value={b}>
-                          Beard: {b.replace(/_/g, ' ')}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Puppet Outfit"
-                      disabled={isExporting}
-                      value={curCustomTorso ? `asset:${curCustomTorso}` : curOutfit}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v.startsWith('asset:')) {
-                          updateActivePuppetField('customTorsoAssetId', v.slice(6), { outfit: 'default' });
-                        } else {
-                          updateActivePuppetField('outfit', v, { customTorsoAssetId: '' });
-                        }
-                      }}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      {PUPPET_OUTFITS.map((o) => (
-                        <option key={o} value={o}>
-                          Outfit: {o.replace(/_/g, ' ')}
-                        </option>
-                      ))}
-                      {customTorsoOpts.map((eq) => (
-                        <option key={eq.id} value={`asset:${eq.id}`}>
-                          [Lib] {eq.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Puppet Hat"
-                      disabled={isExporting}
-                      value={curCustomHead ? `asset:${curCustomHead}` : curHat}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v.startsWith('asset:')) {
-                          updateActivePuppetField('customHeadAssetId', v.slice(6), { hat: 'none' });
-                        } else {
-                          updateActivePuppetField('hat', v, { customHeadAssetId: '' });
-                        }
-                      }}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      {PUPPET_HATS.map((h) => (
-                        <option key={h} value={h}>
-                          Hat: {h.replace(/_/g, ' ')}
-                        </option>
-                      ))}
-                      {customHeadOpts.map((eq) => (
-                        <option key={eq.id} value={`asset:${eq.id}`}>
-                          [Lib] {eq.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Puppet Hip Socket"
-                      disabled={isExporting}
-                      value={curCustomHip}
-                      onChange={(e) => updateActivePuppetField('customHipAssetId', e.target.value)}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      <option value="">Hip: none</option>
-                      {customHipOpts.map((eq) => (
-                        <option key={eq.id} value={eq.id}>
-                          Hip: {eq.name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Puppet Hand Equipment"
-                      disabled={isExporting}
-                      value={curCustomHand ? `asset:${curCustomHand}` : curEquip}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (v.startsWith('asset:')) {
-                          updateActivePuppetField('customHandAssetId', v.slice(6), { equipment: '' });
-                        } else {
-                          updateActivePuppetField('equipment', v, { customHandAssetId: '' });
-                        }
-                      }}
-                      className="rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      <option value="">Gear: none</option>
-                      {['wrench', 'blueprint_roll', 'gavel', 'tape_measure', 'crowbar', 'clipboard', 'mic', 'wheel', 'mallet', 'scroll'].map((eq) => (
-                        <option key={eq} value={eq}>
-                          Gear: {eq.replace(/_/g, ' ')}
-                        </option>
-                      ))}
-                      {customHandOpts.map((eq) => (
-                        <option key={eq.id} value={`asset:${eq.id}`}>
-                          [Lib] {eq.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label="Puppet Skeleton Action"
-                      disabled={isExporting}
-                      value={PUPPET_ACTION_LIBRARY.find((a) => a.toLowerCase() === curAction.toLowerCase()) || 'Idle'}
-                      onChange={(e) => updateActivePuppetField('action', e.target.value)}
-                      className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-white/15 bg-white dark:bg-[#181B24] px-2 py-1 text-[10px] font-semibold text-zinc-800 dark:text-zinc-100"
-                    >
-                      {PUPPET_ACTION_LIBRARY.map((actOpt) => (
-                        <option key={actOpt} value={actOpt}>
-                          Action: {actOpt}
-                        </option>
-                      ))}
-                    </select>
-                    {onSaveCustomAsset && (
-                      <button
-                        type="button"
-                        disabled={isExporting}
-                        onClick={() => {
-                          const charName = `Composed ${curOutfit.replace(/_/g, ' ')} Character`;
-                          const saved = onSaveCustomAsset({
-                            isCustom: true,
-                            assetRole: 'character',
-                            name: charName,
-                            description: `Saved Stage Character Composer preset (${curOutfit}, ${curHat}, ${curHair}, ${curBeard})`,
-                            category: 'Characters',
-                            subCategory: 'Composed',
-                            tags: ['character', 'composed', 'cutout', curOutfit, curHat].filter(Boolean),
-                            gripType: 'companion',
-                            anchor: 'groundWorld',
-                            supportedActions: PUPPET_ACTION_LIBRARY,
-                            drawCode: `// @format: cutout_vector\n// @actions: ${PUPPET_ACTION_LIBRARY.join(', ')}\n// Composed Modular Character Puppet`,
-                            puppetConfig: {
-                              ...activePuppetCfg,
-                              outfit: curOutfit,
-                              hat: curHat,
-                              hair: curHair,
-                              beard: curBeard,
-                              eyeStyle: curEye,
-                              browStyle: curBrow,
-                              equipment: curEquip,
-                              customHeadAssetId: curCustomHead,
-                              customTorsoAssetId: curCustomTorso,
-                              customHipAssetId: curCustomHip,
-                              customHandAssetId: curCustomHand,
-                              viewAngle: curAngle,
-                            },
-                          });
-                          sfxRef.current?.playAiComplete(false);
-                          const enabledNext = Array.from(new Set([...(sceneState.enabledAssetIds || []), saved.id]));
-                          onPatchScene({ enabledAssetIds: enabledNext }, true);
-                        }}
-                        className="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-[10px] font-bold text-white"
-                      >
-                        Save Character
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
 
             {/* Camera Zoom + Speed Multiplier */}
             <div className="grid grid-cols-2 gap-2">

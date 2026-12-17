@@ -2754,7 +2754,6 @@ export function renderAt(
       isEdutainmentCutout &&
       !isBlueprintCutawayShot &&
       !isCustomStyleStage &&
-      (!explicitBgId || explicitBgId === '__builtin__' || hasActiveSetSpec) &&
       (!customBackdropImg || hasActiveSetSpec) &&
       state.use3DStage !== false &&
       typeof document !== 'undefined'
@@ -4500,6 +4499,17 @@ export function renderAt(
   if (useThreeWorld) {
     let glCanvas = null;
     try {
+      const glbProps = (enabledCustomAssets || [])
+        .filter((a) => a && (a.format === 'glb' || a.modelUrl || a.glbDataUrl))
+        .map((a, idx) => ({
+          modelUrl: a.modelUrl,
+          glbDataUrl: a.glbDataUrl,
+          x3d: idx === 0 ? -1.4 : 1.4,
+          y3d: 0,
+          z3d: -0.9 - idx * 0.45,
+          scaleMul: Number(a.transform?.scale) || 1.0,
+          rotY: ((Number(a.transform?.rotationDeg) || 0) * Math.PI) / 180,
+        }));
       glCanvas = renderThreeStageFrame({
         width: W,
         height: H,
@@ -4507,6 +4517,7 @@ export function renderAt(
         sceneTheme: resolvedShotTheme,
         mood: state.mood,
         styleSkillId: styleBible.id,
+        glbProps,
         cameraParams: {
           shotZoom,
           pivotX,
@@ -4943,7 +4954,11 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
   let horseAnchors = null;
   let anchors = null;
 
-  if (!hideDummy) {
+  const isCharacterPreview =
+    previewRole === 'character' &&
+    Boolean(previewAsset && (previewAsset.builtInKind || previewAsset.drawCode || previewAsset.puppetConfig));
+
+  if (!hideDummy && !isCharacterPreview) {
     if (showHorseRig) {
       horseAnchors = drawHorse(
         ctx,
@@ -5120,7 +5135,7 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
       }
       ctx.restore();
     } else if (previewRole === 'character' && previewAsset?.puppetConfig && typeof previewAsset.puppetConfig === 'object') {
-      const charX = hideDummy ? width * 0.5 : width * 0.64;
+      const charX = width * 0.5;
       const compResAnchors = drawBeanPuppet(ctx, {
         ...(previewAsset.puppetConfig || {}),
         x: charX,
@@ -5137,7 +5152,7 @@ export function renderSandboxDummy(ctx, width, height, seconds, opts) {
       });
       anchors = anchors || compResAnchors;
     } else if (previewRole === 'character' && previewAsset.drawCode) {
-      const charX = hideDummy ? width * 0.5 : width * 0.64;
+      const charX = width * 0.5;
       if (showAnchors) {
         ctx.save();
         ctx.strokeStyle = 'rgba(245, 206, 78, 0.35)';

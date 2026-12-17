@@ -25,7 +25,7 @@ export const ASSET_CATEGORIES = [
   'Packs & Gear',
   'Lighting',
   'Props',
-  'Sculta 3D',
+  'Three.js 3D',
   'Backgrounds',
   'Worlds',
   'Effects',
@@ -1334,6 +1334,7 @@ export const PUPPET_OUTFITS = [
   'suit_tie',
   'worker_overalls',
   'captain_coat',
+  'pirate_coat',
   'apron',
 ];
 
@@ -1348,6 +1349,8 @@ export const PUPPET_HATS = [
   'hood',
   'helmet',
   'headband',
+  'pirate_hat',
+  'bandana',
 ];
 export const PUPPET_HAIR_STYLES = ['none', 'short', 'parted', 'spiky', 'curly', 'long', 'ponytail', 'mohawk'];
 export const PUPPET_EYE_PRESETS = ['normal', 'squint', 'wince', 'shock', 'happy', 'angry', 'wink', 'aim', 'cry', 'closed'];
@@ -2394,12 +2397,27 @@ export function saveCustomAsset(assetInput) {
     assetInput?.id && BUILTIN_ASSETS.some((b) => b.id === assetInput.id)
   );
   const isImageCutout = assetInput?.assetType === 'imageCutout' && Boolean(String(assetInput?.imageDataUrl || '').trim());
+  const isGlbAsset =
+    assetInput?.format === 'glb' ||
+    Boolean(String(assetInput?.modelUrl || '').trim()) ||
+    Boolean(String(assetInput?.glbDataUrl || '').trim());
+  const isThreeAsset =
+    isGlbAsset ||
+    assetInput?.assetDimension === '3d' ||
+    assetInput?.assetType === 'three3d' ||
+    assetInput?.format === 'threejs_3d' ||
+    Boolean(String(assetInput?.drawCode3D || '').trim());
   const isPuppetOnly = Boolean(assetInput?.puppetConfig && typeof assetInput.puppetConfig === 'object');
   const rawCodeCheck = String(assetInput?.drawCode || '').trim();
+  const rawCode3DCheck = String(assetInput?.drawCode3D || '').trim();
   if (rawCodeCheck) {
     const compiled = compileCustomDrawCode(rawCodeCheck);
     if (compiled.error || !compiled.fn) {
       throw new Error(`Invalid canvas drawing code: ${compiled.error}`);
+    }
+  } else if (isThreeAsset) {
+    if (!isBuiltinOverride && !isGlbAsset && !rawCode3DCheck) {
+      throw new Error('Cannot save empty 3D asset: add Three.js builder code or upload a .GLB model.');
     }
   } else if (!isBuiltinOverride && !isImageCutout && !isPuppetOnly) {
     throw new Error('Invalid canvas drawing code: code is empty.');
@@ -2472,6 +2490,25 @@ export function saveCustomAsset(assetInput) {
     },
     drawCode: String(assetInput.drawCode || ''),
     ...(isImageCutout ? { assetType: 'imageCutout', imageDataUrl: String(assetInput.imageDataUrl) } : {}),
+    ...(isThreeAsset
+      ? {
+          assetDimension: '3d',
+          assetType: isGlbAsset ? 'three3d' : String(assetInput.assetType || 'three3d'),
+          format: isGlbAsset ? 'glb' : String(assetInput.format || 'threejs_3d'),
+        }
+      : {}),
+    ...(typeof assetInput.modelUrl === 'string' && assetInput.modelUrl.trim()
+      ? { modelUrl: String(assetInput.modelUrl).trim() }
+      : {}),
+    ...(typeof assetInput.thumbnailUrl === 'string' && assetInput.thumbnailUrl.trim()
+      ? { thumbnailUrl: String(assetInput.thumbnailUrl).trim() }
+      : {}),
+    ...(typeof assetInput.imageDataUrl === 'string' && assetInput.imageDataUrl.trim()
+      ? { imageDataUrl: String(assetInput.imageDataUrl).trim() }
+      : {}),
+    ...(typeof assetInput.glbDataUrl === 'string' && assetInput.glbDataUrl.trim()
+      ? { glbDataUrl: String(assetInput.glbDataUrl).trim() }
+      : {}),
     ...(typeof assetInput.genre === 'string' && assetInput.genre.trim() ? { genre: String(assetInput.genre).trim().toLowerCase() } : {}),
     ...(isBuiltinOverride && !rawCodeCheck
       ? { builtInKind: BUILTIN_ASSETS.find((b) => b.id === id)?.builtInKind }

@@ -42,3 +42,4 @@ export const STYLE_BIBLES: Record<StyleSkillId, StyleBibleSpec>;
 export const STYLE_BIBLE_LIST: StyleBibleSpec[];
 
 export function getStyleBible(styleSkillId?: string): StyleBibleSpec;
+export function inferBestStyleForScript(text?: string): StyleBibleSpec;

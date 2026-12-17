@@ -27,8 +27,10 @@ let shared3dRenderer: THREE.WebGLRenderer | null = null;
 function isThreeAsset(asset: StudioAsset | null): boolean {
   if (!asset) return false;
   return (
+    asset.format === 'glb' ||
     asset.assetDimension === '3d' ||
     asset.assetType === 'three3d' ||
+    Boolean(asset.modelUrl?.trim()) ||
     Boolean(asset.drawCode3D?.trim()) ||
     Boolean(asset.glbDataUrl?.trim()) ||
     /\bTHREE\./.test(asset.drawCode || '')
@@ -38,7 +40,8 @@ function isThreeAsset(asset: StudioAsset | null): boolean {
 async function render3dAssetThumbnail(asset: StudioAsset): Promise<string | null> {
   if (typeof document === 'undefined') return null;
   const code = (asset.drawCode3D || (/\bTHREE\./.test(asset.drawCode || '') ? asset.drawCode : '') || '').trim();
-  const cacheKey = `${asset.id}:${code.length}:${asset.glbDataUrl ? asset.glbDataUrl.length : 0}`;
+  const glbSrc = asset.modelUrl || asset.glbDataUrl || '';
+  const cacheKey = `${asset.id}:${code.length}:${glbSrc.length}:${glbSrc.slice(-24)}`;
   const cached = preview3dCache.get(cacheKey);
   if (cached) return cached;
 
@@ -68,14 +71,22 @@ async function render3dAssetThumbnail(asset: StudioAsset): Promise<string | null
     scene.add(rim);
 
     let root: THREE.Object3D | null = null;
-    if (code) {
-      const fn = new Function('THREE', code);
-      const built = fn(THREE);
+    if (asset.format === 'glb' && glbSrc) {
+      root = await loadAndNormalizeGlb(glbSrc, { targetHeightM: 1.8, applyOutline: true });
+    } else if (code) {
+      const cleaned = code.replace(/^\s*import\s+[^;]+;\s*$/gm, '').replace(/^\s*export\s+default\s+/gm, '').trim();
+      const declaresRoot = /\b(?:const|let|var)\s+root\b/.test(cleaned);
+      const fallbackRoot = new THREE.Group();
+      const built = declaresRoot
+        ? new Function('THREE', 'ctx', cleaned)(THREE, { t: 0, action: 'Idle' })
+        : new Function('THREE', 'root', 'ctx', cleaned)(THREE, fallbackRoot, { t: 0, action: 'Idle' });
       if (built && (built as THREE.Object3D).isObject3D) {
         root = built as THREE.Object3D;
+      } else if (fallbackRoot.children.length > 0) {
+        root = fallbackRoot;
       }
-    } else if (asset.glbDataUrl) {
-      root = await loadAndNormalizeGlb(asset.glbDataUrl, { targetHeightM: 1.8, applyOutline: true });
+    } else if (glbSrc) {
+      root = await loadAndNormalizeGlb(glbSrc, { targetHeightM: 1.8, applyOutline: true });
     }
     if (!root) return null;
 
@@ -136,11 +147,11 @@ export function AssetHoverPreview({ asset, anchorRect }: Props) {
     setVisible(true);
   }, [asset, anchorRect]);
 
-  // Generate or read cached 3D snapshot when hovering a 3D asset without saved imageDataUrl
+  // Generate or read cached 3D snapshot when hovering a 3D asset without saved thumbnail/imageDataUrl
   useEffect(() => {
     let cancelled = false;
     setGenerated3dUrl(null);
-    if (!visible || !asset || !is3D || asset.imageDataUrl) return;
+    if (!visible || !asset || !is3D || asset.thumbnailUrl || asset.imageDataUrl) return;
     void render3dAssetThumbnail(asset).then((url) => {
       if (!cancelled && url) setGenerated3dUrl(url);
     });
@@ -250,15 +261,15 @@ export function AssetHoverPreview({ asset, anchorRect }: Props) {
           position: 'relative',
         }}
       >
-        {(is3D && (asset.imageDataUrl || generated3dUrl)) ? (
+        {(is3D && (asset.thumbnailUrl || asset.imageDataUrl || generated3dUrl)) ? (
           <>
             <img
-              src={asset.imageDataUrl || generated3dUrl || ''}
+              src={asset.thumbnailUrl || asset.imageDataUrl || generated3dUrl || ''}
               alt={asset.name}
               style={{ display: 'block', width: PREVIEW_W, height: PREVIEW_H, objectFit: 'contain', background: '#0d121c' }}
             />
             <span className="absolute top-2 right-2 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[9px] font-extrabold text-white">
-              {asset.glbDataUrl ? '3D GLB' : '3D MESH'}
+              {asset.format === 'glb' || asset.modelUrl || asset.glbDataUrl ? '3D GLB' : '3D MESH'}
             </span>
           </>
         ) : (

@@ -48,8 +48,11 @@ export interface StudioAsset {
   transform: AssetTransform;
   createdAt?: number;
   isCustom: boolean;
-  assetType?: 'code' | 'imageCutout' | 'three3d' | string;
+  assetType?: 'code' | 'imageCutout' | 'three3d' | 'glb' | string;
   assetDimension?: '2d' | '3d';
+  format?: 'glb' | 'cutout_vector' | 'threejs_3d' | 'image_cutout' | string;
+  modelUrl?: string;
+  thumbnailUrl?: string;
   imageDataUrl?: string;
   glbDataUrl?: string;
   builtInKind?: string;
